@@ -1,0 +1,115 @@
+---
+name: feature-flow
+description: Orchestrate the spec, implementer and validator workflow for one feature from docs/features/feature_list.json using subagents, and close it after validator acceptance (apply the delta to docs/specs, archive the feature folder, mark it done) with a commit. Use when the user asks to run the feature flow, continue the next available feature, delegate to planner/implementer/validator agents, move a feature through spec, implementation and validation, or close an accepted feature.
+---
+
+# Feature Flow
+
+## Path resolution
+
+Resolve project files from the target project root selected by the user, never from this installed plugin directory. Resolve references/ from this skill directory and ../<skill>/ from its packaged sibling skills. Pass absolute project and skill paths when delegating. If the target project is ambiguous, clarify before writing. When generating project instructions from templates, refer to installed skills by name or their resolved installed paths; do not copy package-relative skill paths into project files.
+
+Use this skill to let the main agent coordinate three roles for one feature:
+
+- `planner` runs `feature-delta` (delta, acceptance criteria, plan).
+- `implementer` runs `feature-implementer`.
+- `validator` runs `feature-validator`.
+
+The main agent is the orchestrator. It chooses the next role, launches the right subagent, reviews the result, keeps the same feature moving until an explicit stop condition and, after `accept`, **closes** the feature: the only moment when `docs/specs/` changes.
+
+All paths are relative to the repository root.
+
+## Hard Rules
+
+- Work on one feature at a time. Never run roles in parallel for the same feature.
+- Do not skip roles unless the required artifact already exists and is current.
+- Do not do a role's work in the main agent while a subagent owns that role.
+- `implemented` is not accepted: it means the implementer self-verified. Only validator `accept` leads to closing.
+- `revise` → send the repair brief back to `implementer`, then `validator` again for the same feature.
+- `block` → stop and report the blocker.
+- Subagents never commit, never close features and never edit `docs/specs/`. The orchestrator owns closing and the commit.
+- Do not push unless the user explicitly asks.
+
+## Inputs To Read First
+
+1. `AGENTS.md`
+2. `docs/features/feature_list.json`
+3. `docs/features/<id>/` of the selected feature (`feature.md`, `plan.md`, `progress.md`)
+4. Current git status
+
+## Feature Selection
+
+If the user provides a feature id, use it. Otherwise select in this order:
+
+1. The feature with status `in_progress`.
+2. The first feature with status `implemented`.
+3. The first `specified` feature whose `depends_on` are all `done`.
+4. The first `draft` feature whose `depends_on` are all `done`.
+
+Skip `blocked` features and report them. If no unfinished feature is ready, report the blocking dependency ids. When the user asks what can run in parallel, list every ready feature in list order (they still run one at a time in this flow).
+
+If the list has no `draft` or `specified` features left and the user wants to continue, suggest `feature-propose`.
+
+## Role Selection
+
+For the selected feature:
+
+- `draft`, or `feature.md` without delta, or no `plan.md`, or the plan is stale → `planner`.
+- `specified` or `in_progress` → `implementer`.
+- `implemented` → `validator`.
+- `done` → report that it is closed; select the next feature if the user asked to continue.
+- `blocked` → report the reason from `progress.md` and stop.
+
+## Subagents
+
+Launch the subagents configured for the active runtime for each role. If none are configured, launch a general-purpose subagent instructed to follow the role's skill (`../<skill>/SKILL.md`).
+
+Use a fresh validator independent from the implementation agent. Resolve the packaged role skill path before delegation. If the runtime cannot launch independent subagents, stop and explain the requirement; the individual skills remain usable directly.
+
+Send only dynamic handoff context: repository path, feature id, role, the feature folder path, the validator's repair brief when applicable, and the expected output summary. Do not duplicate the role instructions here.
+
+## Orchestration Loop
+
+- **Until-accepted (default)**: planner → implementer → validator for one feature, then close. Stop only on close, `block`, or a subagent that cannot continue (including an implementer that needs the user to decide on a delta change).
+- **Client summary gate**: the planner stops after writing the delta and its client summary. Show the summary to the user (and any open functional question), wait for confirmation or corrections, then run the planner again to apply corrections and write the plan. Never start the implementer on an unconfirmed summary.
+- **Repair loop**: on `revise`, implementer with the repair brief, then validator again.
+- **One-step**: run only the next required role when the user asks for a single step, dry run, preview or next-role-only execution.
+- **Next feature**: after closing, select the next feature and report its next role; do not start it unless asked.
+
+## Reviewing Subagent Results
+
+After each subagent returns:
+
+- the expected artifact or verdict exists (`feature.md` delta and `plan.md` with status `specified`; `progress.md` entry and status `implemented`; a verdict);
+- the subagent stayed in role (no edits to `docs/specs/`, no status it may not set);
+- state updates are not missing.
+
+Do not redo a subagent's work unless it clearly failed or the user asks.
+
+## Closing On Acceptance
+
+After the validator returns `accept`, close the feature following `references/closing.md`:
+
+1. save the validation record as `docs/features/<id>/validation.md`;
+2. apply the delta to `docs/specs/`;
+3. move the folder to `docs/features/archive/<id>/` and set the entry to `done`;
+4. commit the feature, including code, specs and feature docs.
+
+If the delta cannot be applied cleanly (the spec changed since the delta was written, an ID collides), stop and report it instead of improvising; resolve it with the user, or send the feature back to `planner` to refresh the delta.
+
+## Final User Handoff
+
+After closing and committing, give a concise handoff. Its headings are in Spanish because it is addressed to a Spanish-speaking user:
+
+- `Qué cambia en la app`: the validator's client summary, in plain words, including differences from the summary confirmed before implementation.
+- `Specs actualizadas`: one line per spec (e.g. `scoring.md: +SCO-003, ~SCO-001`).
+- `Cómo probarlo`: the automatic command (usually `./init.sh`) plus concrete manual steps when the feature has observable behavior; state env vars, services or ports needed.
+- `Validación`: verdict and the most relevant checks that actually ran.
+- `Commit`: hash and message.
+- `Siguiente`: next feature id and its next role.
+
+If no meaningful manual test exists, say so and give the closest verification command. Do not invent behavior that was not implemented.
+
+## Output Summary
+
+Report the feature id, roles executed, artifacts produced, verdicts, closing result (specs updated, archive path), commit, and the next feature with its next role.

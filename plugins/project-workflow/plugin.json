@@ -1,0 +1,19 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
+  "name": "project-workflow",
+  "version": "0.2.0",
+  "description": "Guide project discovery, prepare a minimal harness, and plan, implement and independently validate one feature at a time.",
+  "author": { "name": "mjestevez" },
+  "repository": "https://github.com/mjestevez/project-workflow-skills",
+  "keywords": ["workflow", "skills", "planning", "validation"],
+  "extensions": {
+    "com.openai": {
+      "interface": {
+        "displayName": "Project Workflow",
+        "shortDescription": "Discovery, planning, implementation and validation.",
+        "developerName": "mjestevez",
+        "category": "Productivity"
+      }
+    }
+  }
+}

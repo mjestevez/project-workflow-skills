@@ -1,0 +1,4 @@
+interface:
+  display_name: "Feature Propose"
+  short_description: "Analyze a feature idea against the specs and register it in the feature list"
+  default_prompt: "Use $feature-propose to propose a new feature."

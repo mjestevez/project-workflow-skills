@@ -1,0 +1,4 @@
+interface:
+  display_name: "Harness Starter"
+  short_description: "Prepare the repo for agents: AGENTS.md, init.sh, specs baseline and initial backlog"
+  default_prompt: "Use $harness-starter to prepare the harness for this repository."

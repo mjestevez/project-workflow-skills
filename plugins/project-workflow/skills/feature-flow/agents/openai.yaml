@@ -1,0 +1,4 @@
+interface:
+  display_name: "Feature Flow"
+  short_description: "Orchestrate spec, implementer and validator agents and close the feature."
+  default_prompt: "Use $feature-flow for the next available feature."

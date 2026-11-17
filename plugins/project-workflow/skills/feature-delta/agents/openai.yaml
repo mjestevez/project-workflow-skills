@@ -1,0 +1,4 @@
+interface:
+  display_name: "Feature Delta"
+  short_description: "Write a feature's delta against the specs and its implementation plan."
+  default_prompt: "Use $feature-delta to specify the next draft feature."

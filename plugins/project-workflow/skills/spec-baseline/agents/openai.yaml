@@ -1,0 +1,4 @@
+interface:
+  display_name: "Spec Baseline"
+  short_description: "Create the living functional specs, from discovery docs or from existing code"
+  default_prompt: "Use $spec-baseline to create the functional specs of this repository."

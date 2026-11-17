@@ -1,0 +1,52 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import assert from 'node:assert/strict';
+import { fileURLToPath } from 'node:url';
+
+const root = fileURLToPath(new URL('../', import.meta.url));
+const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
+const catalog = readJson(path.join(root, '.agents/plugins/marketplace.json'));
+assert.equal(catalog.name, 'mjestevez-workflows');
+assert.equal(catalog.plugins.length, 1);
+const entry = catalog.plugins[0];
+const pluginRoot = path.resolve(root, entry.source.path);
+assert.ok(pluginRoot.startsWith(root));
+const manifest = readJson(path.join(pluginRoot, 'plugin.json'));
+assert.equal(manifest.name, entry.name);
+assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
+assert.equal(entry.policy.installation, 'AVAILABLE');
+assert.ok(entry.policy.authentication);
+assert.ok(entry.category);
+
+const skillsRoot = path.join(pluginRoot, 'skills');
+const expected = ['build-brief', 'feature-delta', 'feature-flow', 'feature-implementer', 'feature-propose', 'feature-validator', 'harness-starter', 'spec-baseline'];
+assert.deepEqual(fs.readdirSync(skillsRoot).sort(), expected);
+for (const name of expected) {
+  const dir = path.join(skillsRoot, name);
+  const skill = fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8');
+  const frontmatter = skill.match(/^---\r?\n([\s\S]*?)\r?\n---/);
+  assert.ok(frontmatter, `${name}: missing frontmatter`);
+  assert.ok(frontmatter[1].split(/\r?\n/).includes(`name: ${name}`), `${name}: wrong name`);
+  assert.match(frontmatter[1], /^description: .+/m);
+  assert.ok(fs.existsSync(path.join(dir, 'agents/openai.yaml')));
+  function walk(current) {
+    for (const item of fs.readdirSync(current, { withFileTypes: true })) {
+      const file = path.join(current, item.name);
+      if (item.isDirectory()) { walk(file); continue; }
+      if (!item.name.endsWith('.md')) continue;
+      const content = fs.readFileSync(file, 'utf8');
+      assert.doesNotMatch(content, /(?:\.\.\/){3,}|[A-Za-z]:\\Users\\/, `${file}: project-specific path`);
+      assert.doesNotMatch(content, /\.agents\/skills\//, `${file}: repo-local skill dependency`);
+      for (const ref of content.matchAll(/\.\.\/([a-z0-9-]+)\/(SKILL\.md|references\/[a-z0-9-]+\.md)/g)) {
+        assert.ok(fs.existsSync(path.join(skillsRoot, ref[1], ref[2])), `${file}: missing sibling ${ref[0]}`);
+      }
+      const localContent = content.replace(/\.\.\/[a-z0-9<>-]+\/references\/[a-z0-9-]+\.md/g, '');
+      for (const ref of localContent.matchAll(/references\/[a-z0-9-]+\.md/g)) {
+        assert.ok(fs.existsSync(path.join(dir, ref[0])), `${file}: missing ${ref[0]}`);
+      }
+    }
+  }
+  walk(dir);
+  console.log(`OK ${name}`);
+}
+console.log(`OK ${manifest.name}@${manifest.version}: marketplace, manifest, ${expected.length} skills and references`);
