@@ -7,8 +7,12 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 const catalog = readJson(path.join(root, '.agents/plugins/marketplace.json'));
 assert.equal(catalog.name, 'mjestevez-workflows');
-assert.equal(catalog.plugins.length, 1);
-const entry = catalog.plugins[0];
+const inventories = {
+  'project-workflow': ['build-brief', 'feature-delta', 'feature-flow', 'feature-implementer', 'feature-propose', 'feature-validator', 'harness-starter', 'spec-baseline'],
+  'project-standards': ['work-standards'],
+};
+assert.deepEqual(catalog.plugins.map(entry => entry.name).sort(), Object.keys(inventories).sort());
+for (const entry of catalog.plugins) {
 const pluginRoot = path.resolve(root, entry.source.path);
 assert.ok(pluginRoot.startsWith(root));
 const manifest = readJson(path.join(pluginRoot, 'plugin.json'));
@@ -19,7 +23,7 @@ assert.ok(entry.policy.authentication);
 assert.ok(entry.category);
 
 const skillsRoot = path.join(pluginRoot, 'skills');
-const expected = ['build-brief', 'feature-delta', 'feature-flow', 'feature-implementer', 'feature-propose', 'feature-validator', 'harness-starter', 'spec-baseline'];
+const expected = inventories[entry.name];
 assert.deepEqual(fs.readdirSync(skillsRoot).sort(), expected);
 for (const name of expected) {
   const dir = path.join(skillsRoot, name);
@@ -50,3 +54,4 @@ for (const name of expected) {
   console.log(`OK ${name}`);
 }
 console.log(`OK ${manifest.name}@${manifest.version}: marketplace, manifest, ${expected.length} skills and references`);
+}
