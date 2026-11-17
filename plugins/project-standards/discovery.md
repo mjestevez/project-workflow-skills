@@ -53,4 +53,6 @@ Registro de decisiones acordadas durante el descubrimiento. Implementadas en `sk
 
 ## Organización
 
+- Reformular internamente cada petición en inglés respetando el original y responder siempre en español. No mostrar la traducción salvo que se solicite. Mantener los literales y los mensajes de commit en el idioma o formato requerido.
+
 - Una skill de estándares generales con las normas de Git en una referencia aparte.

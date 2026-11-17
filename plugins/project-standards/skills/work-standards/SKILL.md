@@ -9,6 +9,12 @@ Apply these standards to project changes, including small tasks outside a formal
 
 Read [references/git.md](references/git.md) before starting or resuming repository work and before delivery or an explicitly requested integration into main.
 
+## Language
+
+For each user request, use an English working formulation before carrying out the task. Preserve the original meaning, constraints and domain terminology; the original request remains authoritative. Do not translate code, identifiers, paths, commands, secrets or literal text whose exact form matters.
+
+Do not display or repeat the English translation unless requested. Write all user-facing communication in Spanish, including questions, progress updates and final answers. Keep code, identifiers, literal quotations and Git commit messages in their required language; commit messages remain in English under the Git standard. This is a language preference, not a guarantee of improved effectiveness.
+
 ## Autonomy and scope
 
 Make technical decisions autonomously when consistent with what was agreed. Minimize questions during implementation.
