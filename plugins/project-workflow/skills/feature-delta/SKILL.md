@@ -5,6 +5,12 @@ description: Specify one feature from docs/features/feature_list.json against th
 
 # Feature Delta
 
+## Shared standards
+
+When `work-standards` is available and applicable, use it for autonomy, scope, verification and Git delivery; this skill defines artifact ownership and feature gates. Honor explicit user or project exceptions already agreed without asking again. Keep generated artifacts in the chosen document language and user-facing messages in the configured communication language.
+
+When delegated by an orchestrator, return at the role boundary without committing or pushing; the orchestrator owns Git checkpoints and final delivery. A role handoff is not task completion.
+
 ## Path resolution
 
 Resolve project files from the target project root selected by the user, never from this installed plugin directory. Resolve references/ from this skill directory and ../<skill>/ from its packaged sibling skills. Pass absolute project and skill paths when delegating. If the target project is ambiguous, clarify before writing. When generating project instructions from templates, refer to installed skills by name or their resolved installed paths; do not copy package-relative skill paths into project files.
@@ -98,7 +104,7 @@ Write the "Client Summary" section of `feature.md`: the delta explained as if to
 - Mention the important limits and what stays out ("de momento no…") when they could surprise the user.
 - Derived only from the delta: no promises the delta does not contain.
 
-Show the summary to the user and ask them to confirm it. If they correct it, fix the delta first and then the summary, so both always match. Do not research the repo or write the plan until the summary is confirmed.
+Show the summary to the user and ask them to confirm it. If they correct it, fix the delta first and then the summary, so both always match. Do not begin technical implementation research or write the plan until the summary is confirmed; the earlier inspection needed to ground the delta remains required.
 
 When running as a subagent that cannot talk to the user (e.g. inside `feature-flow`), stop here and return the delta and the client summary; the orchestrator gets the confirmation and runs you again to continue from step 5. Questions from step 3 are returned the same way.
 

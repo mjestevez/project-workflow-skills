@@ -5,6 +5,12 @@ description: Orchestrate the spec, implementer and validator workflow for one fe
 
 # Feature Flow
 
+## Shared standards
+
+When `work-standards` is available and applicable, use it for autonomy, scope, verification and Git delivery; this skill defines artifact ownership and feature gates. Honor explicit user or project exceptions already agreed without asking again. Keep generated artifacts in the chosen document language and user-facing messages in the configured communication language.
+
+When delegated by an orchestrator, return at the role boundary without committing or pushing; the orchestrator owns Git checkpoints and final delivery. A role handoff is not task completion.
+
 ## Path resolution
 
 Resolve project files from the target project root selected by the user, never from this installed plugin directory. Resolve references/ from this skill directory and ../<skill>/ from its packaged sibling skills. Pass absolute project and skill paths when delegating. If the target project is ambiguous, clarify before writing. When generating project instructions from templates, refer to installed skills by name or their resolved installed paths; do not copy package-relative skill paths into project files.
@@ -27,8 +33,8 @@ All paths are relative to the repository root.
 - `implemented` is not accepted: it means the implementer self-verified. Only validator `accept` leads to closing.
 - `revise` → send the repair brief back to `implementer`, then `validator` again for the same feature.
 - `block` → stop and report the blocker.
-- Subagents never commit, never close features and never edit `docs/specs/`. The orchestrator owns closing and the commit.
-- Do not push unless the user explicitly asks.
+- Subagents never commit, never close features and never edit `docs/specs/`. The orchestrator owns closing, verified local commit checkpoints and final publication.
+- Follow the applicable Git delivery policy after acceptance and closing. With `work-standards`, push automatically only after final checks; without a configured push policy, require an explicit user request.
 
 ## Inputs To Read First
 
@@ -66,7 +72,7 @@ Launch the subagents configured for the active runtime for each role. If none ar
 
 Use a fresh validator independent from the implementation agent. Resolve the packaged role skill path before delegation. If the runtime cannot launch independent subagents, stop and explain the requirement; the individual skills remain usable directly.
 
-Send only dynamic handoff context: repository path, feature id, role, the feature folder path, the validator's repair brief when applicable, and the expected output summary. Do not duplicate the role instructions here.
+Send only dynamic handoff context: repository path, feature id, role, the feature folder path, the validator's repair brief when applicable, the task baseline revision, any verified local task commit, expected existing task changes, applicable project exceptions and the expected output summary. Do not duplicate the role instructions here.
 
 ## Orchestration Loop
 
@@ -80,7 +86,7 @@ Send only dynamic handoff context: repository path, feature id, role, the featur
 
 After each subagent returns:
 
-- the expected artifact or verdict exists (`feature.md` delta and `plan.md` with status `specified`; `progress.md` entry and status `implemented`; a verdict);
+- the expected artifact or verdict exists (planner: delta and client summary at the confirmation gate, then `plan.md` and status `specified` after confirmation; implementer: `progress.md` entry and status `implemented`; validator: a verdict);
 - the subagent stayed in role (no edits to `docs/specs/`, no status it may not set);
 - state updates are not missing.
 
@@ -93,7 +99,7 @@ After the validator returns `accept`, close the feature following `references/cl
 1. save the validation record as `docs/features/<id>/validation.md`;
 2. apply the delta to `docs/specs/`;
 3. move the folder to `docs/features/archive/<id>/` and set the entry to `done`;
-4. commit the feature, including code, specs and feature docs.
+4. create or amend the verified local task commit, including code, specs and feature docs, then complete final checks and Git delivery under the applicable policy.
 
 If the delta cannot be applied cleanly (the spec changed since the delta was written, an ID collides), stop and report it instead of improvising; resolve it with the user, or send the feature back to `planner` to refresh the delta.
 
@@ -105,11 +111,11 @@ After closing and committing, give a concise handoff. Its headings are in Spanis
 - `Specs actualizadas`: one line per spec (e.g. `scoring.md: +SCO-003, ~SCO-001`).
 - `Cómo probarlo`: the automatic command (usually `./init.sh`) plus concrete manual steps when the feature has observable behavior; state env vars, services or ports needed.
 - `Validación`: verdict and the most relevant checks that actually ran.
-- `Commit`: hash and message.
+- `Commit`: hash and message, plus push result or the specific blocker.
 - `Siguiente`: next feature id and its next role.
 
 If no meaningful manual test exists, say so and give the closest verification command. Do not invent behavior that was not implemented.
 
 ## Output Summary
 
-Report the feature id, roles executed, artifacts produced, verdicts, closing result (specs updated, archive path), commit, and the next feature with its next role.
+Report the feature id, roles executed, artifacts produced, verdicts, closing result (specs updated, archive path), commit and push status, and the next feature with its next role.

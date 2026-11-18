@@ -34,7 +34,7 @@ Acceptable:
 Not acceptable after bootstrap:
 
 - only echoes "run pnpm lint && pnpm test",
-- starts a long-running dev server by default,
+- starts a long-running dev server,
 - reports success without executing any check.
 
 If this rule is violated, use verdict `revise` unless the repository is still explicitly pre-bootstrap.

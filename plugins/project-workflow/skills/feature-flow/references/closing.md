@@ -1,6 +1,6 @@
 # Closing A Feature
 
-Run only after the validator returned `accept`. This is the only procedure that edits `docs/specs/`. All paths are relative to the repository root.
+Run only after the validator returned `accept`. After baseline creation or completion with `spec-baseline`, this is the only procedure that edits `docs/specs/`. All paths are relative to the repository root.
 
 ## 1. Save The Validation Record
 
@@ -37,14 +37,15 @@ Copy requirement text exactly as written in the delta; do not rewrite it while m
 1. Run `git status --short` and inspect the diff.
 2. Stage only the feature's changes: code, tests, durable docs, the updated specs, the archived feature folder and `feature_list.json`. Never stage unrelated user or other-agent changes.
 3. If the feature's changes cannot be isolated from unrelated work, stop and report the commit blocker instead of making a mixed commit.
-4. Create one Conventional Commit naming the feature:
+4. Follow the applicable one-commit policy: amend the verified unpublished commit belonging to this task if one exists; otherwise create it. Never amend another task's or a published commit. Use an English Conventional Commit subject naming the feature:
    - `feat: <feature-id> — <short title>` for user-visible product or platform features,
    - `fix: <feature-id> — <short title>` when it fixes a known defect,
    - `docs: …` / `chore: …` for documentation-only or tooling-only features.
-5. Follow the repository's commit rules in `AGENTS.md` (e.g. attribution). Do not push unless the user asks.
+5. Follow applicable commit rules and explicit project exceptions. With `work-standards`, use a subject only, without body or attribution. Complete section 5 before publishing, then follow the applicable push policy: with `work-standards`, push automatically after final validation; without a configured policy, require an explicit user request.
 
 ## 5. Check
 
 - `feature_list.json` is valid JSON and the entry points to an existing archive folder.
 - Every requirement ID in the delta is now in (or removed from) its spec as stated.
 - `git status` is clean for the feature's files.
+- Required final checks passed, or demonstrated unrelated baseline failures are recorded under the applicable verification policy.

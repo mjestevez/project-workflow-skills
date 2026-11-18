@@ -2,7 +2,7 @@
 
 ## Start and resume
 
-Inspect the worktree, current branch, recent history and configured remote before changing the repository. Start each task with a clean worktree. If uncommitted changes exist, ask the user what to do before starting or resuming implementation. Do not discard, stash or commit them on your own.
+Inspect the worktree, current branch, recent history and configured remote before changing the repository. Start each task with a clean worktree. On resume or delegated handoff within the same task, inspect the diff against the recorded task baseline: expected changes belonging to that task do not require another clean start. If changes are unrelated or ownership is uncertain, ask the user what to do before implementation. Do not discard, stash or commit them on your own.
 
 Work directly on `develop`. If it does not exist locally, check for the corresponding remote branch and track it if present. If there is no develop branch, create it from the project's principal branch. Do not create a per-feature branch. If the principal branch or target remote cannot be determined, ask rather than guessing.
 
@@ -10,7 +10,7 @@ When resuming, identify and verify the task's existing local commit using the ta
 
 ## Checkpoints and messages
 
-Keep one commit per feature or task, including small fixes without a formal feature. Create the first commit at the first functional, verified checkpoint. Amend that same commit at subsequent functional, verified checkpoints and at completion. Do not amend a previous task's commit or a published commit as part of this checkpoint cycle. Keep intermediate checkpoints local.
+Keep one commit per feature or task, including small fixes without a formal feature. Create the first commit at the first functional, verified checkpoint. Amend that same commit at subsequent functional, verified checkpoints and at completion. Do not amend a previous task's commit or a published commit as part of this checkpoint cycle. Keep intermediate checkpoints local. In an orchestrated workflow, only the orchestrator commits or pushes; delegated roles return their changes and evidence without Git mutations. Standalone role completion does not authorize publishing a feature before its required independent acceptance and closure.
 
 Review and stage only the task's changes. Adjust the message as the task evolves so it describes the current aggregate change.
 

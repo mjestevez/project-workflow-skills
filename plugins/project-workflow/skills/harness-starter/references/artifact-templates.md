@@ -31,7 +31,7 @@ Read only when relevant:
 
 ## Working Model
 
-- `docs/specs/<area>.md` — living functional specs. They describe the app **as built**. Requirements are only added, changed or removed by closing a feature.
+- `docs/specs/<area>.md` — living functional specs. They describe the app **as built**. After the initial baseline is created or completed with `spec-baseline`, requirements are only added, changed or removed by closing a feature.
 - `docs/features/feature_list.json` — index of every feature, open and closed, and the only source of feature status. Its order is the preferred plan order.
 - `docs/features/<feature-id>/` — one folder per open feature:
   - `feature.md` — summary, delta against the specs and acceptance criteria.
@@ -59,24 +59,24 @@ Before writing code:
 3. If a feature is `in_progress`, resume it: read its `feature.md`, `plan.md` and the last entry of its `progress.md`.
 4. Otherwise pick the first feature in list order that is ready: status `specified` and every `depends_on` id `done`. If the first ready one is still `draft`, write its delta first with `feature-delta`.
 5. Read the specs listed in the feature's `areas`.
-6. Run `./init.sh`. If baseline verification fails, fix the baseline before feature work.
+6. Run `./init.sh`. If baseline verification fails, establish its cause and record evidence. Fix in-scope regressions; consult the user before unrelated repairs. Under the applicable verification policy, demonstrated unrelated failures may remain if feature verification is still adequate.
 
 ## Working Rules
 
 - Work on one feature at a time. At most one feature is `in_progress`.
-- Stay inside the feature's delta unless a blocker requires a narrow supporting fix; record it in `progress.md`.
+- Stay inside the feature's delta and consult the user before including unrelated fixes; record authorized deviations in `progress.md`.
 - Do not edit `docs/specs/` while implementing. If the delta turns out wrong, update the delta in `feature.md` and note why in `progress.md`.
 - Do not silently change acceptance criteria during implementation.
 - Keep durable state in the repo, not in chat summaries.
 
 ## Closing A Feature
 
-A feature is closed only after an independent validator returns `accept` (`feature-validator`). Closing is the only moment `docs/specs/` changes, and it follows `../feature-flow/references/closing.md`:
+A feature is closed only after an independent validator returns `accept` (`feature-validator`). After the initial baseline, closing is the only moment `docs/specs/` changes. Follow the installed `feature-flow` skill and its closing reference:
 
 1. Save the validation record as `validation.md` in the feature folder.
 2. Apply the delta to each affected spec (add, modify or remove requirements; create new specs it declares) and add a row to each spec's history.
 3. Move the folder to `docs/features/archive/<feature-id>/` and set the entry to `done` in `feature_list.json`.
-4. Commit the feature.
+4. Create or amend the task commit, run final checks and follow the applicable Git delivery policy. Delegated roles do not commit or push.
 
 ## End Of Session
 
@@ -126,9 +126,7 @@ echo "Running baseline verification..."
 $VERIFY_CMD
 
 echo "Startup command: $START_CMD"
-if [ "${RUN_START_COMMAND:-0}" = "1" ]; then
-  exec $START_CMD
-fi
+
 ```
 
 ## `docs/features/feature_list.json`

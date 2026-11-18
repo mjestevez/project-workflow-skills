@@ -5,6 +5,12 @@ description: Propose one or more new features and register them in docs/features
 
 # Feature Propose
 
+## Shared standards
+
+When `work-standards` is available and applicable, use it for autonomy, scope, verification and Git delivery; this skill defines artifact ownership and feature gates. Honor explicit user or project exceptions already agreed without asking again. Keep generated artifacts in the chosen document language and user-facing messages in the configured communication language.
+
+When delegated by an orchestrator, return at the role boundary without committing or pushing; the orchestrator owns Git checkpoints and final delivery. A role handoff is not task completion.
+
 ## Path resolution
 
 Resolve project files from the target project root selected by the user, never from this installed plugin directory. Resolve references/ from this skill directory and ../<skill>/ from its packaged sibling skills. Pass absolute project and skill paths when delegating. If the target project is ambiguous, clarify before writing. When generating project instructions from templates, refer to installed skills by name or their resolved installed paths; do not copy package-relative skill paths into project files.
@@ -29,7 +35,7 @@ All paths are relative to the repository root.
 ## Inputs To Read First
 
 1. `AGENTS.md`
-2. `docs/features/feature_list.json` (create it as `[]` if `docs/features/` exists but the file does not)
+2. `docs/features/feature_list.json` (if missing, treat it as empty for analysis; create it only after proposal confirmation when `docs/features/` exists)
 3. `docs/specs/*.md`
 4. `CONTEXT.md`, `docs/build-brief.md` or `docs/product-brief.md`, `docs/domain-model.md` and other discovery docs as needed
 5. `feature.md` of open features that look related, and `docs/features/archive/` when checking for duplicates

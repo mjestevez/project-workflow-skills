@@ -5,6 +5,12 @@ description: Guided briefing for new software projects, significant features, or
 
 # Build Brief
 
+## Shared standards
+
+When `work-standards` is available and applicable, use it for autonomy, scope, verification and Git delivery; this skill defines artifact ownership and feature gates. Honor explicit user or project exceptions already agreed without asking again. Keep generated artifacts in the chosen document language and user-facing messages in the configured communication language.
+
+When delegated by an orchestrator, return at the role boundary without committing or pushing; the orchestrator owns Git checkpoints and final delivery. A role handoff is not task completion.
+
 ## Path resolution
 
 Resolve project files from the target project root selected by the user, never from this installed plugin directory. Resolve references/ from this skill directory and ../<skill>/ from its packaged sibling skills. Pass absolute project and skill paths when delegating. If the target project is ambiguous, clarify before writing. When generating project instructions from templates, refer to installed skills by name or their resolved installed paths; do not copy package-relative skill paths into project files.
@@ -20,7 +26,7 @@ Use this skill to turn an unclear project, significant feature, or product chang
 - If a repository or existing docs exist, inspect them before asking questions that the files can answer.
 - Create or update only the controlled discovery documents listed below.
 - Keep documents concise and maintainable. Avoid context rot, duplicated statements, and stale open questions.
-- Before creating or updating discovery documents, always ask which language to use for project documents. Do not assume from the conversation language.
+- Before creating or updating discovery documents, ask which language to use for project documents if the user has not already chosen it. Do not assume from the conversation language.
 - For products/features with a visual interface, discover existing design assets and create or update `DESIGN.md` after the MVP or new-feature direction is clear.
 - If the user asks to create design direction and no source-of-truth design exists, use the `imagegen` skill for a small number of UI concept images, then save the accepted project-bound images under `docs/design/concepts/` and reference them from `DESIGN.md`.
 - Treat this as a teaching workflow: explain why each artifact exists when introducing it. If the user mentions training, a workshop, a course, or students, read `references/teaching-notes.md` before starting (see Teaching Mode below).
@@ -70,7 +76,7 @@ Other plausible options: mobile app, CLI/internal tool, API-first backend.
 
 ### 1. Establish the Discovery Frame
 
-First ask which language to use for generated project documents. Then clarify what is being discovered:
+First establish the language for generated project documents; ask only if the user has not already chosen it. Then clarify what is being discovered:
 
 - What is the product/system/tool?
 - What existing workflow or system does it replace or improve?

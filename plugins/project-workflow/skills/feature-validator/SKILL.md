@@ -5,6 +5,12 @@ description: Independently validate one implemented feature against its delta an
 
 # Feature Validator
 
+## Shared standards
+
+When `work-standards` is available and applicable, use it for autonomy, scope, verification and Git delivery; this skill defines artifact ownership and feature gates. Honor explicit user or project exceptions already agreed without asking again. Keep generated artifacts in the chosen document language and user-facing messages in the configured communication language.
+
+When delegated by an orchestrator, return at the role boundary without committing or pushing; the orchestrator owns Git checkpoints and final delivery. A role handoff is not task completion.
+
 ## Path resolution
 
 Resolve project files from the target project root selected by the user, never from this installed plugin directory. Resolve references/ from this skill directory and ../<skill>/ from its packaged sibling skills. Pass absolute project and skill paths when delegating. If the target project is ambiguous, clarify before writing. When generating project instructions from templates, refer to installed skills by name or their resolved installed paths; do not copy package-relative skill paths into project files.
@@ -47,7 +53,7 @@ If `feature.md` has no delta or acceptance criteria, stop with `block`: validati
 
 ### 1. Establish The Review Target
 
-Identify the feature id, its status, the delta (by requirement ID), the acceptance criteria, the implementation diff, and the evidence and deviations recorded in `progress.md`.
+Identify the feature id, its status, the delta (by requirement ID), the acceptance criteria, the implementation diff, and the evidence and deviations recorded in `progress.md`. Compare the complete task changes against the recorded pre-task baseline, including local checkpoint commits and uncommitted changes; a clean worktree or an empty `git diff` does not mean there is nothing to review. If the baseline is unclear, establish it from task context and history before judging scope or completeness.
 
 ### 2. Validate Against The Delta
 
@@ -78,6 +84,8 @@ Run `./init.sh` and the focused checks from the plan's verification table when p
 After the repo has a runnable baseline, `init.sh` must execute the non-blocking standard gate and fail on errors; if it only prints commands, or starts a long-running server, raise a `revise` finding.
 
 Verification hierarchy: static checks → tests and runtime checks → persistent E2E when available and relevant → manual or smoke checks when E2E cannot cover the case. If an E2E command exists and the feature changes user-visible behavior, auth, routing or API flows, missing focused E2E coverage without a credible justification is normally a `revise` finding.
+
+Under `work-standards`, distinguish demonstrated unrelated baseline failures from feature regressions. Report their evidence and scope without requiring unrelated repairs; acceptance still requires adequate verification of every feature scenario and acceptance criterion. If the cause is uncertain or feature verification is prevented, do not grant this exception.
 
 ### 6. Review Quality And Risk
 

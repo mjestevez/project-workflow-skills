@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "project-standards",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Personal standards for autonomous implementation, valuable tests, simple code and Git delivery across project tasks.",
   "author": { "name": "mjestevez" },
   "repository": "https://github.com/mjestevez/project-workflow-skills",

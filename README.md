@@ -1,10 +1,10 @@
 # Project Workflow Skills
 
-El marketplace también incluye **Project Standards** (`0.1.1`), un plugin independiente con la skill `work-standards` para aplicar estándares personales dentro y fuera del workflow. Incluye autonomía, código simple, tests de valor, reformulación interna de peticiones en inglés con respuestas en español y entrega en `develop` con un commit por tarea actualizado mediante amend. Consulta [su documentación](plugins/project-standards/README.md).
+El marketplace también incluye **Project Standards** (`0.1.2`), un plugin independiente con la skill `work-standards` para aplicar estándares personales dentro y fuera del workflow. Incluye autonomía, código simple, tests de valor, reformulación interna de peticiones en inglés con respuestas en español y entrega en `develop` con un commit por tarea actualizado mediante amend. Consulta [su documentación](plugins/project-standards/README.md).
 
 Para instalarlo desde el marketplace registrado: `codex plugin add project-standards@mjestevez-workflows`. Su instalación es independiente de Project Workflow.
 
-Plugin personal para Codex que reúne ocho skills para trabajar desde la idea hasta una feature validada. Versión: `0.2.0`. Sincronizado con `devexpert-project` en el commit `0d8fc8b`.
+Plugin personal para Codex que reúne ocho skills para trabajar desde la idea hasta una feature validada. Versión: `0.2.2`. Sincronizado con `devexpert-project` en el commit `0d8fc8b`.
 
 | Skill | Uso |
 | --- | --- |
@@ -15,7 +15,7 @@ Plugin personal para Codex que reúne ocho skills para trabajar desde la idea ha
 | `feature-delta` | Especifica el delta, criterios de aceptación y plan de una feature. |
 | `feature-implementer` | Implementa la especificación y verifica su trabajo. |
 | `feature-validator` | Revisa de forma independiente y devuelve accept, revise o block. |
-| `feature-flow` | Coordina los tres roles hasta aceptar una feature y crear su commit local. |
+| `feature-flow` | Coordina los tres roles hasta aceptar una feature y cerrarla y entregarla según la política Git aplicable. |
 
 ## Instalación personal en Codex
 
@@ -52,7 +52,7 @@ Abre el proyecto sobre el que quieras trabajar y selecciona la skill del plugin 
 - «Usa feature-delta para la siguiente feature disponible».
 - «Usa feature-flow para completar la siguiente feature».
 
-`feature-flow` necesita un runtime con subagentes independientes. Aprovecha los agentes del proyecto si existen; en otro caso delega usando las skills incluidas. Si no hay subagentes, se detiene explicando el requisito. Las otras skills pueden ejecutarse por separado. Ninguna skill publica commits remotos automáticamente.
+`feature-flow` necesita un runtime con subagentes independientes. Aprovecha los agentes del proyecto si existen; en otro caso delega usando las skills incluidas. Si no hay subagentes, se detiene explicando el requisito. Las otras skills pueden ejecutarse por separado. La entrega Git sigue la política del proyecto: con `work-standards`, el orquestador publica automáticamente tras la aceptación, el cierre y las comprobaciones finales. Los subagentes no hacen commit ni push. Sin una política de publicación configurada, se requiere petición expresa para el push.
 
 Las rutas a documentos se resuelven desde el proyecto de destino. Las referencias internas se resuelven desde la skill instalada. No hay que copiar las skills ni configurar agentes en cada proyecto. Evita mantener copias locales y el plugin simultáneamente en un proyecto para no tener versiones ambiguas en el selector.
 

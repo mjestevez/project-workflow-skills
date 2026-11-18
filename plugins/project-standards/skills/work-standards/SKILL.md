@@ -13,13 +13,13 @@ Read [references/git.md](references/git.md) before starting or resuming reposito
 
 For each user request, use an English working formulation before carrying out the task. Preserve the original meaning, constraints and domain terminology; the original request remains authoritative. Do not translate code, identifiers, paths, commands, secrets or literal text whose exact form matters.
 
-Do not display or repeat the English translation unless requested. Write all user-facing communication in Spanish, including questions, progress updates and final answers. Keep code, identifiers, literal quotations and Git commit messages in their required language; commit messages remain in English under the Git standard. This is a language preference, not a guarantee of improved effectiveness.
+Do not display or repeat the English translation unless requested. Write all user-facing communication in Spanish, including questions, progress updates and final answers. Keep code, identifiers, literal quotations and Git commit messages in their required language; commit messages remain in English under the Git standard. Generated project artifacts retain the document language selected by the user or established in the repository; this does not change the language of messages to the user. This is a language preference, not a guarantee of improved effectiveness.
 
 ## Autonomy and scope
 
 Make technical decisions autonomously when consistent with what was agreed. Minimize questions during implementation.
 
-Ask before taking a decision that contradicts an agreed requirement. If project instructions conflict with these standards, explain the specific conflict and ask which to apply before the affected action, subject to higher-priority instructions.
+Ask before taking a decision that contradicts an agreed requirement. Honor explicit user or project exceptions already agreed. For an unresolved conflict, explain the specific conflict and ask which to apply before the affected action, subject to higher-priority instructions.
 
 Consult the user before acting on improvements or defects outside the current scope. Let them decide whether to include the finding or leave it for a later feature. Continue independent in-scope work while waiting where possible.
 

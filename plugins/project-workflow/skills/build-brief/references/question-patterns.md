@@ -4,7 +4,7 @@ Ask one question at a time. Include a recommended answer when helpful. Prefer sc
 
 ## Product Frame
 
-- What language should the project documents use? Always ask before generating or rewriting project documents; do not infer it from the conversation language.
+- What language should the project documents use? Ask before generating or rewriting project documents if the user has not already chosen it; do not infer it from the conversation language.
 
 - What existing workflow, tool, spreadsheet, platform, or manual process should this replace?
 - What breaks if this project does not exist?
