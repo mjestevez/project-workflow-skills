@@ -103,4 +103,9 @@ Using `references/feature-templates.md`:
 
 ## Output Summary
 
-Report the registered features (id, title, position), splits or duplicates found, the recommendation to run `build-brief` if it applies, and the next step: `feature-delta <id>` for the first ready feature.
+Report the registered features (id, title, position), splits or duplicates found, and the recommendation to run `build-brief` if it applies. For the first ready feature, offer both next steps:
+
+- `feature-flow <id>` to orchestrate the full cycle autonomously (specification, implementation, independent validation and closing), retaining the required confirmation of the client summary before planning and implementation.
+- `feature-delta <id>` to proceed step by step, starting with specification and planning before separately requesting implementation and validation.
+
+Do not start either option until the user chooses it.
