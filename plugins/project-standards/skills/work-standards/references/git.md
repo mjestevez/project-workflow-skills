@@ -14,7 +14,7 @@ Keep one commit per feature or task, including small fixes without a formal feat
 
 Review and stage only the task's changes. Adjust the message as the task evolves so it describes the current aggregate change.
 
-Use Conventional Commits in English: `type(scope): short precise summary`, omitting the scope when unnecessary. For example, `fix(auth): reject expired sessions`.
+Use Conventional Commits in English with a required functional scope: `type(scope): short precise summary`. Choose a concise scope naming the affected functionality or module, following repository terminology; for example, `fix(feeding): decouple feeding from wake confirmation` or `fix(gestation): default missing gestation days to zero`. Do not prefix the summary with a feature ID (`fix: <feature-id> - ...`) or use a backlog ID as the scope merely for traceability. Feature traceability belongs in the workflow artifacts. Requiring a scope is this project standard; Conventional Commits itself makes it optional.
 
 The entire message is one short, precise subject line that stands on its own. No body, description, attribution, textual signature or trailers such as `Co-authored-by`. Preserve the configured Git author identity; this rule concerns message text.
 

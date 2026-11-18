@@ -1,10 +1,10 @@
 # Project Workflow Skills
 
-El marketplace también incluye **Project Standards** (`0.1.2`), un plugin independiente con la skill `work-standards` para aplicar estándares personales dentro y fuera del workflow. Incluye autonomía, código simple, tests de valor, reformulación interna de peticiones en inglés con respuestas en español y entrega en `develop` con un commit por tarea actualizado mediante amend. Consulta [su documentación](plugins/project-standards/README.md).
+El marketplace también incluye **Project Standards** (`0.1.3`), un plugin independiente con la skill `work-standards` para aplicar estándares personales dentro y fuera del workflow. Incluye autonomía, código simple, tests de valor, reformulación interna de peticiones en inglés con respuestas en español y entrega en `develop` con un commit por tarea actualizado mediante amend. Consulta [su documentación](plugins/project-standards/README.md).
 
 Para instalarlo desde el marketplace registrado: `codex plugin add project-standards@mjestevez-workflows`. Su instalación es independiente de Project Workflow.
 
-Plugin personal para Codex que reúne ocho skills para trabajar desde la idea hasta una feature validada. Versión: `0.2.2`. Sincronizado con `devexpert-project` en el commit `0d8fc8b`.
+Plugin personal para Codex que reúne ocho skills para trabajar desde la idea hasta una feature validada. Versión: `0.2.3`. Sincronizado con `devexpert-project` en el commit `0d8fc8b`.
 
 | Skill | Uso |
 | --- | --- |

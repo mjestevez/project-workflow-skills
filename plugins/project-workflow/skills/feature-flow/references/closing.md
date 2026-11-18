@@ -37,10 +37,10 @@ Copy requirement text exactly as written in the delta; do not rewrite it while m
 1. Run `git status --short` and inspect the diff.
 2. Stage only the feature's changes: code, tests, durable docs, the updated specs, the archived feature folder and `feature_list.json`. Never stage unrelated user or other-agent changes.
 3. If the feature's changes cannot be isolated from unrelated work, stop and report the commit blocker instead of making a mixed commit.
-4. Follow the applicable one-commit policy: amend the verified unpublished commit belonging to this task if one exists; otherwise create it. Never amend another task's or a published commit. Use an English Conventional Commit subject naming the feature:
-   - `feat: <feature-id> — <short title>` for user-visible product or platform features,
-   - `fix: <feature-id> — <short title>` when it fixes a known defect,
-   - `docs: …` / `chore: …` for documentation-only or tooling-only features.
+4. Follow the applicable one-commit policy: amend the verified unpublished commit belonging to this task if one exists; otherwise create it. Never amend another task's or a published commit. Use an English Conventional Commit subject with a functional or module scope, following repository terminology. Do not prefix the summary with the feature ID or use that ID as a scope merely for traceability:
+   - `feat(<functionality>): <short summary>` for user-visible product or platform features,
+   - `fix(<functionality>): <short summary>` when it fixes a known defect,
+   - `docs(<area>): <short summary>` / `chore(<module>): <short summary>` for documentation-only or tooling-only features.
 5. Follow applicable commit rules and explicit project exceptions. With `work-standards`, use a subject only, without body or attribution. Complete section 5 before publishing, then follow the applicable push policy: with `work-standards`, push automatically after final validation; without a configured policy, require an explicit user request.
 
 ## 5. Check

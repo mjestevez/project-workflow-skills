@@ -21,7 +21,7 @@ Registro de decisiones acordadas durante el descubrimiento. Implementadas en `sk
 - Si falla el push, el agente intenta resolverlo automáticamente cuando pueda hacerlo sin sobrescribir trabajo remoto. Consulta al usuario si la resolución requiere una decisión o una operación destructiva.
 - La integración en `main` se realiza después de probar los cambios y únicamente cuando el usuario la solicita expresamente.
 - Cuando el usuario solicita la integración, actualizar `develop` mediante rebase sobre `main` y después avanzar `main` con fast-forward, sin commit de merge.
-- Los mensajes de commit se escriben en inglés y siguen Conventional Commits.
+- Los mensajes de commit se escriben en inglés y siguen `type(scope): summary`, con scope funcional obligatorio por preferencia del usuario. El identificador del backlog no se antepone al resumen ni se usa como scope solo para trazabilidad.
 - El mensaje contiene únicamente un summary corto y preciso que explique el cambio por sí solo, sin cuerpo ni descripción adicional.
 - No se añaden atribuciones de autoría, firmas textuales, trailers como `Co-authored-by` ni ningún otro contenido al mensaje. Esta preferencia se refiere al texto del mensaje; no implica modificar la identidad Git configurada.
 
