@@ -104,7 +104,7 @@ Write the "Client Summary" section of `feature.md`: the delta explained as if to
 - Mention the important limits and what stays out ("de momento no…") when they could surprise the user.
 - Derived only from the delta: no promises the delta does not contain.
 
-Show the summary to the user and ask them to confirm it. If they correct it, fix the delta first and then the summary, so both always match. Do not begin technical implementation research or write the plan until the summary is confirmed; the earlier inspection needed to ground the delta remains required.
+Show the summary to the user and ask them to confirm it through an available structured user-input dialog, with options equivalent to "Confirmar y continuar" and "Revisar cambios" and support for free-text corrections. Use only a tool permitted in the current mode; prefer `request_user_input_async` when available. If no permitted dialog tool is available, ask in plain text. Wait for an explicit submitted answer; a preselected option, empty response or elapsed time is not confirmation. If they choose "Revisar cambios", collect corrections and request confirmation of the revised summary. If they correct it, fix the delta first and then the summary, so both always match. Do not begin technical implementation research or write the plan until the summary is confirmed; the earlier inspection needed to ground the delta remains required.
 
 When running as a subagent that cannot talk to the user (e.g. inside `feature-flow`), stop here and return the delta and the client summary; the orchestrator gets the confirmation and runs you again to continue from step 5. Questions from step 3 are returned the same way.
 

@@ -4,7 +4,7 @@ El marketplace también incluye **Project Standards** (`0.1.3`), un plugin indep
 
 Para instalarlo desde el marketplace registrado: `codex plugin add project-standards@mjestevez-workflows`. Su instalación es independiente de Project Workflow.
 
-Plugin personal para Codex que reúne ocho skills para trabajar desde la idea hasta una feature validada. Versión: `0.2.3`. Sincronizado con `devexpert-project` en el commit `0d8fc8b`.
+Plugin personal para Codex que reúne ocho skills para trabajar desde la idea hasta una feature validada. Versión: `0.2.4`. Sincronizado con `devexpert-project` en el commit `0d8fc8b`.
 
 | Skill | Uso |
 | --- | --- |
@@ -60,7 +60,7 @@ Las rutas a documentos se resuelven desde el proyecto de destino. Las referencia
 
 ## Desarrollo y comprobación
 
-El catálogo está en `.agents/plugins/marketplace.json`; el paquete en `plugins/project-workflow/`. Las skills se importaron de `.agents/skills` de devexpert-project, adaptando sus rutas y la resolución de agentes. La versión 0.2.0 sustituye feature-spec por feature-delta y añade feature-propose y spec-baseline. Conserva el flujo actualizado: `draft` → `specified` → `in_progress` → `implemented` → `done`, con `blocked` como estado adicional. El índice vive en `docs/features/feature_list.json`; el cierre aplica el delta a las specs y archiva la carpeta de la feature. Se conserva la confirmación del resumen para el cliente antes del plan y la implementación.
+El catálogo está en `.agents/plugins/marketplace.json`; el paquete en `plugins/project-workflow/`. Las skills se importaron de `.agents/skills` de devexpert-project, adaptando sus rutas y la resolución de agentes. La versión 0.2.0 sustituye feature-spec por feature-delta y añade feature-propose y spec-baseline. Conserva el flujo actualizado: `draft` → `specified` → `in_progress` → `implemented` → `done`, con `blocked` como estado adicional. El índice vive en `docs/features/feature_list.json`; el cierre aplica el delta a las specs y archiva la carpeta de la feature. Se conserva la confirmación del resumen para el cliente antes del plan y la implementación. Se solicita mediante un diálogo con «Confirmar y continuar» y «Revisar cambios» cuando el entorno lo permite, con alternativa por texto y espera de una respuesta explícita.
 
 Para volver a importar desde un checkout actualizado (sobrescribe las skills empaquetadas con las del origen, incluidas sus bajas):
 
