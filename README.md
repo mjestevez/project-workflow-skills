@@ -15,14 +15,6 @@ codex plugin add project-workflow@mjestevez-workflows
 
 Estos comandos registran el marketplace e instalan el plugin en la configuración del usuario. Comprueba el resultado con `codex plugin list` y abre un chat nuevo; si la aplicación no actualiza el catálogo, reiníciala. Los proyectos pueden tener ajustes propios que deshabiliten el plugin.
 
-Para cambiar una instalación local por la fuente de GitHub, después de publicar:
-
-```powershell
-codex plugin marketplace remove mjestevez-workflows
-codex plugin marketplace add mjestevez/project-workflow-skills
-codex plugin add project-workflow@mjestevez-workflows
-```
-
 Para instalar Project Standards por separado desde el marketplace registrado:
 
 ```powershell
