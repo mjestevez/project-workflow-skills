@@ -1,19 +1,17 @@
 ---
 name: feature-validator
-description: Independently validate one implemented feature against its delta and acceptance criteria (docs/features/<id>/feature.md), its plan, its progress.md evidence, the current living specs and the current diff. Use when the user asks to validate, review, QA, evaluate, or accept/reject a feature after implementation. It checks behavior per scenario, regressions against the existing requirements of the affected specs, that the delta can be merged into the specs on close, verification evidence, scope, architecture, security, durable docs and handoff, then returns accept/revise/block.
+description: Independently review an implemented feature against its delta and existing specs, and return accept, revise or block.
 ---
 
 # Feature Validator
 
 ## Shared standards
 
-When `work-standards` is available and applicable, use it for autonomy, scope, verification and Git delivery; this skill defines artifact ownership and feature gates. Honor explicit user or project exceptions already agreed without asking again. Keep generated artifacts in the chosen document language and user-facing messages in the configured communication language.
-
-When delegated by an orchestrator, return at the role boundary without committing or pushing; the orchestrator owns Git checkpoints and final delivery. A role handoff is not task completion.
+Use `work-standards` when applicable. Respect project exceptions and the selected document and communication languages. In delegated work, the orchestrator owns Git delivery.
 
 ## Path resolution
 
-Resolve project files from the target project root selected by the user, never from this installed plugin directory. Resolve references/ from this skill directory and ../<skill>/ from its packaged sibling skills. Pass absolute project and skill paths when delegating. If the target project is ambiguous, clarify before writing. When generating project instructions from templates, refer to installed skills by name or their resolved installed paths; do not copy package-relative skill paths into project files.
+Resolve project files from the target repository and references from the installed skill. Resolve ../<skill>/ from the packaged sibling skills. Pass absolute project and skill paths when delegating. Clarify an ambiguous target before writing. In generated project instructions, refer to installed skills by name or resolved path.
 
 Use this skill after implementation. The validator is independent from the implementer: it does not trust self-reported completion and judges the work against repo artifacts and runtime evidence.
 

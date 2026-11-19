@@ -62,23 +62,18 @@ Las rutas a documentos se resuelven desde el proyecto de destino. Las referencia
 
 El catálogo está en `.agents/plugins/marketplace.json`; el paquete en `plugins/project-workflow/`. Las skills se importaron de `.agents/skills` de devexpert-project, adaptando sus rutas y la resolución de agentes. La versión 0.2.0 sustituye feature-spec por feature-delta y añade feature-propose y spec-baseline. Conserva el flujo actualizado: `draft` → `specified` → `in_progress` → `implemented` → `done`, con `blocked` como estado adicional. El índice vive en `docs/features/feature_list.json`; el cierre aplica el delta a las specs y archiva la carpeta de la feature. Se conserva la confirmación del resumen para el cliente antes del plan y la implementación. Se solicita mediante un diálogo con «Confirmar y continuar» y «Revisar cambios» cuando el entorno lo permite, con alternativa por texto y espera de una respuesta explícita.
 
-Para volver a importar desde un checkout actualizado (sobrescribe las skills empaquetadas con las del origen, incluidas sus bajas):
+Para importar una revisión, prepara dos checkouts de devexpert-project. Usa la revisión que sirvió de base a la importación anterior y la nueva revisión. El importador combina ambos con las skills empaquetadas para conservar las adaptaciones locales. Si detecta cambios incompatibles, deja el paquete intacto e indica el archivo que necesita reconciliación.
 
-```powershell
-node scripts/sync-skills.mjs ../.agents/skills
-node scripts/validate.mjs
+```text
+node scripts/sync-skills.mjs prepare <skills-origen-anterior> <skills-origen-nuevo>
+node scripts/sync-skills.mjs apply <directorio-temporal-indicado>
 ```
 
-Actualiza primero el repositorio de origen y revisa los cambios antes de importar. Las adaptaciones de portabilidad están en `scripts/sync-skills.mjs`; si haces cambios propios en el paquete, reconcilia esos cambios antes de volver a sincronizar.
+`prepare` valida el candidato en un directorio temporal y muestra el diff. Revisa ese diff antes de ejecutar `apply`, que vuelve a validar el candidato y comprueba que el paquete sigue igual que al prepararlo. Anota las revisiones de origen usadas en cada importación para la siguiente actualización.
 
 ```powershell
 node scripts/validate.mjs
+node --test scripts/sync-skills.test.mjs
 ```
 
-La comprobación verifica el catálogo, los manifiestos, el inventario de skills y sus referencias internas. No demuestra por sí sola el comportamiento de los agentes: conviene probar el flujo completo en un proyecto de ensayo antes de adoptar cambios de instrucciones.
-
-Para actualizar una fuente Git: publica tus cambios y ejecuta `codex plugin marketplace upgrade mjestevez-workflows`, seguido de `codex plugin add project-workflow@mjestevez-workflows`. Para una fuente local, vuelve a instalar tras editar y abre un chat nuevo. Incrementa la versión al publicar una nueva entrega.
-
-Formato basado en la [documentación oficial de plugins](https://developers.openai.com/plugins/build/plugins). Los comandos de instalación se comprobaron contra la ayuda del CLI disponible en esta máquina.
-
-Para cambios visibles en la interfaz, `feature-flow` muestra la implementación tras la validación técnica y espera la aprobación explícita antes de cerrar. Las decisiones de diseño importantes que sigan abiertas se revisan también antes de implementar.
+El validador comprueba el catálogo, los manifiestos, el inventario, las referencias internas y los bloques comunes generados. Las pruebas del importador se ejecutan sobre copias temporales. [Los escenarios del flujo](tests/workflow-scenarios.md) describen las comprobaciones de comportamiento para ejecutar en un proyecto de ensayo.

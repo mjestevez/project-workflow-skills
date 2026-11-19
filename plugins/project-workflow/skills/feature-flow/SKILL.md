@@ -1,19 +1,17 @@
 ---
 name: feature-flow
-description: Orchestrate the spec, implementer and validator workflow for one feature from docs/features/feature_list.json using subagents, and close it after validator acceptance and user approval of visible UI changes (apply the delta to docs/specs, archive the feature folder, mark it done) with a commit. Use when the user asks to run the feature flow, continue the next available feature, delegate to planner/implementer/validator agents, move a feature through spec, implementation and validation, or close an accepted feature.
+description: Run or resume the full feature workflow with independent validation, or close an accepted feature.
 ---
 
 # Feature Flow
 
 ## Shared standards
 
-When `work-standards` is available and applicable, use it for autonomy, scope, verification and Git delivery; this skill defines artifact ownership and feature gates. Honor explicit user or project exceptions already agreed without asking again. Keep generated artifacts in the chosen document language and user-facing messages in the configured communication language.
-
-When delegated by an orchestrator, return at the role boundary without committing or pushing; the orchestrator owns Git checkpoints and final delivery. A role handoff is not task completion.
+Use `work-standards` when applicable. Respect project exceptions and the selected document and communication languages. In delegated work, the orchestrator owns Git delivery.
 
 ## Path resolution
 
-Resolve project files from the target project root selected by the user, never from this installed plugin directory. Resolve references/ from this skill directory and ../<skill>/ from its packaged sibling skills. Pass absolute project and skill paths when delegating. If the target project is ambiguous, clarify before writing. When generating project instructions from templates, refer to installed skills by name or their resolved installed paths; do not copy package-relative skill paths into project files.
+Resolve project files from the target repository and references from the installed skill. Resolve ../<skill>/ from the packaged sibling skills. Pass absolute project and skill paths when delegating. Clarify an ambiguous target before writing. In generated project instructions, refer to installed skills by name or resolved path.
 
 Use this skill to let the main agent coordinate three roles for one feature:
 
@@ -45,7 +43,7 @@ All paths are relative to the repository root.
 
 ## Feature Selection
 
-If the user provides a feature id, use it. Otherwise select in this order:
+Check for an interrupted close before choosing a feature. Use the recovery procedure in [closing.md](references/closing.md) before starting another close. Otherwise use the supplied feature id or select in this order:
 
 1. The feature with status `in_progress`.
 2. The first feature with status `implemented`.
@@ -77,7 +75,7 @@ Send only dynamic handoff context: repository path, feature id, role, the featur
 ## Orchestration Loop
 
 - **Until-accepted (default)**: planner → implementer → validator for one feature, with applicable visual reviews, then close. Pause for pending user decisions, `block`, or a subagent that cannot continue.
-- **Client summary gate**: the planner stops after writing the delta and its client summary. Show the summary to the user (and resolve any open functional question), then request confirmation through an available structured user-input dialog with options equivalent to "Confirmar y continuar" and "Revisar cambios", allowing free-text corrections. Use only a tool permitted in the current mode; prefer `request_user_input_async` when available. If no permitted dialog tool is available, ask in plain text. Wait for an explicit submitted answer: a preselected option, empty response or elapsed time is not confirmation. On "Revisar cambios", collect corrections, update the summary and request confirmation again. After confirmation, run the planner again to apply agreed corrections and write the plan. Never start the implementer on an unconfirmed summary.
+- **Client summary gate**: follow [confirmation.md](../feature-delta/references/confirmation.md). The planner writes the delta and derives its summary. Route any corrections back to the planner and wait for the updated artifacts before presenting the revised summary for confirmation. Record the approval for that revision and pass it to the planner to continue. Resolve any open functional question before requesting approval.
 - **Visual review**: for features with UI impact, read `references/visual-review.md`. Review unresolved design decisions before implementation and review the running result after technical acceptance for any visible UI change. Check the early review before dispatching the implementer and the implemented review before any close, including when an older plan omitted visual review.
 - **Repair loop**: on `revise`, implementer with the repair brief, then validator again.
 - **One-step**: run only the next required role when the user asks for a single step, dry run, preview or next-role-only execution.
@@ -97,10 +95,11 @@ Do not redo a subagent's work unless it clearly failed or the user asks.
 
 Once the validator returns `accept` and any required visual approval is recorded for that implementation, close the feature following `references/closing.md`:
 
-1. save the validation record as `docs/features/<id>/validation.md`;
-2. apply the delta to `docs/specs/`;
-3. move the folder to `docs/features/archive/<id>/` and set the entry to `done`;
-4. create or amend the verified local task commit, including code, specs and feature docs, then complete final checks and Git delivery under the applicable policy.
+1. check all affected artifacts and prepare a recoverable close;
+2. save the validation record as `docs/features/<id>/validation.md`;
+3. apply the delta to `docs/specs/`;
+4. move the folder to `docs/features/archive/<id>/` and set the entry to `done`;
+5. create or amend the verified local task commit, including code, specs and feature docs, then complete final checks and Git delivery under the applicable policy.
 
 If the delta cannot be applied cleanly (the spec changed since the delta was written, an ID collides), stop and report it instead of improvising; resolve it with the user, or send the feature back to `planner` to refresh the delta.
 

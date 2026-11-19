@@ -1,19 +1,17 @@
 ---
 name: harness-starter
-description: Prepare a repository for spec-driven work with coding agents, for new projects after product discovery and for projects that already have code. Creates AGENTS.md (with CLAUDE.md as a symlink), init.sh and an empty docs/features/feature_list.json, then delegates the functional specs to spec-baseline and, for new projects, the initial MVP backlog to feature-propose. Use when the user says to use harness-starter, prepare the repo harness, set up AGENTS.md/init.sh, or move from discovery docs (or an existing codebase) to an agent-ready repository. It must not reopen discovery, implement product code, initialize frameworks or install dependencies.
+description: Prepare a new or existing repository for spec-driven agent work with startup checks, agent instructions and initial specs.
 ---
 
 # Harness Starter
 
 ## Shared standards
 
-When `work-standards` is available and applicable, use it for autonomy, scope, verification and Git delivery; this skill defines artifact ownership and feature gates. Honor explicit user or project exceptions already agreed without asking again. Keep generated artifacts in the chosen document language and user-facing messages in the configured communication language.
-
-When delegated by an orchestrator, return at the role boundary without committing or pushing; the orchestrator owns Git checkpoints and final delivery. A role handoff is not task completion.
+Use `work-standards` when applicable. Respect project exceptions and the selected document and communication languages. In delegated work, the orchestrator owns Git delivery.
 
 ## Path resolution
 
-Resolve project files from the target project root selected by the user, never from this installed plugin directory. Resolve references/ from this skill directory and ../<skill>/ from its packaged sibling skills. Pass absolute project and skill paths when delegating. If the target project is ambiguous, clarify before writing. When generating project instructions from templates, refer to installed skills by name or their resolved installed paths; do not copy package-relative skill paths into project files.
+Resolve project files from the target repository and references from the installed skill. Resolve ../<skill>/ from the packaged sibling skills. Pass absolute project and skill paths when delegating. Clarify an ambiguous target before writing. In generated project instructions, refer to installed skills by name or resolved path.
 
 Use this skill to set up the smallest useful harness so any agent (Codex or Claude) can answer: what is this project, how does each part of it work today, how do I start it, what feature comes next, and how do I verify work.
 

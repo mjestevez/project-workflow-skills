@@ -1,19 +1,17 @@
 ---
 name: build-brief
-description: Guided briefing for new software projects, significant features, or product changes before implementation. Use when the user has a product/app/tool/platform idea, a vague feature direction, a replacement for an existing system, or a proof-of-concept to define; the skill interviews the user one question at a time, discovers domain language, users, workflows, technology constraints, access rules, MVP scope, risks, and only then prepares controlled project documents. Do not use for implementation, coding, or creating harness artifacts before the project is understood.
+description: Guide discovery for a new software project or a substantial product change and capture the agreed scope in a build brief.
 ---
 
 # Build Brief
 
 ## Shared standards
 
-When `work-standards` is available and applicable, use it for autonomy, scope, verification and Git delivery; this skill defines artifact ownership and feature gates. Honor explicit user or project exceptions already agreed without asking again. Keep generated artifacts in the chosen document language and user-facing messages in the configured communication language.
-
-When delegated by an orchestrator, return at the role boundary without committing or pushing; the orchestrator owns Git checkpoints and final delivery. A role handoff is not task completion.
+Use `work-standards` when applicable. Respect project exceptions and the selected document and communication languages. In delegated work, the orchestrator owns Git delivery.
 
 ## Path resolution
 
-Resolve project files from the target project root selected by the user, never from this installed plugin directory. Resolve references/ from this skill directory and ../<skill>/ from its packaged sibling skills. Pass absolute project and skill paths when delegating. If the target project is ambiguous, clarify before writing. When generating project instructions from templates, refer to installed skills by name or their resolved installed paths; do not copy package-relative skill paths into project files.
+Resolve project files from the target repository and references from the installed skill. Resolve ../<skill>/ from the packaged sibling skills. Pass absolute project and skill paths when delegating. Clarify an ambiguous target before writing. In generated project instructions, refer to installed skills by name or resolved path.
 
 Use this skill to turn an unclear project, significant feature, or product change into a small set of durable, teachable brief documents. The goal is clarity before coding: shared language, user types, workflows, constraints, technology options, MVP boundaries, and unresolved questions.
 

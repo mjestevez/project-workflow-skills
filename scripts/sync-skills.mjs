@@ -1,41 +1,134 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
+import { descriptions, normalizeSkill } from './workflow-metadata.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const source = path.resolve(process.argv[2] ?? path.join(root, '../.agents/skills'));
 const target = path.join(root, 'plugins/project-workflow/skills');
-const names = fs.readdirSync(source).filter(name => fs.existsSync(path.join(source, name, 'SKILL.md')));
-if (!names.includes('feature-delta') || !names.includes('spec-baseline')) {
-  throw new Error('Expected the current workflow skills; check the source repository revision.');
+
+function run(command, args) {
+  const result = spawnSync(command, args, { stdio: 'inherit' });
+  if (result.error) throw result.error;
+  return result.status;
 }
-// Remove only obsolete files inside this package's known skills directory.
-function prune(dir, relative = '') {
-  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
-    const rel = path.join(relative, ent.name);
-    const dest = path.join(dir, ent.name);
-    if (ent.isDirectory()) { prune(dest, rel); if (!fs.readdirSync(dest).length) fs.rmdirSync(dest); }
-    else if (!fs.existsSync(path.join(source, rel))) fs.unlinkSync(dest);
+
+function readTree(dir, relative = '') {
+  const files = new Map();
+  for (const entry of fs.readdirSync(path.join(dir, relative), { withFileTypes: true })) {
+    const name = path.join(relative, entry.name);
+    if (entry.isDirectory()) {
+      for (const [key, value] of readTree(dir, name)) files.set(key, value);
+    } else if (entry.isFile()) {
+      files.set(name, fs.readFileSync(path.join(dir, name)));
+    } else {
+      throw new Error(`Unsupported entry: ${path.join(dir, name)}`);
+    }
   }
+  return files;
 }
-prune(target);
-fs.cpSync(source, target, { recursive: true });
+
 function adapt(dir) {
-  for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
-    const file = path.join(dir, ent.name);
-    if (ent.isDirectory()) { adapt(file); continue; }
-    if (!ent.name.endsWith('.md')) continue;
-    let s = fs.readFileSync(file, 'utf8').replace(/(?:\.\.\/){3,4}/g, '');
-    s = s.replace(/\.agents\/skills\/([a-z0-9<>-]+)\//g, '../$1/');
-    s = s.replace('Skills for each step (`.agents/skills/`):', 'Skills for each step (installed Project Workflow plugin):');
-    if (ent.name === 'SKILL.md') {
-      s = s.replace(/(^# [^\r\n]+)/m, '$1\n\n## Path resolution\n\nResolve project files from the target project root selected by the user, never from this installed plugin directory. Resolve references/ from this skill directory and ../<skill>/ from its packaged sibling skills. Pass absolute project and skill paths when delegating. If the target project is ambiguous, clarify before writing. When generating project instructions from templates, refer to installed skills by name or their resolved installed paths; do not copy package-relative skill paths into project files.');
+  const files = readTree(dir);
+  for (const [name, data] of files) {
+    if (!name.endsWith('.md')) continue;
+    let content = data.toString('utf8').replace(/(?:\.\.\/){3,4}/g, '');
+    content = content.replace('Skills for each step (`.agents/skills/`):', 'Skills for each step (installed Project Workflow plugin):');
+    content = content.replace(/\.agents\/skills\/([a-z0-9<>-]+)\//g, '../$1/');
+    const skill = path.dirname(name);
+    if (path.basename(name) === 'SKILL.md' && Object.hasOwn(descriptions, skill)) {
+      content = normalizeSkill(skill, content);
     }
-    if (file.endsWith(path.join('feature-flow', 'SKILL.md'))) {
-      s = s.replace('Send only dynamic handoff context:', 'Use a fresh validator independent from the implementation agent. Resolve the packaged role skill path before delegation. If the runtime cannot launch independent subagents, stop and explain the requirement; the individual skills remain usable directly.\n\nSend only dynamic handoff context:');
-    }
-    fs.writeFileSync(file, s);
+    files.set(name, Buffer.from(content));
+  }
+  return files;
+}
+
+function same(first, second) {
+  return first === undefined ? second === undefined : second !== undefined && first.equals(second);
+}
+
+function showDiff(before, after) {
+  const status = run('git', ['diff', '--no-index', '--no-ext-diff', '--no-color', '--', before, after]);
+  if (status !== 0 && status !== 1) throw new Error('Unable to display import diff');
+}
+
+function validate(candidate) {
+  readTree(candidate);
+  if (run(process.execPath, [path.join(root, 'scripts/validate.mjs'), candidate]) !== 0) {
+    throw new Error('Invalid candidate');
   }
 }
-adapt(target);
-console.log(`Synced ${names.length} skills from ${source}`);
+
+function mergeFile(name, base, local, incoming, scratch) {
+  if (same(local, incoming) || same(base, incoming)) return local;
+  if (same(base, local)) return incoming;
+  if (!base || !local || !incoming) throw new Error(`Import conflict in ${name}: added or removed on one side and changed on the other`);
+  const inputs = [local, base, incoming].map((data, index) => {
+    const file = path.join(scratch, String(index));
+    fs.writeFileSync(file, data);
+    return file;
+  });
+  const result = spawnSync('git', ['merge-file', '-p', '--', ...inputs]);
+  if (result.error) throw result.error;
+  if (result.status !== 0) throw new Error(`Import conflict in ${name}; reconcile the source with the local version`);
+  return result.stdout;
+}
+
+function prepare(previous, next) {
+  const base = adapt(previous);
+  const incoming = adapt(next);
+  const bundle = fs.mkdtempSync(path.join(os.tmpdir(), 'workflow-skills-'));
+  const snapshot = path.join(bundle, 'current');
+  const candidate = path.join(bundle, 'candidate');
+  try {
+    fs.cpSync(target, snapshot, { recursive: true });
+    const local = readTree(snapshot);
+    fs.mkdirSync(candidate);
+    for (const name of new Set([...base.keys(), ...local.keys(), ...incoming.keys()])) {
+      const data = mergeFile(name, base.get(name), local.get(name), incoming.get(name), bundle);
+      if (data === undefined) continue;
+      const file = path.join(candidate, name);
+      fs.mkdirSync(path.dirname(file), { recursive: true });
+      fs.writeFileSync(file, data);
+    }
+    validate(candidate);
+    showDiff(snapshot, candidate);
+    console.log(`Candidate ready. Review the diff, then run node scripts/sync-skills.mjs apply "${bundle}"`);
+  } catch (error) {
+    fs.rmSync(bundle, { recursive: true, force: true });
+    throw error;
+  }
+}
+
+function apply(bundle) {
+  const snapshot = readTree(path.join(bundle, 'current'));
+  const current = readTree(target);
+  if (snapshot.size !== current.size || [...snapshot].some(([name, data]) => !same(data, current.get(name)))) {
+    throw new Error('Packaged skills changed after preparation; prepare a new candidate');
+  }
+  const transaction = fs.mkdtempSync(path.join(path.dirname(target), '.skills-import-'));
+  const staged = path.join(transaction, 'candidate');
+  const backup = path.join(transaction, 'backup');
+  try {
+    fs.cpSync(path.join(bundle, 'candidate'), staged, { recursive: true });
+    validate(staged);
+    fs.renameSync(target, backup);
+    try {
+      fs.renameSync(staged, target);
+    } catch (error) {
+      fs.renameSync(backup, target);
+      throw error;
+    }
+  } finally {
+    if (fs.existsSync(target)) fs.rmSync(transaction, { recursive: true, force: true });
+    else if (fs.existsSync(backup)) console.error(`Restore the packaged skills from ${backup}`);
+  }
+  console.log('Applied validated workflow skills');
+}
+
+const [action, first, second, ...extra] = process.argv.slice(2);
+if (action === 'prepare' && first && second && !extra.length) prepare(first, second);
+else if (action === 'apply' && first && !second) apply(first);
+else throw new Error('Usage: sync-skills.mjs prepare <previous-upstream-skills> <next-upstream-skills> | apply <candidate-bundle>');

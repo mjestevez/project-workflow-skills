@@ -1,19 +1,17 @@
 ---
 name: feature-propose
-description: Propose one or more new features and register them in docs/features/feature_list.json as draft. Analyzes the request against the living specs (affected areas, requirements it changes, duplicates, dependencies on open features), recommends splitting it when too broad, confirms id, title, areas, dependencies and list position with the user, and creates each feature's folder with feature.md (summary and motivation) and an empty progress.md. Also derives the initial MVP backlog from the build brief when harness-starter delegates it. Use when the user wants to add, propose or note down a new feature, evolve the product, or split a feature. It never writes deltas, plans or code.
+description: Register a draft feature, split an existing draft, or derive the initial MVP backlog.
 ---
 
 # Feature Propose
 
 ## Shared standards
 
-When `work-standards` is available and applicable, use it for autonomy, scope, verification and Git delivery; this skill defines artifact ownership and feature gates. Honor explicit user or project exceptions already agreed without asking again. Keep generated artifacts in the chosen document language and user-facing messages in the configured communication language.
-
-When delegated by an orchestrator, return at the role boundary without committing or pushing; the orchestrator owns Git checkpoints and final delivery. A role handoff is not task completion.
+Use `work-standards` when applicable. Respect project exceptions and the selected document and communication languages. In delegated work, the orchestrator owns Git delivery.
 
 ## Path resolution
 
-Resolve project files from the target project root selected by the user, never from this installed plugin directory. Resolve references/ from this skill directory and ../<skill>/ from its packaged sibling skills. Pass absolute project and skill paths when delegating. If the target project is ambiguous, clarify before writing. When generating project instructions from templates, refer to installed skills by name or their resolved installed paths; do not copy package-relative skill paths into project files.
+Resolve project files from the target repository and references from the installed skill. Resolve ../<skill>/ from the packaged sibling skills. Pass absolute project and skill paths when delegating. Clarify an ambiguous target before writing. In generated project instructions, refer to installed skills by name or resolved path.
 
 Use this skill to turn an idea into backlog entries. It answers *what* the feature is about and *where* it fits; the precise delta and the plan come later with `feature-delta`.
 
@@ -27,7 +25,7 @@ All paths are relative to the repository root.
   - `docs/features/<id>/progress.md` — empty log.
 - Do not write deltas, acceptance criteria, plans or application code.
 - Do not edit `docs/specs/`.
-- Do not change existing entries, except reordering when the user agrees to a position, or replacing an entry with its split parts when the user asked to split it.
+- Preserve existing entries except for reordering agreed with the user and the entry replacement and dependency updates confirmed in split mode.
 - New entries always start as `draft`.
 - Nothing is written before the user confirms the proposal.
 - Write in the language of the repository's docs.
@@ -89,12 +87,15 @@ Present a table, in the proposed list order:
 - `Impact on specs`: requirement IDs modified/removed, or "new requirements", or "new area".
 - `Position`: where it goes in `feature_list.json` (by default, the end; earlier only if the user wants it sooner). The list order is the preferred plan order, never a dependency system.
 
+In split mode, also list every existing feature that depends on the original ID and show the replacement dependencies for each. Default to requiring all the parts unless the existing feature demonstrably needs only a subset. Preserve its other dependencies. Carry the original prerequisites over to the parts that need them. Validate the proposed full index for missing IDs, self-dependencies and cycles before requesting confirmation.
+
 Adjust until the user confirms.
 
 ### 5. Register
 
 Using `references/feature-templates.md`:
 
+- In split mode, prepare the entire updated index first. Replace the original entry and update the confirmed incoming dependencies in the same index write. Preserve the original folder until the replacement artifacts and index are ready. If interrupted, check the index and staged artifacts before resuming.
 - add each entry to `feature_list.json` with status `draft` at the agreed position (in split mode, replace the original entry and move its folder content into the first part if useful; tell the user);
 - create `docs/features/<id>/feature.md` with summary and motivation (cite the source: the user's request, a brief section, a known defect, an ADR);
 - create `docs/features/<id>/progress.md` with no entries.

@@ -1,0 +1,38 @@
+export const descriptions = {
+  'build-brief': 'Guide discovery for a new software project or a substantial product change and capture the agreed scope in a build brief.',
+  'feature-delta': 'Specify and plan one draft feature against the living specs. Use when the user wants a feature delta, acceptance criteria or an implementation plan.',
+  'feature-flow': 'Run or resume the full feature workflow with independent validation, or close an accepted feature.',
+  'feature-implementer': 'Implement one specified feature from its existing delta and plan, and record verification evidence.',
+  'feature-propose': 'Register a draft feature, split an existing draft, or derive the initial MVP backlog.',
+  'feature-validator': 'Independently review an implemented feature against its delta and existing specs, and return accept, revise or block.',
+  'harness-starter': 'Prepare a new or existing repository for spec-driven agent work with startup checks, agent instructions and initial specs.',
+  'spec-baseline': 'Create or complete living functional specs for a project from discovery documents or existing code.',
+};
+
+const shared = `## Shared standards
+
+Use \`work-standards\` when applicable. Respect project exceptions and the selected document and communication languages. In delegated work, the orchestrator owns Git delivery.
+
+## Path resolution
+
+Resolve project files from the target repository and references from the installed skill. Resolve ../<skill>/ from the packaged sibling skills. Pass absolute project and skill paths when delegating. Clarify an ambiguous target before writing. In generated project instructions, refer to installed skills by name or resolved path.`;
+
+export function normalizeSkill(name, content) {
+  const lines = content.replace(/\r\n/g, '\n').split('\n');
+  const end = lines.indexOf('---', 1);
+  const description = lines.findIndex(line => line.startsWith('description: '));
+  const title = lines.findIndex((line, index) => index > end && line.startsWith('# '));
+  if (lines[0] !== '---' || description < 1 || description >= end || title < 0) {
+    throw new Error(`Unexpected SKILL.md layout for ${name}`);
+  }
+  lines[description] = `description: ${descriptions[name]}`;
+  const body = lines.slice(title + 1).join('\n');
+  // The generated sections are adjacent to the title and precede the role's introductory prose.
+  const paragraphs = body.trimStart().split('\n\n');
+  while (['## Shared standards', '## Path resolution'].includes(paragraphs[0])) {
+    paragraphs.shift();
+    paragraphs.shift();
+    if (paragraphs[0]?.startsWith('When delegated by an orchestrator,')) paragraphs.shift();
+  }
+  return `${lines.slice(0, title + 1).join('\n')}\n\n${shared}\n\n${paragraphs.join('\n\n')}`;
+}

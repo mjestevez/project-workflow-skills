@@ -1,3 +1,4 @@
+import { normalizeSkill } from './workflow-metadata.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -22,12 +23,17 @@ assert.equal(entry.policy.installation, 'AVAILABLE');
 assert.ok(entry.policy.authentication);
 assert.ok(entry.category);
 
-const skillsRoot = path.join(pluginRoot, 'skills');
+const skillsRoot = entry.name === 'project-workflow' && process.argv[2]
+  ? path.resolve(process.argv[2])
+  : path.join(pluginRoot, 'skills');
 const expected = inventories[entry.name];
 assert.deepEqual(fs.readdirSync(skillsRoot).sort(), expected);
 for (const name of expected) {
   const dir = path.join(skillsRoot, name);
   const skill = fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8');
+  if (entry.name === 'project-workflow') {
+    assert.equal(skill, normalizeSkill(name, skill), `${name}: regenerate shared metadata`);
+  }
   const frontmatter = skill.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   assert.ok(frontmatter, `${name}: missing frontmatter`);
   assert.ok(frontmatter[1].split(/\r?\n/).includes(`name: ${name}`), `${name}: wrong name`);

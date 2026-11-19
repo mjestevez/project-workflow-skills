@@ -1,19 +1,17 @@
 ---
 name: spec-baseline
-description: Create the baseline of the living functional specs under docs/specs/, one per functional area. Without application code it writes skeleton specs from the discovery docs (purpose, domain concepts, business rules, no requirements). With existing code it writes as-built specs from the code (requirements and Given/When/Then scenarios with file:line evidence, known defects), interviewing the user one question at a time on what the code cannot answer, area by area across sessions if needed. Use when the user asks to create, generate or complete the specs of a project, document an existing codebase as specs, or when harness-starter delegates the specs. It never writes features, plans or application code.
+description: Create or complete living functional specs for a project from discovery documents or existing code.
 ---
 
 # Spec Baseline
 
 ## Shared standards
 
-When `work-standards` is available and applicable, use it for autonomy, scope, verification and Git delivery; this skill defines artifact ownership and feature gates. Honor explicit user or project exceptions already agreed without asking again. Keep generated artifacts in the chosen document language and user-facing messages in the configured communication language.
-
-When delegated by an orchestrator, return at the role boundary without committing or pushing; the orchestrator owns Git checkpoints and final delivery. A role handoff is not task completion.
+Use `work-standards` when applicable. Respect project exceptions and the selected document and communication languages. In delegated work, the orchestrator owns Git delivery.
 
 ## Path resolution
 
-Resolve project files from the target project root selected by the user, never from this installed plugin directory. Resolve references/ from this skill directory and ../<skill>/ from its packaged sibling skills. Pass absolute project and skill paths when delegating. If the target project is ambiguous, clarify before writing. When generating project instructions from templates, refer to installed skills by name or their resolved installed paths; do not copy package-relative skill paths into project files.
+Resolve project files from the target repository and references from the installed skill. Resolve ../<skill>/ from the packaged sibling skills. Pass absolute project and skill paths when delegating. Clarify an ambiguous target before writing. In generated project instructions, refer to installed skills by name or resolved path.
 
 Use this skill to create the starting point of the living specs: the documents that explain how each functional area of the product works **as built**. From then on, specs only change by closing features (their deltas are merged into the specs).
 
