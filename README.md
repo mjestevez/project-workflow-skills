@@ -13,13 +13,6 @@ codex plugin marketplace add mjestevez/project-workflow-skills
 codex plugin add project-workflow@mjestevez-workflows
 ```
 
-Para desarrollo, desde este repositorio, utiliza una ruta absoluta local:
-
-```powershell
-codex plugin marketplace add (Get-Location).Path
-codex plugin add project-workflow@mjestevez-workflows
-```
-
 Estos comandos registran el marketplace e instalan el plugin en la configuración del usuario. Comprueba el resultado con `codex plugin list` y abre un chat nuevo; si la aplicación no actualiza el catálogo, reiníciala. Los proyectos pueden tener ajustes propios que deshabiliten el plugin.
 
 Para cambiar una instalación local por la fuente de GitHub, después de publicar:
@@ -51,28 +44,9 @@ Para instalar Project Standards de forma opcional:
 claude plugin install project-standards@mjestevez-workflows
 ```
 
-Comprueba la instalación con `claude plugin list`. En una sesión de Claude Code, ejecuta `/reload-plugins` o abre una nueva y usa, por ejemplo, `/project-workflow:build-brief` o `/project-workflow:feature-flow exportar-informes`. Para probar un clon local, sustituye `mjestevez/project-workflow-skills` en el comando de registro por la ruta absoluta al clon. [Documentación de marketplaces de Claude Code](https://code.claude.com/docs/en/plugin-marketplaces)
+Comprueba la instalación con `claude plugin list`. En una sesión de Claude Code, ejecuta `/reload-plugins` o abre una nueva y usa, por ejemplo, `/project-workflow:build-brief` o `/project-workflow:feature-flow exportar-informes`. [Documentación de marketplaces de Claude Code](https://code.claude.com/docs/en/plugin-marketplaces)
 
-### Instalación manual por proyecto
-
-Con Claude Code instalado, clona este repositorio y abre una terminal en la raíz del **proyecto en el que vas a trabajar**. Copia las ocho carpetas juntas para conservar las referencias entre skills y la CLI de Python.
-
-```bash
-# Sustituye esta ruta por la de tu clon.
-workflow_repo="/ruta/al/clon/project-workflow-skills"
-mkdir -p .claude/skills
-cp -R "$workflow_repo/plugins/project-workflow/skills/." .claude/skills/
-```
-
-Si también quieres aplicar Project Standards, copia su skill:
-
-```bash
-cp -R "$workflow_repo/plugins/project-standards/skills/work-standards" .claude/skills/
-```
-
-Abre Claude Code desde el proyecto y escribe `/` para comprobar que aparecen las skills. Por ejemplo, usa `/build-brief` para un proyecto nuevo o `/feature-flow exportar-informes` para continuar una feature. Para tenerlas disponibles en todos tus proyectos locales, usa `"$HOME/.claude/skills/"` como destino en ambos bloques y crea ese directorio primero. [Documentación de skills de Claude Code](https://code.claude.com/docs/en/skills)
-
-Con cualquiera de las instalaciones, para ejecutar la CLI del workflow necesitas Python 3.9+, y para el flujo completo la sesión debe permitir subagentes.
+El workflow requiere Python 3.9+ para ejecutar la CLI y una sesión con subagentes para completar el flujo con `feature-flow`.
 
 ## Por dónde empezar
 
