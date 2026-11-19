@@ -73,7 +73,8 @@ node scripts/sync-skills.mjs apply <directorio-temporal-indicado>
 
 ```powershell
 node scripts/validate.mjs
-node --test scripts/sync-skills.test.mjs
 ```
 
-El validador comprueba el catálogo, los manifiestos, el inventario, las referencias internas y los bloques comunes generados. Las pruebas del importador se ejecutan sobre copias temporales. [Los escenarios del flujo](tests/workflow-scenarios.md) describen las comprobaciones de comportamiento para ejecutar en un proyecto de ensayo.
+El validador comprueba el catálogo, los manifiestos, el inventario, las referencias internas y los bloques comunes generados.
+
+Las skills usan una CLI compartida con Python 3.9+ y la biblioteca estándar. Se ejecuta desde el proyecto destino. Usa `--help` para consultar `select`, `check-index`, `check-delta`, `revision`, `scaffold` y `close`. La CLI lee los encabezados estructurales de las plantillas en inglés. Si un proyecto existente los tradujo, conserva el contenido y normaliza esos encabezados antes de usar la automatización.

@@ -79,11 +79,10 @@ so I can [outcome].
 
 ### New spec: `docs/specs/[new-area].md`
 
-Only when the feature introduces a functional area with no spec yet.
+Use this heading instead of the ordinary spec heading for a new area. Put its `#### Added` block directly below the declaration.
 
 - Prefix: `[XYZ]`
 - Purpose: [two or three sentences]
-- Requirements: listed under "Added" for this file, as above.
 
 ## Acceptance Criteria
 
@@ -101,11 +100,9 @@ Only when the feature introduces a functional area with no spec yet.
 Rules:
 
 - Omit empty operation headings (no "Removed" section if nothing is removed).
-- Requirement IDs follow the spec's prefix and are never reused: check the spec, every open feature's delta and `docs/features/archive/` before picking the next number.
+- Keep the structural headings and metadata keys used by the CLI (`Delta`, the spec paths, `Added`, `Modified`, `Removed`, `New spec`, `Prefix`, `Purpose`). Write the prose in the project language.
 - Modified requirements carry their full new text, not a diff, so they can be pasted into the spec on close.
 - Requirements describe observable behavior. Classes, tables and endpoints stay out unless they are part of the observable contract.
-
-On close, the delta is applied to each spec (Added appended under "Requirements", Modified replaced, Removed deleted, New spec created from the spec template) and a line is added to each spec's "History" table.
 
 ## `plan.md` — how to build it
 

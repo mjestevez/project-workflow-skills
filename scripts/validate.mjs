@@ -47,11 +47,11 @@ for (const name of expected) {
       const content = fs.readFileSync(file, 'utf8');
       assert.doesNotMatch(content, /(?:\.\.\/){3,}|[A-Za-z]:\\Users\\/, `${file}: project-specific path`);
       assert.doesNotMatch(content, /\.agents\/skills\//, `${file}: repo-local skill dependency`);
-      for (const ref of content.matchAll(/\.\.\/([a-z0-9-]+)\/(SKILL\.md|references\/[a-z0-9-]+\.md)/g)) {
+      for (const ref of content.matchAll(/\.\.\/([a-z0-9-]+)\/(SKILL\.md|references\/[a-z0-9-]+\.md|scripts\/[a-z0-9-]+\.py)/g)) {
         assert.ok(fs.existsSync(path.join(skillsRoot, ref[1], ref[2])), `${file}: missing sibling ${ref[0]}`);
       }
-      const localContent = content.replace(/\.\.\/[a-z0-9<>-]+\/references\/[a-z0-9-]+\.md/g, '');
-      for (const ref of localContent.matchAll(/references\/[a-z0-9-]+\.md/g)) {
+      const localContent = content.replace(/\.\.\/[a-z0-9<>-]+\/(?:references\/[a-z0-9-]+\.md|scripts\/[a-z0-9-]+\.py)/g, '');
+      for (const ref of localContent.matchAll(/references\/[a-z0-9-]+\.md|scripts\/[a-z0-9-]+\.py/g)) {
         assert.ok(fs.existsSync(path.join(dir, ref[0])), `${file}: missing ${ref[0]}`);
       }
     }

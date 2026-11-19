@@ -37,22 +37,15 @@ All paths are relative to the repository root.
 ## Inputs To Read First
 
 1. `AGENTS.md`
-2. `docs/features/feature_list.json`
+2. The selected entry from the CLI.
 3. `docs/features/<id>/` of the selected feature (`feature.md`, `plan.md`, `progress.md`)
 4. Current git status
 
 ## Feature Selection
 
-Check for an interrupted close before choosing a feature. Use the recovery procedure in [closing.md](references/closing.md) before starting another close. Otherwise use the supplied feature id or select in this order:
+Run `python3` with the installed [workflow.py](scripts/workflow.py) from the target root. Commands below refer to this CLI and return compact JSON.
 
-1. The feature with status `in_progress`.
-2. The first feature with status `implemented`.
-3. The first `specified` feature whose `depends_on` are all `done`.
-4. The first `draft` feature whose `depends_on` are all `done`.
-
-Skip `blocked` features and report them. If no unfinished feature is ready, report the blocking dependency ids. When the user asks what can run in parallel, list every ready feature in list order (they still run one at a time in this flow).
-
-If the list has no `draft` or `specified` features left and the user wants to continue, suggest `feature-propose`.
+Run `select flow [id]`. If it returns `resume_close`, use [closing.md](references/closing.md) before starting another feature. Use `--all` to report ready IDs. Report blocked features and missing dependencies when relevant. If the backlog is exhausted, suggest `feature-propose`.
 
 ## Role Selection
 
@@ -93,15 +86,7 @@ Do not redo a subagent's work unless it clearly failed or the user asks.
 
 ## Closing After Approval
 
-Once the validator returns `accept` and any required visual approval is recorded for that implementation, close the feature following `references/closing.md`:
-
-1. check all affected artifacts and prepare a recoverable close;
-2. save the validation record as `docs/features/<id>/validation.md`;
-3. apply the delta to `docs/specs/`;
-4. move the folder to `docs/features/archive/<id>/` and set the entry to `done`;
-5. create or amend the verified local task commit, including code, specs and feature docs, then complete final checks and Git delivery under the applicable policy.
-
-If the delta cannot be applied cleanly (the spec changed since the delta was written, an ID collides), stop and report it instead of improvising; resolve it with the user, or send the feature back to `planner` to refresh the delta.
+Use [closing.md](references/closing.md) with the validator's accepted revision and any required visual approval. The CLI prepares the changes, archives the feature and handles recovery. The orchestrator runs verification and owns Git delivery.
 
 ## Final User Handoff
 

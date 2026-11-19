@@ -32,7 +32,7 @@ You are the implementer, not the spec writer and not the validator.
 ## Inputs To Read First
 
 1. `AGENTS.md`
-2. `docs/features/feature_list.json`
+2. The selected entry from the CLI.
 3. `docs/features/<id>/feature.md` — delta, acceptance criteria, non-goals
 4. `docs/features/<id>/plan.md` — approach, files, tasks, verification plan
 5. `docs/features/<id>/progress.md` — especially the last entry when resuming
@@ -42,7 +42,7 @@ You are the implementer, not the spec writer and not the validator.
 
 ## Select The Feature
 
-If a feature id is provided, use it. Otherwise choose the feature that is `in_progress`; if none, the first feature in list order with status `specified` whose `depends_on` features are all `done`.
+Run `python3` with the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root. Commands below refer to this CLI and return compact JSON. Run `select implementer [id]`.
 
 - If the selected feature is `draft` or has no `plan.md`, stop and ask the user to run `feature-delta` first.
 - If another feature is already `in_progress`, stop and report it: at most one feature is in progress.

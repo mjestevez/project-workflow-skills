@@ -39,7 +39,7 @@ All paths are relative to the repository root.
 ## Inputs To Read First
 
 1. `AGENTS.md`
-2. `docs/features/feature_list.json`
+2. The selected entry from the CLI.
 3. `docs/features/<id>/feature.md`, `plan.md` and `progress.md` if present
 4. The specs in the feature's `areas` (`docs/specs/<area>.md`) and any spec they list under "Related Areas" that the feature may touch
 5. Product and discovery docs as needed:
@@ -60,7 +60,7 @@ If `docs/features/feature_list.json` is missing, stop and tell the user to run `
 
 ### 1. Select The Feature
 
-Use a user-provided feature id when present. Otherwise choose the first feature in list order with status `draft` whose `depends_on` features are all `done`. If earlier `draft` features are skipped because of unfinished dependencies, report them.
+Run `python3` with the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root. Commands below refer to this CLI and return compact JSON. Run `select delta [id]`. Report skipped drafts with incomplete dependencies.
 
 - Dependencies must be `done` because the delta is written against the specs as they are, and the plan against the code as it is.
 - If the selected feature is already `specified`, update its artifacts only when the user asks or they are stale (the specs or code changed since); otherwise report that it is ready to implement.
@@ -84,7 +84,7 @@ Fill `docs/features/<id>/feature.md` using `references/feature-templates.md`. Ke
 
 The delta is grouped by spec file and, inside each, by operation:
 
-- **Added** — new requirements, with the next free ID of that spec's prefix (check the spec, every open feature's delta and the archive so IDs are never reused).
+- **Added** — new requirements. Use `check-delta --next-id PREFIX` to find the next ID and allocate consecutive IDs for the batch.
 - **Modified** — existing requirements, by ID, with their **full** new text and scenarios, plus a one-line note on what changes.
 - **Removed** — existing requirements, by ID, with the reason.
 - **New spec** — only when the feature introduces a functional area with no spec yet: name, prefix and purpose. The file is created when the feature closes.
@@ -137,7 +137,7 @@ Keep it operational. A good default target is 80-200 lines.
 
 Before finishing, check:
 
-- The delta could be applied to `docs/specs/` mechanically: every operation names its spec, IDs are correct and unused, modified requirements carry their full new text.
+- Run `check-delta <id>` to verify that it can be merged. Ensure modified requirements carry their full new text.
 - Every added or modified requirement has scenarios, and every scenario maps to at least one verification step in the plan.
 - The client summary was confirmed by the user, matches the delta and has no technical terms.
 - A future implementer knows exactly what to build without reading this chat; a future validator can decide pass/fail from the acceptance criteria.

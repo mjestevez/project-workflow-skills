@@ -1,0 +1,710 @@
+"""Deterministic project-workflow operations. Run with Python 3.9+."""
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import stat
+import subprocess
+import sys
+import tempfile
+from datetime import date
+from pathlib import Path
+
+FEATURES = Path("docs/features")
+INDEX = FEATURES / "feature_list.json"
+SPECS = Path("docs/specs")
+SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
+REQUIREMENT = r"[A-Z][A-Z0-9]*-\d{3,}"
+STATUSES = {"draft", "specified", "in_progress", "implemented", "blocked", "done"}
+SELECTION = {
+    "flow": ("in_progress", "implemented", "specified", "draft"),
+    "delta": ("draft",),
+    "implementer": ("in_progress", "specified"),
+    "validator": ("implemented",),
+}
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def encoded(value):
+    return (json.dumps(value, ensure_ascii=False, indent=2) + "\n").encode()
+
+
+def atomic_write(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    mode = stat.S_IMODE(path.stat().st_mode) if path.exists() else 0o644
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as output:
+        temp = Path(output.name)
+    try:
+        with temp.open("wb") as output:
+            output.write(data)
+            output.flush()
+            os.fsync(output.fileno())
+        temp.chmod(mode)
+        temp.replace(path)
+    finally:
+        temp.unlink(missing_ok=True)
+
+
+def git(*args):
+    result = subprocess.run(["git", *args], capture_output=True, check=True)
+    return result.stdout.decode().strip()
+
+
+def safe_path(name):
+    path = Path(name)
+    require(not path.is_absolute() and ".." not in path.parts, f"Invalid path: {name}")
+    require(path.absolute() == path.resolve(), f"Symlink path: {name}")
+    return path
+
+
+def feature_path(feature_id, archived=False):
+    require(isinstance(feature_id, str) and re.fullmatch(SLUG, feature_id), f"Invalid feature ID: {feature_id}")
+    parent = FEATURES / "archive" if archived else FEATURES
+    return safe_path(parent / feature_id)
+
+
+def load_index(path=INDEX, check_folders=False):
+    items = json.loads(path.read_text(encoding="utf-8"))
+    require(isinstance(items, list), "Feature index must be an array")
+    entries = {}
+    for item in items:
+        fields = {"id", "title", "areas", "depends_on", "status", "path", "created", "closed"}
+        require(isinstance(item, dict) and fields <= item.keys(), "Incomplete feature index entry")
+        ident = item["id"]
+        status = item["status"]
+        require(isinstance(status, str) and status in STATUSES, f"Invalid status for {ident}")
+        folder = feature_path(ident, status == "done")
+        require(ident not in entries, f"Duplicate feature: {ident}")
+        require(item["path"] == folder.as_posix(), f"Invalid path for {ident}: expected {folder}")
+        if status != "done":
+            require(not feature_path(ident, True).exists(), f"ID already archived: {ident}")
+        for field in ("areas", "depends_on"):
+            values = item[field]
+            require(isinstance(values, list) and all(isinstance(value, str) and re.fullmatch(SLUG, value) for value in values),
+                    f"Invalid {field} for {ident}")
+        if check_folders:
+            require(all(safe_path(folder / name).is_file() for name in ("feature.md", "progress.md")),
+                    f"Missing feature artifacts: {folder}")
+        entries[ident] = item
+
+    visited = set()
+    stack = set()
+
+    def visit(ident):
+        require(ident in entries, f"Unknown dependency: {ident}")
+        require(ident not in stack, f"Dependency cycle involving {ident}")
+        if ident in visited:
+            return
+        stack.add(ident)
+        for dependency in entries[ident]["depends_on"]:
+            visit(dependency)
+        stack.remove(ident)
+        visited.add(ident)
+
+    for ident in entries:
+        visit(ident)
+    return entries
+
+
+def prerequisites(entry, entries):
+    return [ident for ident in entry["depends_on"] if entries[ident]["status"] != "done"]
+
+
+def select(args):
+    if args.role == "flow":
+        recovery = journal_path()
+        if recovery.exists():
+            require(not args.id or args.id == json.loads(recovery.read_bytes())["id"], "Another feature close is pending")
+            return {"resume_close": json.loads(recovery.read_bytes())["id"]}
+    entries = load_index()
+    if args.id:
+        require(args.id in entries, f"Unknown feature: {args.id}")
+        item = entries[args.id]
+        return {"feature": item, "waiting_on": prerequisites(item, entries)}
+    ready = []
+    waiting = {}
+    for status in SELECTION[args.role]:
+        for ident, entry in entries.items():
+            if entry["status"] != status:
+                continue
+            missing = prerequisites(entry, entries) if status in {"draft", "specified"} else []
+            if missing:
+                waiting[ident] = missing
+            else:
+                ready.append(entry)
+    result = {"feature": ready[0] if ready else None}
+    if args.all:
+        result["ready"] = [entry["id"] for entry in ready]
+    if waiting:
+        result["waiting_on"] = waiting if args.all or not ready else list(waiting)
+    blocked = [ident for ident, entry in entries.items() if entry["status"] == "blocked"]
+    if blocked:
+        result["blocked"] = blocked
+    return result
+
+
+def check_index(args):
+    entries = load_index(args.candidate or INDEX, args.folders)
+    result = {"features": len(entries)}
+    if args.dependents:
+        require(args.dependents in entries, f"Unknown feature: {args.dependents}")
+        result["dependents"] = [ident for ident, entry in entries.items() if args.dependents in entry["depends_on"]]
+    return result
+
+
+def sections(text, level):
+    """Split Markdown headings of one level, ignoring fenced examples."""
+    headings = []
+    fence = None
+    for line in re.finditer(r".*(?:\n|$)", text):
+        value = line.group().rstrip("\n")
+        marker = re.match(r"^ {0,3}(`{3,}|~{3,})(.*)$", value)
+        if marker:
+            run, tail = marker.groups()
+            if fence is None:
+                fence = run
+            elif run[0] == fence[0] and len(run) >= len(fence) and not tail.strip():
+                fence = None
+            continue
+        if fence:
+            continue
+        heading = re.fullmatch(rf" {{0,3}}#{{{level}}}[ \t]+(.+?)\s*", value)
+        if heading:
+            headings.append((heading[1], line.start(), line.end()))
+    return [(title, start, body, headings[index + 1][1] if index + 1 < len(headings) else len(text))
+            for index, (title, start, body) in enumerate(headings)]
+
+
+def heading_section(text, title):
+    matches = [section for section in sections(text, 2) if section[0].casefold() == title.casefold()]
+    require(len(matches) == 1, f"Expected one section: {title}")
+    return matches[0]
+
+
+def parse_delta(text):
+    _, _, start, end = heading_section(text, "Delta")
+    delta = text[start:end]
+    areas = {}
+    for title, _, body, stop in sections(delta, 3):
+        match = re.fullmatch(rf"(New spec:\s*)?`(docs/specs/({SLUG})\.md)`", title, re.I)
+        require(match, f"Unsupported delta heading: {title}")
+        is_new, name, _ = match.groups()
+        content = delta[body:stop]
+        operations = sections(content, 4)
+        metadata = content[:operations[0][1]] if operations else content
+        prefix = re.search(r"^[-*]\s+Prefix:\s*`?([A-Z][A-Z0-9]*)`?\s*$", metadata, re.M)
+        purpose = re.search(r"^[-*]\s+Purpose:[ \t]*(.+)$", metadata, re.M)
+        changes = {}
+        seen_operations = set()
+        for operation, _, begin, finish in operations:
+            operation = operation.casefold()
+            require(operation in {"added", "modified", "removed"} and operation not in seen_operations,
+                    f"Invalid operation in {name}: {operation}")
+            seen_operations.add(operation)
+            block = content[begin:finish]
+            if operation == "removed":
+                lines = [line for line in block.splitlines() if line.strip()]
+                requirements = []
+                for line in lines:
+                    item = re.match(rf"^[-*]\s+`?({REQUIREMENT})`?(?:\s|$)", line)
+                    require(item, f"Invalid removal in {name}: {line}")
+                    requirements.append((item[1], ""))
+            else:
+                requirements = []
+                parts = sections(block, 5)
+                require(parts and not block[:parts[0][1]].strip(), f"Invalid {operation} block in {name}")
+                for requirement, _, req_start, req_end in parts:
+                    item = re.fullmatch(rf"({REQUIREMENT})(?:\s+[—–-]\s+.+)", requirement)
+                    require(item, f"Invalid requirement heading: {requirement}")
+                    value = block[req_start:req_end].strip("\n")
+                    value = re.sub(r"^>\s*Change:[^\n]*\n(?:[ \t]*\n)?", "", value.lstrip("\n"), count=1)
+                    requirements.append((item[1], f"### {requirement}\n\n{value.strip()}"))
+            require(requirements, f"Empty {operation} block in {name}")
+            for ident, replacement in requirements:
+                require(ident not in changes, f"Duplicate requirement in delta: {ident}")
+                changes[ident] = (operation, replacement)
+        if is_new:
+            require(prefix and purpose, f"New spec needs Prefix and Purpose: {name}")
+        metadata = (prefix[1], purpose[1]) if is_new else (None, None)
+        if name in areas:
+            old_prefix, old_purpose, previous = areas[name]
+            require(bool(old_prefix) != bool(is_new) and not (previous and changes),
+                    f"Duplicate delta area: {name}")
+            metadata = metadata if is_new else (old_prefix, old_purpose)
+            changes = changes or previous
+        areas[name] = (*metadata, changes)
+    for name, (prefix, _, changes) in areas.items():
+        require(changes, f"No operations in {name}")
+        require(not prefix or all(operation == "added" for operation, _ in changes.values()),
+                f"New spec only accepts Added requirements: {name}")
+    require(areas, "No spec operations in Delta")
+    return areas
+
+
+def spec_requirements(text):
+    _, _, begin, end = heading_section(text, "Requirements")
+    body = text[begin:end]
+    parts = sections(body, 3)
+    requirements = {}
+    for title, start, _, finish in parts:
+        match = re.match(rf"^({REQUIREMENT})(?=\s|$)", title)
+        require(match and match[1] not in requirements, f"Invalid or duplicate spec requirement: {title}")
+        requirements[match[1]] = body[start:finish].rstrip()
+    lead = body[:parts[0][1]] if parts else body
+    return begin, end, lead, requirements
+
+
+def reserved_ids(exclude=None):
+    names = [*SPECS.glob("*.md"), *FEATURES.glob("*/feature.md"),
+             *(FEATURES / "archive").glob("*/feature.md")]
+    ids = set()
+    for candidate in names:
+        if candidate == exclude:
+            continue
+        content = safe_path(candidate).read_text(encoding="utf-8")
+        # Count historical references too, including removed IDs in History.
+        ids.update(re.findall(rf"\b{REQUIREMENT}\b", content))
+    return ids
+
+
+def read_bytes(path):
+    return path.read_bytes() if path.exists() else None
+
+
+def read_text(path):
+    content = read_bytes(path)
+    return content.decode("utf-8").replace("\r\n", "\n") if content is not None else None
+
+
+def review_delta(ident):
+    folder = feature_path(ident)
+    contract = safe_path(folder / "feature.md")
+    text = contract.read_bytes()
+    areas = parse_delta(text.decode("utf-8").replace("\r\n", "\n"))
+    reserved = reserved_ids(contract)
+    existing_prefixes = {}
+    for path in SPECS.glob("*.md"):
+        prefix = re.search(r"^[-*]\s+Prefix:\s*`?([A-Z][A-Z0-9]*)`?\s*$", read_text(safe_path(path)), re.M)
+        if prefix:
+            existing_prefixes[prefix[1]] = path.as_posix()
+    added = set()
+    reviewed = {}
+    for name, (prefix, purpose, changes) in areas.items():
+        path = safe_path(name)
+        before = read_text(path)
+        if prefix is not None:
+            require(before is None and prefix not in existing_prefixes, f"Spec or prefix already exists: {name} ({prefix})")
+            existing_prefixes[prefix] = name
+            requirements = {}
+        else:
+            require(before is not None, f"Missing spec: {name}")
+            _, _, _, requirements = spec_requirements(before)
+            match = re.search(r"^[-*]\s+Prefix:\s*`?([A-Z][A-Z0-9]*)`?\s*$", before, re.M)
+            require(match, f"Missing prefix: {name}")
+            prefix = match[1]
+        for req, (operation, _) in changes.items():
+            require(req.startswith(prefix + "-"), f"Incorrect prefix for {req} in {name}")
+            if operation == "added":
+                require(req not in reserved and req not in added, f"Requirement ID already reserved: {req}")
+                added.add(req)
+            else:
+                require(req in requirements, f"Requirement missing from {name}: {req}")
+        reviewed[name] = (before, prefix, purpose, changes)
+    snapshot = [digest(text), {name: digest(before.encode()) if before is not None else None
+                               for name, (before, _, _, _) in reviewed.items()}]
+    return reviewed, digest(encoded(snapshot))
+
+
+def check_delta(args):
+    if args.next_id:
+        require(re.fullmatch(r"[A-Z][A-Z0-9]*", args.next_id), "Invalid requirement prefix")
+        ids = reserved_ids()
+        numbers = [int(ident.rsplit("-", 1)[1]) for ident in ids if ident.startswith(args.next_id + "-")]
+        return {"next_id": f"{args.next_id}-{max(numbers, default=0) + 1:03d}"}
+    require(args.id, "Supply a feature ID or --next-id PREFIX")
+    reviewed, fingerprint = review_delta(args.id)
+    return {"revision": fingerprint, "specs": {name: list(changes) for name, (_, _, _, changes) in reviewed.items()}}
+
+
+def revision(args):
+    folder = feature_path(args.id)
+    current = digest(safe_path(folder / "feature.md").read_bytes())
+    progress = safe_path(folder / "progress.md")
+    log = read_text(progress) or ""
+    matches = re.findall(r"^\s*- Client summary approved \(\d{4}-\d{2}-\d{2}\): `([a-f0-9]{64})`[ \t]*$", log, re.M)
+    confirmed = bool(matches and matches[-1] == current)
+    if args.confirm:
+        require(args.confirm == current, "Contract changed since it was presented")
+        if not confirmed:
+            with progress.open("a", encoding="utf-8") as output:
+                output.write(f"\n- Client summary approved ({date.today()}): `{current}`\n")
+        confirmed = True
+    return {"revision": current, "confirmed": confirmed}
+
+
+def make_file(path, contents, mode=None):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("x", encoding="utf-8", newline="\n") as output:
+        output.write(contents)
+    if mode is not None:
+        path.chmod(mode)
+
+
+def harness_agents(summary, language):
+    docs = [name for name in ("CONTEXT.md", "docs/build-brief.md", "docs/domain-model.md",
+                             "docs/specs/", "DESIGN.md") if Path(name).exists() or name == "docs/specs/"]
+    links = "\n".join(f"- `{name}`" for name in docs)
+    if language == "es":
+        return f"""# Instrucciones del proyecto
+
+{summary}
+
+## Referencias
+
+{links}
+
+## Flujo de trabajo
+
+- Usa `docs/features/feature_list.json` como índice y fuente de estados. Los contratos, planes y registros viven en `docs/features/<id>/`.
+- Trabaja en una feature a la vez. Usa `feature-flow` para seleccionar o reanudar una feature y registrar el progreso. Usa `feature-propose` para añadir trabajo al backlog.
+- Ejecuta `./init.sh` para las comprobaciones habituales. Sigue el plan y registra evidencias en `progress.md`.
+- Tras la validación independiente y las aprobaciones aplicables, `feature-flow` actualiza las specs y archiva la feature.
+"""
+    return f"""# Project Agent Instructions
+
+{summary}
+
+## References
+
+{links}
+
+## Workflow
+
+- Use `docs/features/feature_list.json` for the index and statuses. Contracts, plans and session logs live in `docs/features/<id>/`.
+- Work on one feature at a time. Use `feature-flow` to select or resume a feature and record progress. Use `feature-propose` to add work to the backlog.
+- Run `./init.sh` for standard checks. Follow the plan and capture evidence in `progress.md`.
+- After independent validation and applicable approvals, `feature-flow` updates the specs and archives the feature.
+"""
+
+
+def scaffold(args):
+    if args.kind == "feature":
+        require(args.id and args.input, "Feature scaffold needs an ID and --input JSON")
+        folder = feature_path(args.id)
+        require(not feature_path(args.id, True).exists(), f"ID already archived: {args.id}")
+        data = json.loads(args.input.read_bytes())
+        require(isinstance(data, dict), "Expected a JSON object for a feature")
+        labels = data.get("headings", {})
+        require(all(isinstance(data.get(key), str) and data[key].strip() for key in ("title", "summary", "motivation", "impact")),
+                "Feature input needs title, summary, motivation and impact")
+        require(isinstance(labels, dict) and all(isinstance(value, str) and value.strip() and len(value.splitlines()) == 1 for value in labels.values()),
+                "Scaffold headings must be single lines")
+        title = data["title"]
+        require(len(title.splitlines()) == 1, "Feature title must be one line")
+        body = f"# {title}\n\n- Id: `{args.id}`\n"
+        for key, heading in (("summary", "Summary"), ("motivation", "Motivation"), ("impact", "Impact On Specs")):
+            body += f"\n## {labels.get(key, heading)}\n\n{data[key]}\n"
+        body += "\n## Delta\n\n## Acceptance Criteria\n"
+        files = {folder / "feature.md": body,
+                 folder / "progress.md": f"# {labels.get('progress', 'Progress')} — {title}\n"}
+        for path, data in files.items():
+            existing = read_text(safe_path(path))
+            require(existing in (None, data), f"Existing feature artifact differs: {path}")
+        for path, data in files.items():
+            if not path.exists():
+                make_file(path, data)
+        return {"paths": [str(path) for path in files]}
+
+    agents = safe_path("AGENTS.md")
+    init = safe_path("init.sh")
+    index = safe_path(INDEX)
+    claude = Path("CLAUDE.md")
+    require(not os.path.lexists(claude) or (claude.is_symlink() and os.readlink(claude) == "AGENTS.md"),
+            "Existing CLAUDE.md needs separate reconciliation before scaffolding")
+    agents_text = args.agents.read_text(encoding="utf-8") if args.agents else None
+    if args.summary and not agents_text:
+        agents_text = harness_agents(args.summary, args.language)
+    init_text = args.init.read_text(encoding="utf-8") if args.init else None
+    require(agents.exists() or agents_text, "Provide --agents or --summary for a new AGENTS.md")
+    require(init.exists() or init_text or args.pre_bootstrap, "Provide --init or --pre-bootstrap")
+    if not agents.exists():
+        make_file(agents, agents_text)
+    if not init.exists():
+        pending = "Preparación de la aplicación pendiente." if args.language == "es" else "Application bootstrap pending."
+        make_file(init, init_text or f'#!/usr/bin/env bash\nset -euo pipefail\nprintf "%s\\n" "{pending}"\n', 0o755)
+    if not index.exists():
+        make_file(index, "[]\n")
+    if not claude.is_symlink():
+        claude.symlink_to(agents.name)
+    return {"paths": [str(path) for path in (agents, claude, init, index)]}
+
+
+def render_spec(name, before, prefix, purpose, changes, ident, tests, fixed, today):
+    if before is None:
+        title = Path(name).stem.replace("-", " ").capitalize()
+        before = (f"# {title}\n\n- Prefix: `{prefix}`\n- Status: active\n\n"
+                  f"## Purpose\n\n{purpose}\n\n## Domain Concepts\n\n## Business Rules\n\n"
+                  "## Requirements\n\n## Related Areas\n\n## History\n\n"
+                  "| Date | Source | Change |\n|---|---|---|\n")
+    begin, end, lead, requirements = spec_requirements(before)
+    deltas = []
+    operations = {"added": "+", "modified": "~", "removed": "-"}
+    for req, (operation, content) in changes.items():
+        deltas.append(operations[operation] + req)
+        if operation == "removed":
+            del requirements[req]
+            continue
+        evidence = tests.get(req, "none")
+        require(isinstance(evidence, str) and evidence.strip() and len(evidence.splitlines()) == 1,
+                f"Tests must be one line for {req}")
+        content = re.sub(r"^[-*]\s+Tests:[^\n]*\n?", "", content, flags=re.M)
+        requirements[req] = content.rstrip() + f"\n- Tests: {evidence}"
+    lead = lead.replace("_No requirements implemented yet._", "").strip()
+    body = [lead] if lead else []
+    body.extend(requirements[key] for key in sorted(requirements, key=lambda key: int(key.rsplit("-", 1)[1])))
+    if not requirements:
+        body.append("_No requirements implemented yet._")
+    result = before[:begin] + "\n" + "\n\n".join(body) + "\n\n" + before[end:]
+    if requirements:
+        result = re.sub(r"^(- Status:) no requirements implemented yet[ \t]*$", r"\1 active", result, flags=re.M)
+    if fixed:
+        _, _, start, end = heading_section(result, "Known Defects")
+        lines = result[start:end].splitlines(keepends=True)
+        for defect in fixed:
+            require(isinstance(defect, str) and defect.startswith(("- ", "* ")) and len(defect.splitlines()) == 1,
+                    "Fixed defects must match complete Markdown list lines")
+            matches = [index for index, line in enumerate(lines) if line.rstrip("\n") == defect]
+            require(len(matches) == 1, f"Ambiguous or missing fixed defect in {name}: {defect}")
+            index = matches[0]
+            require(index + 1 == len(lines) or not lines[index + 1].startswith((" ", "\t")),
+                    f"Multiline defect needs manual review in {name}")
+            del lines[index]
+        result = result[:start] + "".join(lines) + result[end:]
+    _, _, start, end = heading_section(result, "History")
+    history = result[start:end].strip()
+    require(history.startswith("|") and re.search(r"^\|\s*:?-+", history, re.M), f"Unsupported History table in {name}")
+    require(not re.search(rf"^\|[^|]+\|\s*{re.escape(ident)}\s*\|", history, re.M),
+            f"History already contains {ident} in {name}")
+    suffix = "\n\n" if result[end:] else "\n"
+    return result[:start] + f"\n{history}\n| {today} | {ident} | {', '.join(deltas)} |" + suffix + result[end:]
+
+
+def path_hash(path):
+    content = read_bytes(path)
+    return digest(content) if content is not None else None
+
+
+def inventory(folder):
+    require(folder.is_dir(), f"Missing feature folder: {folder}")
+    result = {}
+    for entry in folder.rglob("*"):
+        safe_path(entry)
+        require(entry.is_file() or entry.is_dir(), f"Unsupported artifact: {entry}")
+        result[entry.relative_to(folder).as_posix()] = path_hash(entry) if entry.is_file() else "directory"
+    return result
+
+
+def journal_path():
+    require(Path(git("rev-parse", "--show-toplevel")).resolve() == Path.cwd(), "Use the repository root")
+    return Path(git("rev-parse", "--git-path", "project-workflow/closing.json"))
+
+
+def prepare_close(args):
+    source = feature_path(args.id)
+    destination = feature_path(args.id, True)
+    require(not destination.exists(), f"Archive already exists: {destination}")
+    index_path = safe_path(INDEX)
+    original_index = path_hash(index_path)
+    index = load_index(index_path)
+    require(path_hash(index_path) == original_index, "Feature index changed during preflight")
+    entry = index.get(args.id)
+    require(entry and entry["status"] == "implemented", "Close requires an implemented feature")
+    require(not prerequisites(entry, index), "Feature dependencies are not done")
+    reviewed, fingerprint = review_delta(args.id)
+    require(args.approved_revision == fingerprint, "Delta or specs changed since independent acceptance")
+    extra = json.loads(args.input.read_bytes()) if args.input else {}
+    require(isinstance(extra, dict), "Expected a JSON object for close")
+    record = extra.get("validation")
+    require(isinstance(record, str) and record.strip(), "Provide accepted validation record in --input JSON")
+    tests = extra.get("tests", {})
+    fixed = extra.get("fixed_defects", {})
+    require(isinstance(tests, dict) and isinstance(fixed, dict), "Use objects for tests and fixed_defects")
+    merged = {}
+    today = date.today().isoformat()
+    for name, (before, prefix, purpose, changes) in reviewed.items():
+        current = safe_path(name)
+        initial_hash = path_hash(current)
+        require(read_text(current) == before and path_hash(current) == initial_hash, f"Spec changed during preflight: {name}")
+        defects = fixed.get(name, [])
+        require(isinstance(defects, list), f"Expected list of fixed defects for {name}")
+        after = render_spec(name, before, prefix, purpose, changes, args.id, tests, defects, today)
+        merged[name] = [initial_hash, after]
+    require(not (fixed.keys() - reviewed.keys()), "Fixed defects refer to a spec outside the delta")
+    changed = {req for _, _, _, changes in reviewed.values() for req, (operation, _) in changes.items() if operation != "removed"}
+    require(not (tests.keys() - changed), "Test evidence refers to a requirement outside the merged delta")
+    files = inventory(source)
+    record = record.rstrip() + "\n"
+    require(read_text(source / "validation.md") in (None, record), "Existing validation.md differs from the accepted record")
+    entry.update({"status": "done", "closed": today, "path": destination.as_posix()})
+    return {
+        "id": args.id, "head": git("rev-parse", "HEAD"), "revision": fingerprint,
+        "specs": merged, "files": files, "validation": record,
+        "index": [original_index, encoded(list(index.values())).decode()],
+    }
+
+
+def inspect_close(plan):
+    source = feature_path(plan["id"])
+    destination = feature_path(plan["id"], True)
+    require(source.exists() != destination.exists(), "Expected the feature in exactly one archive location")
+    moved = destination.exists()
+    folder = destination if moved else source
+    expected = dict(plan["files"])
+    expected["validation.md"] = digest(plan["validation"].encode())
+    actual = inventory(folder)
+    require(actual == expected or (not moved and actual == plan["files"]),
+            f"Feature files changed during close: {folder}")
+    pending = {}
+    for name, (old, value) in [*plan["specs"].items(), (INDEX.as_posix(), plan["index"])]:
+        path = safe_path(name)
+        current = path_hash(path)
+        updated = digest(value.encode())
+        require(current in (old, updated), f"Unexpected changes during close: {path}")
+        if current != updated:
+            pending[path] = (old, value)
+    return folder, moved, pending
+
+
+def apply_close(plan):
+    folder, moved, pending = inspect_close(plan)
+    require(git("rev-parse", "HEAD") == plan["head"] or (moved and not pending),
+            "HEAD changed during a partial close")
+    validation = safe_path(folder / "validation.md")
+    if path_hash(validation) != digest(plan["validation"].encode()):
+        require(path_hash(validation) == plan["files"].get("validation.md"), "Validation record changed during close")
+        atomic_write(validation, plan["validation"].encode())
+    for path, (old, value) in pending.items():
+        if path == INDEX:
+            continue
+        require(path_hash(path) == old, f"Spec changed during close: {path}")
+        atomic_write(path, value.encode())
+    if not moved:
+        destination = feature_path(plan["id"], True)
+        destination.parent.mkdir(exist_ok=True)
+        require(not destination.exists(), f"Archive already exists: {destination}")
+        folder.rename(destination)
+    if INDEX in pending:
+        old, value = pending[INDEX]
+        require(path_hash(safe_path(INDEX)) == old, "Feature index changed during close")
+        atomic_write(INDEX, value.encode())
+    _, moved, pending = inspect_close(plan)
+    require(moved and not pending, "Close is incomplete")
+    return {"closed": plan["id"], "specs": list(plan["specs"]), "awaiting_commit": True}
+
+
+def close(args):
+    journal = journal_path()
+    if args.resume or args.finish:
+        require(journal.is_file(), "No interrupted close")
+        plan = json.loads(journal.read_bytes())
+        require(args.id is None or args.id == plan["id"], f"Pending close is for {plan['id']}")
+        if args.resume:
+            return apply_close(plan)
+        _, moved, pending = inspect_close(plan)
+        require(moved and not pending and git("rev-parse", "HEAD") != plan["head"], "Close has not been committed")
+        paths = [INDEX.as_posix(), *plan["specs"], str(feature_path(plan["id"])), str(feature_path(plan["id"], True))]
+        require(not git("status", "--porcelain", "--", *paths), "Closing artifacts are not committed")
+        journal.unlink()
+        return {"finished": plan["id"]}
+    require(not journal.exists(), "Resume the pending close first")
+    require(args.id and args.approved_revision, "Supply a feature ID and the validator's --approved-revision")
+    plan = prepare_close(args)
+    inspect_close(plan)
+    if args.check:
+        return {"feature": args.id, "specs": list(plan["specs"]), "ready": True}
+    journal.parent.mkdir(parents=True, exist_ok=True)
+    # Publish a complete journal without replacing a concurrently prepared close.
+    with tempfile.TemporaryDirectory(dir=journal.parent) as temporary:
+        candidate = Path(temporary) / "closing.json"
+        atomic_write(candidate, encoded(plan))
+        os.link(candidate, journal)
+    return apply_close(plan)
+
+
+def cli():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--root", type=Path, default=Path.cwd(), help="target project root")
+    commands = parser.add_subparsers(dest="command", required=True)
+
+    command = commands.add_parser("select")
+    command.add_argument("role", choices=SELECTION)
+    command.add_argument("id", nargs="?")
+    command.add_argument("--all", action="store_true")
+    command.set_defaults(run=select)
+
+    command = commands.add_parser("check-index")
+    command.add_argument("--candidate", type=Path)
+    command.add_argument("--folders", action="store_true")
+    command.add_argument("--dependents")
+    command.set_defaults(run=check_index)
+
+    command = commands.add_parser("check-delta")
+    command.add_argument("id", nargs="?")
+    command.add_argument("--next-id", metavar="PREFIX")
+    command.set_defaults(run=check_delta)
+
+    command = commands.add_parser("revision")
+    command.add_argument("id")
+    command.add_argument("--confirm", metavar="DIGEST")
+    command.set_defaults(run=revision)
+
+    command = commands.add_parser("scaffold")
+    command.add_argument("kind", choices=("feature", "harness"))
+    command.add_argument("id", nargs="?")
+    command.add_argument("--input", type=Path)
+    command.add_argument("--agents", type=Path)
+    command.add_argument("--summary")
+    command.add_argument("--language", choices=("en", "es"), default="en")
+    command.add_argument("--init", type=Path)
+    command.add_argument("--pre-bootstrap", action="store_true")
+    command.set_defaults(run=scaffold)
+
+    command = commands.add_parser("close")
+    command.add_argument("id", nargs="?")
+    command.add_argument("--approved-revision")
+    command.add_argument("--input", type=Path)
+    mode = command.add_mutually_exclusive_group(required=True)
+    for option in ("check", "apply", "resume", "finish"):
+        mode.add_argument(f"--{option}", action="store_true")
+    command.set_defaults(run=close)
+
+    args = parser.parse_args()
+    for option in ("input", "agents", "init", "candidate"):
+        value = getattr(args, option, None)
+        if value is not None:
+            setattr(args, option, value.resolve())
+    try:
+        os.chdir(args.root)
+        result = args.run(args)
+    except subprocess.CalledProcessError as error:
+        print(json.dumps({"error": error.stderr.decode().strip() or str(error)}, ensure_ascii=False), file=sys.stderr)
+        return 1
+    except (OSError, ValueError) as error:
+        print(json.dumps({"error": str(error)}, ensure_ascii=False), file=sys.stderr)
+        return 1
+    print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(cli())

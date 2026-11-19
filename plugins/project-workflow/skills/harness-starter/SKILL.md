@@ -62,14 +62,11 @@ If `CLAUDE.md` exists as a regular file, do not delete it: merge its useful cont
 
 ### 3. Write The Repo-Level Files
 
-Using `references/artifact-templates.md`:
+Run `python3` with the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root. Commands below refer to this CLI and return compact JSON.
 
-- `AGENTS.md`: what the project is, what to read, the working model, how to pick and resume work, how to close a feature. List only docs that exist.
-- `CLAUDE.md`: `ln -s AGENTS.md CLAUDE.md` from the repo root.
-- `init.sh`:
-  - new project: the pre-bootstrap variant, honest about bootstrap being pending;
-  - existing project: the bootstrapped variant with the commands found in the repo. Never invent commands; if a command could not be found, say so in the script and in the summary. It runs non-blocking checks and never starts long-running servers.
-- `docs/features/feature_list.json`: `[]` if it does not exist.
+- Run `scaffold harness --summary "<project summary>" --language es|en`, or supply a prepared document with `--agents <file>` for other languages or project-specific instructions. Merge any existing agent instructions separately.
+- Pass `--pre-bootstrap` for a new project or `--init <file>` with the repository's existing non-blocking verification commands. Supply an init file for languages other than Spanish or English.
+- The CLI fills missing files and creates the relative `CLAUDE.md` link. Reconcile an existing regular `CLAUDE.md` using step 2 before running it.
 
 ### 4. Delegate The Specs
 

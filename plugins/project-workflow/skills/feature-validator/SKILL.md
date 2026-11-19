@@ -32,7 +32,7 @@ You are the validator, not the spec writer and not the implementer.
 ## Inputs To Read First
 
 1. `AGENTS.md`
-2. `docs/features/feature_list.json`
+2. The selected entry from the CLI.
 3. `docs/features/<id>/feature.md` — delta, acceptance criteria, non-goals
 4. `docs/features/<id>/plan.md` — expected files, verification table, validator checklist
 5. `docs/features/<id>/progress.md` — evidence and deviations
@@ -43,7 +43,7 @@ You are the validator, not the spec writer and not the implementer.
 
 ## Select The Feature
 
-If a feature id is provided, use it. Otherwise choose the first feature with status `implemented`. Validate an `in_progress` feature only if the user asks for an interim review. Do not validate `done` features unless the user explicitly asks to revalidate. If ambiguous, ask for the feature id.
+Run `python3` with the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root. Commands below refer to this CLI and return compact JSON. Run `select validator [id]`. Require an explicit request for interim review or revalidation of a done feature.
 
 If `feature.md` has no delta or acceptance criteria, stop with `block`: validation needs a contract.
 
@@ -68,12 +68,7 @@ The specs describe how the product works today. For each affected area, check th
 
 ### 4. Check The Delta Can Be Merged
 
-On close the delta is applied to `docs/specs/` mechanically. Check that:
-
-- every spec the delta names exists, or is declared as a new spec with prefix and purpose;
-- added IDs are free in the spec (and not used by another open feature's delta or the archive);
-- modified and removed IDs exist in the spec, and modified requirements carry their full new text;
-- `docs/specs/` was not edited by the implementation.
+Run `check-delta <id>` for an open feature. Include its `revision` in the acceptance handoff. Verify implementation did not edit `docs/specs/` and compare the delta against the accepted baseline. For an archived feature, review the merged spec and archive directly.
 
 ### 5. Rerun Or Inspect Verification
 

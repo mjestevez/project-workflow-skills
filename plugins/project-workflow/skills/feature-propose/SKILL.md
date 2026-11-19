@@ -87,26 +87,19 @@ Present a table, in the proposed list order:
 - `Impact on specs`: requirement IDs modified/removed, or "new requirements", or "new area".
 - `Position`: where it goes in `feature_list.json` (by default, the end; earlier only if the user wants it sooner). The list order is the preferred plan order, never a dependency system.
 
-In split mode, also list every existing feature that depends on the original ID and show the replacement dependencies for each. Default to requiring all the parts unless the existing feature demonstrably needs only a subset. Preserve its other dependencies. Carry the original prerequisites over to the parts that need them. Validate the proposed full index for missing IDs, self-dependencies and cycles before requesting confirmation.
+Run `python3` with the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root. Commands below refer to this CLI and return compact JSON. In split mode, find incoming dependencies with `check-index --dependents <original-id>` and show their proposed replacements. Default to requiring all the parts unless the existing feature demonstrably needs only a subset. Preserve its other dependencies. Carry the original prerequisites over to the parts that need them. Validate the proposed full index with `check-index --candidate <json-file>` before requesting confirmation.
 
 Adjust until the user confirms.
 
 ### 5. Register
 
-Using `references/feature-templates.md`:
+Use the [index schema](references/feature-templates.md). For each confirmed feature, run `scaffold feature <id> --input <json-file>` with `title`, `summary`, `motivation` (with its source) and `impact`. Optional `headings` maps those section labels and `progress` to the document language.
 
-- In split mode, prepare the entire updated index first. Replace the original entry and update the confirmed incoming dependencies in the same index write. Preserve the original folder until the replacement artifacts and index are ready. If interrupted, check the index and staged artifacts before resuming.
-- add each entry to `feature_list.json` with status `draft` at the agreed position (in split mode, replace the original entry and move its folder content into the first part if useful; tell the user);
-- create `docs/features/<id>/feature.md` with summary and motivation (cite the source: the user's request, a brief section, a known defect, an ADR);
-- create `docs/features/<id>/progress.md` with no entries.
+Write the confirmed index in one replacement after creating the feature artifacts. For splits, replace the original entry and update the agreed incoming dependencies together. Keep the original folder until the replacement is ready. On resume, compare the index and generated files with the confirmed proposal before retrying.
 
 ### 6. Quality Gate
 
-- `feature_list.json` is valid JSON; every entry has `id`, `title`, `areas`, `depends_on`, `status`, `path`, `created`, `closed`.
-- Ids are unique across the list and the archive; every new entry's folder exists with `feature.md` and `progress.md`.
-- Every `areas` value is an existing spec file name or a new area named in the motivation; every `depends_on` id exists, is not itself and creates no cycle.
-- In MVP backlog mode, every MVP item of the brief is covered by at least one feature.
-- Nothing outside the allowed files changed.
+Run `check-index --folders`. Check that proposed new areas are explained and that the MVP items are covered in backlog mode.
 
 ## Output Summary
 

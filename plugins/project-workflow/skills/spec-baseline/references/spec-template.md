@@ -1,6 +1,6 @@
 # Functional Spec Template
 
-Use this structure for every `docs/specs/<area>.md`. Write it in the language of the repository's docs.
+Use this structure for every `docs/specs/<area>.md`. Write the prose in the repository's document language. Preserve the structural headings `Requirements`, `Known Defects`, and `History`, and the keys `Prefix` and `Status` for the workflow CLI.
 
 ```md
 # [Area name]
