@@ -36,6 +36,27 @@ Para instalar Project Standards por separado desde el marketplace registrado:
 codex plugin add project-standards@mjestevez-workflows
 ```
 
+## Instalación en Claude Code
+
+Con Claude Code instalado, clona este repositorio y abre una terminal en la raíz del **proyecto en el que vas a trabajar**. Copia las ocho carpetas juntas para conservar las referencias entre skills y la CLI de Python.
+
+```bash
+# Sustituye esta ruta por la de tu clon.
+workflow_repo="/ruta/al/clon/project-workflow-skills"
+mkdir -p .claude/skills
+cp -R "$workflow_repo/plugins/project-workflow/skills/." .claude/skills/
+```
+
+Si también quieres aplicar Project Standards, copia su skill:
+
+```bash
+cp -R "$workflow_repo/plugins/project-standards/skills/work-standards" .claude/skills/
+```
+
+Abre Claude Code desde el proyecto y escribe `/` para comprobar que aparecen las skills. Por ejemplo, usa `/build-brief` para un proyecto nuevo o `/feature-flow exportar-informes` para continuar una feature. Para tenerlas disponibles en todos tus proyectos locales, usa `"$HOME/.claude/skills/"` como destino en ambos bloques y crea ese directorio primero. [Documentación de skills de Claude Code](https://code.claude.com/docs/en/skills)
+
+La instalación usa el directorio de skills de Claude Code. Para ejecutar la CLI del workflow necesitas Python 3.9+, y para el flujo completo la sesión debe permitir subagentes.
+
 ## Por dónde empezar
 
 - **Tengo una idea de producto.** «Usa `build-brief` para definir este proyecto». Con el descubrimiento acordado, pide `harness-starter` para preparar el repositorio.
