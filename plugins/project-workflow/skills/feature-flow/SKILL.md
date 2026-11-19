@@ -1,6 +1,6 @@
 ---
 name: feature-flow
-description: Orchestrate the spec, implementer and validator workflow for one feature from docs/features/feature_list.json using subagents, and close it after validator acceptance (apply the delta to docs/specs, archive the feature folder, mark it done) with a commit. Use when the user asks to run the feature flow, continue the next available feature, delegate to planner/implementer/validator agents, move a feature through spec, implementation and validation, or close an accepted feature.
+description: Orchestrate the spec, implementer and validator workflow for one feature from docs/features/feature_list.json using subagents, and close it after validator acceptance and user approval of visible UI changes (apply the delta to docs/specs, archive the feature folder, mark it done) with a commit. Use when the user asks to run the feature flow, continue the next available feature, delegate to planner/implementer/validator agents, move a feature through spec, implementation and validation, or close an accepted feature.
 ---
 
 # Feature Flow
@@ -21,7 +21,7 @@ Use this skill to let the main agent coordinate three roles for one feature:
 - `implementer` runs `feature-implementer`.
 - `validator` runs `feature-validator`.
 
-The main agent is the orchestrator. It chooses the next role, launches the right subagent, reviews the result, keeps the same feature moving until an explicit stop condition and, after `accept`, **closes** the feature: the only moment when `docs/specs/` changes.
+The main agent is the orchestrator. It chooses the next role, launches the right subagent, reviews the result, keeps the same feature moving until an explicit stop condition and, after all applicable approvals, **closes** the feature: the only moment when `docs/specs/` changes.
 
 All paths are relative to the repository root.
 
@@ -30,7 +30,7 @@ All paths are relative to the repository root.
 - Work on one feature at a time. Never run roles in parallel for the same feature.
 - Do not skip roles unless the required artifact already exists and is current.
 - Do not do a role's work in the main agent while a subagent owns that role.
-- `implemented` is not accepted: it means the implementer self-verified. Only validator `accept` leads to closing.
+- `implemented` is not accepted: it means the implementer self-verified. Closing requires validator `accept` and, for visible UI changes, explicit user approval of the reviewed implementation.
 - `revise` → send the repair brief back to `implementer`, then `validator` again for the same feature.
 - `block` → stop and report the blocker.
 - Subagents never commit, never close features and never edit `docs/specs/`. The orchestrator owns closing, verified local commit checkpoints and final publication.
@@ -58,11 +58,11 @@ If the list has no `draft` or `specified` features left and the user wants to co
 
 ## Role Selection
 
-For the selected feature:
+For the selected feature, resume a pending visual review or a requested revision recorded in the latest `progress.md` entry before applying the default role selection:
 
 - `draft`, or `feature.md` without delta, or no `plan.md`, or the plan is stale → `planner`.
 - `specified` or `in_progress` → `implementer`.
-- `implemented` → `validator`.
+- `implemented` → reuse a current validator acceptance to resume visual review or close; otherwise run `validator`.
 - `done` → report that it is closed; select the next feature if the user asked to continue.
 - `blocked` → report the reason from `progress.md` and stop.
 
@@ -76,8 +76,9 @@ Send only dynamic handoff context: repository path, feature id, role, the featur
 
 ## Orchestration Loop
 
-- **Until-accepted (default)**: planner → implementer → validator for one feature, then close. Stop only on close, `block`, or a subagent that cannot continue (including an implementer that needs the user to decide on a delta change).
+- **Until-accepted (default)**: planner → implementer → validator for one feature, with applicable visual reviews, then close. Pause for pending user decisions, `block`, or a subagent that cannot continue.
 - **Client summary gate**: the planner stops after writing the delta and its client summary. Show the summary to the user (and resolve any open functional question), then request confirmation through an available structured user-input dialog with options equivalent to "Confirmar y continuar" and "Revisar cambios", allowing free-text corrections. Use only a tool permitted in the current mode; prefer `request_user_input_async` when available. If no permitted dialog tool is available, ask in plain text. Wait for an explicit submitted answer: a preselected option, empty response or elapsed time is not confirmation. On "Revisar cambios", collect corrections, update the summary and request confirmation again. After confirmation, run the planner again to apply agreed corrections and write the plan. Never start the implementer on an unconfirmed summary.
+- **Visual review**: for features with UI impact, read `references/visual-review.md`. Review unresolved design decisions before implementation and review the running result after technical acceptance for any visible UI change. Check the early review before dispatching the implementer and the implemented review before any close, including when an older plan omitted visual review.
 - **Repair loop**: on `revise`, implementer with the repair brief, then validator again.
 - **One-step**: run only the next required role when the user asks for a single step, dry run, preview or next-role-only execution.
 - **Next feature**: after closing, select the next feature and report its next role; do not start it unless asked.
@@ -92,9 +93,9 @@ After each subagent returns:
 
 Do not redo a subagent's work unless it clearly failed or the user asks.
 
-## Closing On Acceptance
+## Closing After Approval
 
-After the validator returns `accept`, close the feature following `references/closing.md`:
+Once the validator returns `accept` and any required visual approval is recorded for that implementation, close the feature following `references/closing.md`:
 
 1. save the validation record as `docs/features/<id>/validation.md`;
 2. apply the delta to `docs/specs/`;

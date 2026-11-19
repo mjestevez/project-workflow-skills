@@ -128,6 +128,8 @@ If research shows the delta is wrong or not feasible as written, fix the delta (
 
 Create or update `docs/features/<id>/plan.md` using `references/feature-templates.md`: repository research, technical approach, expected file changes, visual design impact, durable documentation impact, ordered implementation steps and tasks, verification plan mapped to the delta's scenarios, and evidence to capture in `progress.md`.
 
+For UI changes, use the Visual Design Impact section to identify affected screens and states, unresolved design decisions, and how the user can preview the result. When revising an open feature at the orchestrator’s explicit request, incorporate the requested changes and repeat client summary confirmation if the agreed behavior changes. Record agreed visual decisions in the plan.
+
 Keep it operational. A good default target is 80-200 lines.
 
 ### 7. Update State

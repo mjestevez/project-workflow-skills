@@ -1,6 +1,6 @@
 # Closing A Feature
 
-Run only after the validator returned `accept`. After baseline creation or completion with `spec-baseline`, this is the only procedure that edits `docs/specs/`. All paths are relative to the repository root.
+Run only with a current validator `accept` and, for visible UI changes, explicit user approval of the same implementation recorded in `progress.md` as described in `references/visual-review.md`. After baseline creation or completion with `spec-baseline`, this is the only procedure that edits `docs/specs/`. All paths are relative to the repository root.
 
 ## 1. Save The Validation Record
 

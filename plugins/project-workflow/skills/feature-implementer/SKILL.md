@@ -56,7 +56,7 @@ If a feature id is provided, use it. Otherwise choose the feature that is `in_pr
 
 From `feature.md` and `plan.md`, identify the delta (requirements added, modified, removed, with their scenarios), acceptance criteria, non-goals, expected file changes, durable documentation impact, tasks, verification plan and evidence to capture.
 
-When resuming, start from the "Next step" of the last `progress.md` entry.
+When resuming, start from the "Next step" of the last `progress.md` entry. For visual revisions, apply the user feedback recorded by the orchestrator within the confirmed scope. Follow the plan’s agreed visual decisions and leave the affected screens and states reproducible. Record the run command, route, setup and steps in `progress.md` so the orchestrator can present the implementation.
 
 If the contract is too vague to implement, stop with a concise blocker and recommend revising it with `feature-delta`.
 

@@ -4,7 +4,7 @@ El marketplace también incluye **Project Standards** (`0.1.3`), un plugin indep
 
 Para instalarlo desde el marketplace registrado: `codex plugin add project-standards@mjestevez-workflows`. Su instalación es independiente de Project Workflow.
 
-Plugin personal para Codex que reúne ocho skills para trabajar desde la idea hasta una feature validada. Versión: `0.2.4`. Sincronizado con `devexpert-project` en el commit `0d8fc8b`.
+Plugin personal para Codex que reúne ocho skills para trabajar desde la idea hasta una feature validada. Versión: `0.2.5`. Sincronizado con `devexpert-project` en el commit `0d8fc8b`.
 
 | Skill | Uso |
 | --- | --- |
@@ -80,3 +80,5 @@ La comprobación verifica el catálogo, los manifiestos, el inventario de skills
 Para actualizar una fuente Git: publica tus cambios y ejecuta `codex plugin marketplace upgrade mjestevez-workflows`, seguido de `codex plugin add project-workflow@mjestevez-workflows`. Para una fuente local, vuelve a instalar tras editar y abre un chat nuevo. Incrementa la versión al publicar una nueva entrega.
 
 Formato basado en la [documentación oficial de plugins](https://developers.openai.com/plugins/build/plugins). Los comandos de instalación se comprobaron contra la ayuda del CLI disponible en esta máquina.
+
+Para cambios visibles en la interfaz, `feature-flow` muestra la implementación tras la validación técnica y espera la aprobación explícita antes de cerrar. Las decisiones de diseño importantes que sigan abiertas se revisan también antes de implementar.
