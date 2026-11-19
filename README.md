@@ -38,6 +38,23 @@ codex plugin add project-standards@mjestevez-workflows
 
 ## Instalación en Claude Code
 
+### Desde el marketplace
+
+```bash
+claude plugin marketplace add mjestevez/project-workflow-skills
+claude plugin install project-workflow@mjestevez-workflows
+```
+
+Para instalar Project Standards de forma opcional:
+
+```bash
+claude plugin install project-standards@mjestevez-workflows
+```
+
+Comprueba la instalación con `claude plugin list`. En una sesión de Claude Code, ejecuta `/reload-plugins` o abre una nueva y usa, por ejemplo, `/project-workflow:build-brief` o `/project-workflow:feature-flow exportar-informes`. Para probar un clon local, sustituye `mjestevez/project-workflow-skills` en el comando de registro por la ruta absoluta al clon. [Documentación de marketplaces de Claude Code](https://code.claude.com/docs/en/plugin-marketplaces)
+
+### Instalación manual por proyecto
+
 Con Claude Code instalado, clona este repositorio y abre una terminal en la raíz del **proyecto en el que vas a trabajar**. Copia las ocho carpetas juntas para conservar las referencias entre skills y la CLI de Python.
 
 ```bash
@@ -55,7 +72,7 @@ cp -R "$workflow_repo/plugins/project-standards/skills/work-standards" .claude/s
 
 Abre Claude Code desde el proyecto y escribe `/` para comprobar que aparecen las skills. Por ejemplo, usa `/build-brief` para un proyecto nuevo o `/feature-flow exportar-informes` para continuar una feature. Para tenerlas disponibles en todos tus proyectos locales, usa `"$HOME/.claude/skills/"` como destino en ambos bloques y crea ese directorio primero. [Documentación de skills de Claude Code](https://code.claude.com/docs/en/skills)
 
-La instalación usa el directorio de skills de Claude Code. Para ejecutar la CLI del workflow necesitas Python 3.9+, y para el flujo completo la sesión debe permitir subagentes.
+Con cualquiera de las instalaciones, para ejecutar la CLI del workflow necesitas Python 3.9+, y para el flujo completo la sesión debe permitir subagentes.
 
 ## Por dónde empezar
 
@@ -144,7 +161,7 @@ El parser usa los encabezados estructurales en inglés de las plantillas, como `
 
 ## Desarrollo y comprobación
 
-El catálogo vive en `.agents/plugins/marketplace.json` y el paquete en `plugins/project-workflow/`. Las skills partieron de una importación de devexpert-project basada en el commit `0d8fc8b`.
+El catálogo de Codex vive en `.agents/plugins/marketplace.json` y el de Claude Code en `.claude-plugin/marketplace.json`. Ambos apuntan a las mismas carpetas de `plugins/`. Mantén la misma versión en los dos manifiestos de cada plugin. Las skills partieron de una importación de devexpert-project basada en el commit `0d8fc8b`.
 
 Para importar una revisión, prepara dos checkouts de devexpert-project. Usa la revisión que sirvió de base a la importación anterior y la nueva revisión. El importador combina ambos con las skills empaquetadas para conservar las adaptaciones locales. Si detecta cambios incompatibles, deja el paquete intacto e indica el archivo que necesita reconciliación.
 
@@ -157,6 +174,7 @@ node scripts/sync-skills.mjs apply <directorio-temporal-indicado>
 
 ```powershell
 node scripts/validate.mjs
+claude plugin validate .
 ```
 
 El validador comprueba el catálogo, los manifiestos, el inventario, las referencias internas y los bloques comunes generados.

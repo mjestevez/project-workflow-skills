@@ -1,0 +1,9 @@
+{
+  "name": "project-workflow",
+  "version": "0.2.7",
+  "description": "Guide project discovery, prepare a minimal harness, and plan, implement and independently validate one feature at a time.",
+  "author": {
+    "name": "mjestevez"
+  },
+  "repository": "https://github.com/mjestevez/project-workflow-skills"
+}

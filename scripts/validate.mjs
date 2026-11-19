@@ -8,6 +8,12 @@ const root = fileURLToPath(new URL('../', import.meta.url));
 const readJson = file => JSON.parse(fs.readFileSync(file, 'utf8'));
 const catalog = readJson(path.join(root, '.agents/plugins/marketplace.json'));
 assert.equal(catalog.name, 'mjestevez-workflows');
+const claudeCatalog = readJson(path.join(root, '.claude-plugin/marketplace.json'));
+assert.equal(claudeCatalog.name, catalog.name);
+assert.deepEqual(
+  claudeCatalog.plugins.map(entry => [entry.name, entry.source]).sort(),
+  catalog.plugins.map(entry => [entry.name, entry.source.path]).sort(),
+);
 const inventories = {
   'project-workflow': ['build-brief', 'feature-delta', 'feature-flow', 'feature-implementer', 'feature-propose', 'feature-validator', 'harness-starter', 'spec-baseline'],
   'project-standards': ['work-standards'],
@@ -19,6 +25,9 @@ assert.ok(pluginRoot.startsWith(root));
 const manifest = readJson(path.join(pluginRoot, 'plugin.json'));
 assert.equal(manifest.name, entry.name);
 assert.match(manifest.version, /^\d+\.\d+\.\d+$/);
+const claudeManifest = readJson(path.join(pluginRoot, '.claude-plugin/plugin.json'));
+assert.equal(claudeManifest.name, manifest.name);
+assert.equal(claudeManifest.version, manifest.version);
 assert.equal(entry.policy.installation, 'AVAILABLE');
 assert.ok(entry.policy.authentication);
 assert.ok(entry.category);

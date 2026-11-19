@@ -1,0 +1,19 @@
+{
+  "name": "mjestevez-workflows",
+  "description": "Spec-driven project workflows and shared engineering standards.",
+  "owner": {
+    "name": "mjestevez"
+  },
+  "plugins": [
+    {
+      "name": "project-standards",
+      "source": "./plugins/project-standards",
+      "description": "Personal standards for autonomous implementation, valuable tests, simple code and Git delivery across project tasks."
+    },
+    {
+      "name": "project-workflow",
+      "source": "./plugins/project-workflow",
+      "description": "Guide project discovery, prepare a minimal harness, and plan, implement and independently validate one feature at a time."
+    }
+  ]
+}
