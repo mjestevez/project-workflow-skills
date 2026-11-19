@@ -1,21 +1,8 @@
 # Project Workflow Skills
 
-El marketplace también incluye **Project Standards** (`0.1.3`), un plugin independiente con la skill `work-standards` para aplicar estándares personales dentro y fuera del workflow. Incluye autonomía, código simple, tests de valor, reformulación interna de peticiones en inglés con respuestas en español y entrega en `develop` con un commit por tarea actualizado mediante amend. Consulta [su documentación](plugins/project-standards/README.md).
+**Project Workflow** reúne ocho skills de Codex para descubrir un producto, preparar el repositorio y entregar features verificadas. Cada feature se especifica como un delta sobre las specs funcionales. Las specs se actualizan al cerrar la feature, cuando el comportamiento ya se ha implementado y validado. Consulta la versión del plugin en [el manifiesto](plugins/project-workflow/plugin.json).
 
-Para instalarlo desde el marketplace registrado: `codex plugin add project-standards@mjestevez-workflows`. Su instalación es independiente de Project Workflow.
-
-Plugin personal para Codex que reúne ocho skills para trabajar desde la idea hasta una feature validada. Versión: `0.2.5`. Sincronizado con `devexpert-project` en el commit `0d8fc8b`.
-
-| Skill | Uso |
-| --- | --- |
-| `build-brief` | Entrevista de descubrimiento y documentos de producto. |
-| `harness-starter` | Prepara el harness y coordina las specs iniciales y el backlog después del descubrimiento. |
-| `spec-baseline` | Crea las specs funcionales vivas desde el descubrimiento o el código existente. |
-| `feature-propose` | Analiza una idea y la registra como feature draft. |
-| `feature-delta` | Especifica el delta, criterios de aceptación y plan de una feature. |
-| `feature-implementer` | Implementa la especificación y verifica su trabajo. |
-| `feature-validator` | Revisa de forma independiente y devuelve accept, revise o block. |
-| `feature-flow` | Coordina los tres roles hasta aceptar una feature y cerrarla y entregarla según la política Git aplicable. |
+El marketplace también incluye **Project Standards**, un plugin independiente con la skill `work-standards` para aplicar estándares de ingeniería y entrega Git. Su política de rama admite excepciones del proyecto, como la de este repositorio, que trabaja directamente en `main`. [Documentación de Project Standards](plugins/project-standards/README.md)
 
 ## Instalación personal en Codex
 
@@ -43,24 +30,100 @@ codex plugin marketplace add mjestevez/project-workflow-skills
 codex plugin add project-workflow@mjestevez-workflows
 ```
 
-## Uso
+Para instalar Project Standards por separado desde el marketplace registrado:
 
-Abre el proyecto sobre el que quieras trabajar y selecciona la skill del plugin en el selector de skills. Ejemplos de peticiones:
+```powershell
+codex plugin add project-standards@mjestevez-workflows
+```
 
-- «Usa build-brief para definir este proyecto».
-- «Usa harness-starter con los documentos de descubrimiento».
-- «Usa feature-delta para la siguiente feature disponible».
-- «Usa feature-flow para completar la siguiente feature».
+## Por dónde empezar
 
-`feature-flow` necesita un runtime con subagentes independientes. Aprovecha los agentes del proyecto si existen; en otro caso delega usando las skills incluidas. Si no hay subagentes, se detiene explicando el requisito. Las otras skills pueden ejecutarse por separado. La entrega Git sigue la política del proyecto: con `work-standards`, el orquestador publica automáticamente tras la aceptación, el cierre y las comprobaciones finales. Los subagentes no hacen commit ni push. Sin una política de publicación configurada, se requiere petición expresa para el push.
+- **Tengo una idea de producto.** «Usa `build-brief` para definir este proyecto». Con el descubrimiento acordado, pide `harness-starter` para preparar el repositorio.
+- **Tengo código y quiero adoptar el flujo.** «Usa `harness-starter` sobre este repositorio». Coordina `spec-baseline` para documentar el comportamiento existente a partir del código.
+- **Quiero añadir una feature.** «Usa `feature-propose` para registrar la exportación de informes». Una vez registrada, pide `feature-flow` para completarla o llama a cada rol por separado.
+- **Ya hay una feature en marcha.** «Usa `feature-flow` para reanudar `exportar-informes`». El orquestador consulta el índice y el progreso guardado para decidir qué paso sigue.
 
-Las rutas a documentos se resuelven desde el proyecto de destino. Las referencias internas se resuelven desde la skill instalada. No hay que copiar las skills ni configurar agentes en cada proyecto. Evita mantener copias locales y el plugin simultáneamente en un proyecto para no tener versiones ambiguas en el selector.
+## Qué hace cada skill
 
-`build-brief` puede utilizar imagegen cuando se solicitan conceptos visuales y está disponible. El plugin no instala imagegen ni servidores MCP.
+| Skill | Cuándo usarla y qué deja |
+| --- | --- |
+| [`build-brief`](plugins/project-workflow/skills/build-brief/SKILL.md) | Entrevista para acordar usuarios, dominio, alcance y MVP. Deja un brief y los documentos de descubrimiento que hagan falta. |
+| [`harness-starter`](plugins/project-workflow/skills/harness-starter/SKILL.md) | Prepara `AGENTS.md`, el enlace `CLAUDE.md`, `init.sh` y el índice de features. Coordina las specs iniciales y, para un proyecto nuevo, el backlog del MVP. |
+| [`spec-baseline`](plugins/project-workflow/skills/spec-baseline/SKILL.md) | Crea o completa las specs por área. Parte del descubrimiento cuando el producto aún se está preparando y usa el código como evidencia cuando ya existe una implementación. |
+| [`feature-propose`](plugins/project-workflow/skills/feature-propose/SKILL.md) | Revisa impacto, duplicados y dependencias. Tras confirmar la propuesta, registra una o más features como `draft`. También puede dividir una feature y actualizar las dependencias acordadas. |
+| [`feature-delta`](plugins/project-workflow/skills/feature-delta/SKILL.md) | Define qué requisitos se añaden, cambian o eliminan. Presenta el resumen al cliente para confirmar la revisión del delta y, después, escribe el plan y deja la feature en `specified`. |
+| [`feature-implementer`](plugins/project-workflow/skills/feature-implementer/SKILL.md) | Pasa la feature a `in_progress`, implementa el plan y registra comprobaciones y desviaciones. Cuando termina su verificación, la deja en `implemented`. |
+| [`feature-validator`](plugins/project-workflow/skills/feature-validator/SKILL.md) | Revisa de forma independiente los cambios, las regresiones y la evidencia frente al delta y las specs. Devuelve `accept`, `revise` con reparaciones concretas o `block` con el motivo. |
+| [`feature-flow`](plugins/project-workflow/skills/feature-flow/SKILL.md) | Orquesta planificación, implementación y validación. Gestiona las confirmaciones y la revisión visual cuando aplica, y completa el cierre y la entrega Git. |
+
+## Ciclo de una feature
+
+```mermaid
+flowchart TD
+    A["Idea o elemento del MVP"] --> B["feature-propose: confirmar y registrar · draft"]
+    B --> C["feature-delta: redactar delta y resumen"]
+    C --> D{"¿Resumen confirmado?"}
+    D -->|Pedir cambios| C
+    D -->|Confirmar| E["Escribir plan · specified"]
+    E --> F["feature-implementer · in_progress"]
+    F --> G["Verificación del implementador · implemented"]
+    G --> H{"feature-validator"}
+    H -->|revise| F
+    H -->|block| I["Pausa hasta resolver el bloqueo"]
+    H -->|accept| J{"¿Hay cambios visibles?"}
+    J -->|Sí| K{"¿Aprobación visual?"}
+    K -->|Pedir ajustes| F
+    K -->|Aprobar| L["Aplicar delta, archivar y marcar done"]
+    J -->|No| L
+    L --> M["Comprobaciones finales y entrega Git"]
+```
+
+Antes de implementar, el flujo también puede pedir una decisión de diseño si el plan deja abierta una cuestión relevante. Si la revisión visual implica cambiar el comportamiento acordado, se vuelve al delta y se confirma el nuevo resumen. Las dependencias se consideran satisfechas cuando llegan a `done`.
+
+`feature-flow` requiere un entorno con subagentes independientes. Usa agentes configurados en el proyecto cuando están disponibles. Las skills de cada rol también se pueden invocar por separado. El orquestador sigue la política Git aplicable y se ocupa del commit y del push según esa política. Los subagentes entregan sus cambios y evidencias al orquestador.
+
+### Dónde queda el trabajo
+
+| Ruta en el proyecto | Contenido |
+| --- | --- |
+| `docs/features/feature_list.json` | Índice ordenado, estado, dependencias y ruta de cada feature. |
+| `docs/features/<id>/feature.md` | Delta, resumen para el cliente y criterios de aceptación. |
+| `docs/features/<id>/plan.md` | Decisiones técnicas y plan de verificación. |
+| `docs/features/<id>/progress.md` | Confirmaciones, comprobaciones, evidencia y siguiente paso. |
+| `docs/specs/<area>.md` | Requisitos vigentes e historial por área. |
+| `docs/features/archive/<id>/` | Artefactos de la feature cerrada, incluido `validation.md`. |
+
+Las rutas de proyecto se resuelven desde el repositorio sobre el que trabajas. Las skills, sus referencias y la CLI se cargan desde el plugin instalado. `build-brief` puede usar ImageGen para conceptos visuales si el entorno lo ofrece y se solicitan.
+
+## CLI de Python
+
+Las skills llaman a [`workflow.py`](plugins/project-workflow/skills/feature-flow/scripts/workflow.py) para operaciones repetibles. Requiere Python 3.9+ y usa la biblioteca estándar. Los comandos devuelven JSON compacto para que los agentes puedan consultar el estado y detectar conflictos sin leer el índice o el historial enteros. La especificación del producto, las aprobaciones y la valoración de la evidencia siguen a cargo de las personas y los agentes.
+
+| Comando | Qué hace |
+| --- | --- |
+| `select <rol> [id] [--all]` | Selecciona una feature para `flow`, `delta`, `implementer` o `validator`. Muestra bloqueos y, en modo `flow`, detecta cierres pendientes. |
+| `check-index` | Valida estados y dependencias del índice. `--candidate <archivo>` comprueba una propuesta, `--folders` verifica los artefactos y `--dependents <id>` identifica qué features dependen de ese ID. |
+| `check-delta <id>` | Comprueba las operaciones del delta frente a las specs y devuelve la revisión que usa el validador. `check-delta --next-id <PREFIJO>` busca un ID libre teniendo en cuenta el historial. |
+| `revision <id>` | Calcula el digest de `feature.md` y comprueba si hay una confirmación vigente. Tras la aprobación explícita del cliente, `--confirm <digest>` registra la confirmación en `progress.md`. |
+| `scaffold feature <id> --input <archivo.json>` | Crea `feature.md` y `progress.md` con los datos confirmados. La skill registra la entrada en el índice. |
+| `scaffold harness` | Completa los archivos iniciales del repositorio. Admite un resumen en español o inglés, o documentos preparados con `--agents` y `--init`. |
+| `close` | Comprueba el cierre con `--check`, aplica el delta y archiva con `--apply`, reanuda con `--resume` y limpia el registro de recuperación con `--finish` tras el commit. |
+
+Normalmente basta con invocar la skill correspondiente. Para inspeccionar un proyecto desde una terminal, usa la ruta absoluta al script instalado y apunta al proyecto que quieras consultar:
+
+```bash
+python3 /ruta/al/workflow.py --root /ruta/al/proyecto select flow --all
+python3 /ruta/al/workflow.py --root /ruta/al/proyecto check-index --folders
+python3 /ruta/al/workflow.py --root /ruta/al/proyecto check-delta --next-id EXP
+```
+
+El cierre usa la revisión devuelta por `check-delta`, el registro de aceptación del validador y la aprobación visual cuando corresponde. Las operaciones de Git quedan a cargo del orquestador. [Procedimiento de cierre](plugins/project-workflow/skills/feature-flow/references/closing.md)
+
+El parser usa los encabezados estructurales en inglés de las plantillas, como `Delta`, `Added`, `Requirements` y `History`. La prosa conserva el idioma del proyecto. Si un repositorio existente tradujo esos encabezados, normalízalos antes de automatizar el cierre.
 
 ## Desarrollo y comprobación
 
-El catálogo está en `.agents/plugins/marketplace.json`; el paquete en `plugins/project-workflow/`. Las skills se importaron de `.agents/skills` de devexpert-project, adaptando sus rutas y la resolución de agentes. La versión 0.2.0 sustituye feature-spec por feature-delta y añade feature-propose y spec-baseline. Conserva el flujo actualizado: `draft` → `specified` → `in_progress` → `implemented` → `done`, con `blocked` como estado adicional. El índice vive en `docs/features/feature_list.json`; el cierre aplica el delta a las specs y archiva la carpeta de la feature. Se conserva la confirmación del resumen para el cliente antes del plan y la implementación. Se solicita mediante un diálogo con «Confirmar y continuar» y «Revisar cambios» cuando el entorno lo permite, con alternativa por texto y espera de una respuesta explícita.
+El catálogo vive en `.agents/plugins/marketplace.json` y el paquete en `plugins/project-workflow/`. Las skills partieron de una importación de devexpert-project basada en el commit `0d8fc8b`.
 
 Para importar una revisión, prepara dos checkouts de devexpert-project. Usa la revisión que sirvió de base a la importación anterior y la nueva revisión. El importador combina ambos con las skills empaquetadas para conservar las adaptaciones locales. Si detecta cambios incompatibles, deja el paquete intacto e indica el archivo que necesita reconciliación.
 
@@ -76,5 +139,3 @@ node scripts/validate.mjs
 ```
 
 El validador comprueba el catálogo, los manifiestos, el inventario, las referencias internas y los bloques comunes generados.
-
-Las skills usan una CLI compartida con Python 3.9+ y la biblioteca estándar. Se ejecuta desde el proyecto destino. Usa `--help` para consultar `select`, `check-index`, `check-delta`, `revision`, `scaffold` y `close`. La CLI lee los encabezados estructurales de las plantillas en inglés. Si un proyecto existente los tradujo, conserva el contenido y normaliza esos encabezados antes de usar la automatización.
