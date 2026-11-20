@@ -30,6 +30,7 @@ All paths are relative to the repository root.
 - Create or update only:
   - `docs/features/<id>/feature.md` — delta and acceptance criteria.
   - `docs/features/<id>/plan.md` — technical plan.
+  - `docs/features/<id>/sketch.html` or `sketch.md` — the sketch for visible UI changes.
   - `docs/features/<id>/progress.md` — the confirmed revision and the entry recording that the feature was specified.
   - `docs/features/feature_list.json` — only the selected entry (`status`, and `areas` if the delta touches other specs).
 - Feature status lives only in `feature_list.json`. Never write it in `feature.md` or `plan.md`.
@@ -102,6 +103,8 @@ Write the "Client Summary" section of `feature.md`: the delta explained as if to
 - Mention the important limits and what stays out ("de momento no…") when they could surprise the user.
 - Derived only from the delta: no promises the delta does not contain.
 
+When the feature changes anything visible in the UI, also create a sketch of how it will look, even if `DESIGN.md` already defines the style. Save it as `docs/features/<id>/sketch.html`: a self-contained static mockup (no external requests) using the `DESIGN.md` tokens and the app's real copy, showing the affected screens and their key states (default, empty, loading, error) at the relevant sizes. Base it on the current screens you can inspect; when HTML adds nothing (e.g. a tiny copy change), a short annotated description or ASCII wireframe in `sketch.md` is enough. It is a direction for review, not implementation code. Present it with the summary; feedback on it is handled like corrections to the summary.
+
 Use [confirmation.md](references/confirmation.md) to present the summary, handle corrections and record approval. When delegated, return the written delta and summary with their revision to the orchestrator. On corrections, update both and return the revised pair before planning. Continue to step 5 only with a recorded confirmation for the current revision. Return any open functional questions to the orchestrator.
 
 ### 5. Research The Repository
@@ -140,6 +143,7 @@ Before finishing, check:
 - Run `check-delta <id>` to verify that it can be merged. Ensure modified requirements carry their full new text.
 - Every added or modified requirement has scenarios, and every scenario maps to at least one verification step in the plan.
 - The client summary was confirmed by the user, matches the delta and has no technical terms.
+- For visible UI changes, the sketch exists, was approved with the summary and its agreed decisions are in the plan.
 - A future implementer knows exactly what to build without reading this chat; a future validator can decide pass/fail from the acceptance criteria.
 - The plan names concrete files or directories where possible, and says so when paths are provisional (pre-bootstrap).
 - Tasks are ordered and executable.

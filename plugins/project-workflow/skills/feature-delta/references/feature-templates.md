@@ -140,7 +140,7 @@ If paths are provisional because the app is not bootstrapped yet, say so.
 - UI involved: yes/no
 - Design source: `DESIGN.md` / design asset / not applicable
 - Screens or states affected: [list]
-- Early design review: [unresolved decisions that need the user’s input, and the sketch, reference or prototype to review; otherwise none]
+- Approved sketch: [`sketch.html` / `sketch.md`, the approved revision and the decisions agreed with the user; required for any visible UI change]
 - Implemented preview: [route, run command, setup, and relevant screen sizes and states, if UI is visibly affected]
 
 If UI is involved, follow `DESIGN.md` and list the feature-specific visual states (empty, loading, error…). If `DESIGN.md` is missing but needed, mark it as a gap instead of letting the implementer invent a style.

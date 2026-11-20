@@ -2,9 +2,14 @@
 
 The orchestrator owns both user reviews. Apply them to visible changes such as layout, styling, content presentation and interaction states. Use the plan and the actual implementation diff to determine whether review applies, including on features started before these instructions.
 
-## Before implementation
+## Before implementation: sketch with the client summary
 
-When the plan identifies a meaningful design decision that existing patterns and user instructions leave open, show a sketch, reference or prototype and ask the user to decide before starting the implementer. Explain the decisions the artifact illustrates. Record the pending review before asking and reuse an agreed decision on resume while it still applies. Record the decision in `progress.md` and have the planner incorporate it into `plan.md`. If feedback changes agreed behavior, return to the delta and client summary confirmation before continuing. For routine changes with an established design, proceed to implementation.
+Every feature with a visible UI change gets a sketch before anything is built, even when `DESIGN.md` or existing patterns already settle the style. The planner creates it together with the delta (see `feature-delta`, step 4b) and the orchestrator presents it in the same exchange as the client summary, so the user confirms what changes and how it will look at once.
+
+- Show the sketch itself, not only its path: open or render it when the runtime allows (artifact, browser pane, image) and otherwise paste it inline. List the decisions it illustrates (layout, hierarchy, copy, states) and what is still approximate.
+- Offer “Confirmar y continuar” and “Revisar cambios”, with free-text feedback, following [confirmation.md](../../feature-delta/references/confirmation.md). Feedback on the sketch goes back to the planner, which updates the sketch (and the delta if behavior changes) before presenting both again.
+- Record the pending review before asking. Record the approved sketch revision and the agreed decisions in `progress.md`; the planner carries them into the plan's Visual Design Impact section. Reuse an agreed sketch on resume while it still matches the delta.
+- Before dispatching the implementer, check that a visible-UI feature has an approved sketch. If an older or resumed feature lacks one, have the planner create it and get approval first.
 
 ## After technical acceptance
 
