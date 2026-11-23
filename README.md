@@ -59,6 +59,7 @@ El workflow requiere Python 3.9+ para ejecutar la CLI y una sesión con subagent
 | [`feature-implementer`](plugins/project-workflow/skills/feature-implementer/SKILL.md) | Pasa la feature a `in_progress`, implementa el plan y registra comprobaciones y desviaciones. Cuando termina su verificación, la deja en `implemented`. |
 | [`feature-validator`](plugins/project-workflow/skills/feature-validator/SKILL.md) | Revisa de forma independiente los cambios, las regresiones y la evidencia frente al delta y las specs. Devuelve `accept`, `revise` con reparaciones concretas o `block` con el motivo. |
 | [`feature-flow`](plugins/project-workflow/skills/feature-flow/SKILL.md) | Orquesta planificación, implementación y validación. Gestiona las confirmaciones y la revisión visual cuando aplica, y completa el cierre y la entrega Git. |
+| [`github-flow`](plugins/project-workflow/skills/github-flow/SKILL.md) | Arranca o reanuda features en worktrees separados y lleva las revisiones a sus PR de GitHub. |
 
 ## Ciclo de una feature
 
@@ -117,7 +118,7 @@ Las skills llaman a [`workflow.py`](plugins/project-workflow/skills/feature-flow
 
 ### Features en paralelo con GitHub
 
-Los proyectos que adopten este modo pueden trabajar con un worktree y una PR por feature independiente. Un ejecutor de Codex recoge aprobaciones y peticiones de cambios en GitHub. Presenta primero la propuesta y después la implementación validada. Tras aprobar el resultado, prepara el cierre y, si el proyecto lo habilita, integra la PR cuando GitHub permite el squash merge.
+En un proyecto con remoto GitHub, pide «Usa `$github-flow` para arrancar `exportar-informes` y `mejorar-filtros`». La invocación selecciona el flujo para esas features. La skill crea los worktrees y pone en marcha el ejecutor si hace falta. En cada PR revisas la propuesta y luego la implementación validada. Tras aprobar el resultado, el ejecutor prepara el cierre y, si está autorizado, integra la PR mediante squash.
 
 Consulta la [configuración del ejecutor y las revisiones](plugins/project-workflow/skills/feature-flow/references/github-review.md). Este repositorio sigue su política de entrega directa en `main`.
 

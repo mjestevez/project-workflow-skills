@@ -2,7 +2,7 @@
 
 Plugin independiente de `project-workflow` para definir estándares de trabajo en proyectos.
 
-Versión: `0.2.0`. Incluye la skill `work-standards`, con selección automática habilitada, y una referencia de Git que se carga al trabajar en un repositorio.
+Versión: `0.2.1`. Incluye la skill `work-standards`, con selección automática habilitada, y una referencia de Git que se carga al trabajar en un repositorio.
 
 Las peticiones se reformulan internamente en inglés, conservando el original como referencia autoritativa, y las respuestas, preguntas y actualizaciones se escriben en español. Los commits siguen en inglés con el formato `type(scope): summary` y un scope funcional obligatorio. No se muestra la traducción salvo petición expresa.
 

@@ -29,7 +29,7 @@ All paths are relative to the repository root.
 
 ## GitHub worktree mode
 
-For projects that opt in, use [github-review.md](references/github-review.md) to start and resume features through GitHub. When invoked by its runner, follow the noninteractive executor contract in that reference. It governs the approval channel, the handoff and who publishes.
+Use [github-flow](../github-flow/SKILL.md) when the user requests feature flow through GitHub PRs. When invoked by its runner, follow the noninteractive executor contract in [github-review.md](references/github-review.md). It governs the approval channel, the handoff and who publishes.
 
 ## Hard Rules
 

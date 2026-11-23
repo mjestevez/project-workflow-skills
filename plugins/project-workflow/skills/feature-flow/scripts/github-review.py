@@ -73,6 +73,57 @@ def merge_index(base, local, incoming):
     return merged
 
 
+def register(runner, features, reuse=False):
+    lock = runner.store / "start.lock"
+    with lock.open("x", encoding="utf-8") as handle:
+        handle.write(str(os.getpid()))
+    try:
+        for feature in features:
+            require(ID.fullmatch(feature), "Invalid feature ID")
+            state_path = runner.store / (feature + ".json")
+            if reuse and state_path.exists():
+                state = json.loads(state_path.read_text(encoding="utf-8"))
+                require(state["repo"] == runner.repo and state["base"] == runner.args.base,
+                        "Feature is registered for another repository or base")
+                print(f'{feature}: {state["stage"]}', flush=True)
+            else:
+                runner.start(feature)
+    finally:
+        lock.unlink()
+
+
+def launch(runner):
+    log = runner.store / "watch.log"
+    lock = runner.store / "runner.lock"
+    if lock.exists():
+        print(f"Runner lock already exists: {lock}. Log: {log}", flush=True)
+        return
+    settings = runner.args
+    options = [
+        "--repo", runner.repo, "--base", settings.base, "--worktrees", str(settings.worktrees.resolve()),
+        "--jobs", str(settings.jobs), "--timeout", str(settings.timeout), "--interval", str(settings.interval),
+    ]
+    for reviewer in settings.reviewer:
+        options.extend(("--reviewer", reviewer))
+    if settings.auto_merge:
+        options.append("--auto-merge")
+    platform = ({"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP}
+                if os.name == "nt" else {"start_new_session": True})
+    with log.open("ab") as output:
+        process = subprocess.Popen(
+            [sys.executable, "-u", str(Path(__file__).resolve()), *options, "watch"],
+            cwd=runner.root, stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT, **platform,
+        )
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        require(process.poll() is None, f"Watcher exited during startup. Log: {log}")
+        if lock.exists() and lock.read_text(encoding="utf-8").strip() == str(process.pid):
+            print(f"Watcher active as PID {process.pid}. Log: {log}", flush=True)
+            return
+        time.sleep(0.1)
+    raise WorkflowError(f"Watcher startup could not be verified. Log: {log}")
+
+
 class Runner:
     def __init__(self, args):
         self.root = Path(command("git", "rev-parse", "--show-toplevel", cwd=Path.cwd()))
@@ -420,6 +471,7 @@ def main():
     parser.add_argument("--interval", type=int, default=30)
     actions = parser.add_subparsers(dest="action", required=True)
     actions.add_parser("start").add_argument("feature", nargs="+")
+    actions.add_parser("launch").add_argument("feature", nargs="*")
     actions.add_parser("retry").add_argument("feature")
     actions.add_parser("once")
     actions.add_parser("watch")
@@ -433,16 +485,17 @@ def main():
         require(remote.lower().rstrip("/").removesuffix(".git") in {
             f'git@github.com:{args.repo.lower()}', f'https://github.com/{args.repo.lower()}',
             f'ssh://git@github.com/{args.repo.lower()}'}, "origin must match --repo")
-    lock_name = "start.lock" if args.action == "start" else "runner.lock"
-    lock = runner.store / lock_name
+    if args.action in {"start", "launch"}:
+        register(runner, args.feature, reuse=args.action == "launch")
+        if args.action == "launch":
+            launch(runner)
+        return
+    lock = runner.store / "runner.lock"
     require(not lock.exists(), f"Runner lock exists at {lock}")
     with lock.open("x", encoding="utf-8") as handle:
         handle.write(str(os.getpid()))
     try:
-        if args.action == "start":
-            for feature in args.feature:
-                runner.start(feature)
-        elif args.action == "retry":
+        if args.action == "retry":
             require(ID.fullmatch(args.feature), "Invalid feature ID")
             path = runner.store / (args.feature + ".json")
             state = json.loads(path.read_text(encoding="utf-8"))

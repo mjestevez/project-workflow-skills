@@ -2,7 +2,7 @@
 
 ## Opt-in GitHub worktree delivery
 
-Apply this mode when the project explicitly selects GitHub worktree delivery. Project-specific exceptions take precedence. The remaining sections describe the default delivery mode.
+Apply this mode when the project explicitly selects GitHub worktree delivery or the user requests the `github-flow` skill for the task. Project-specific exceptions take precedence. The remaining sections describe the default delivery mode.
 
 - Use one worktree and one branch per independent feature, based on the current remote principal branch. Respect dependencies before launching work. Confirm the branch, remote and task identity on every resume.
 - Publish review candidates to the same feature branch and pull request. Amend only unpublished checkpoints. Append new verified commits for published revisions and preserve remote commits when updating from the target branch.

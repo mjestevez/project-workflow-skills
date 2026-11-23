@@ -1,22 +1,21 @@
 # GitHub worktree delivery
 
-Use this mode only in projects that select it in their repository instructions. Keep the existing interactive workflow for other projects. The runner polls GitHub and resumes features in their own worktrees whenever the runner is online. It needs no inbound webhook.
+Use [github-flow](../github-flow/SKILL.md) to select this mode for the requested features. The runner polls GitHub and resumes features in their own worktrees whenever it is online.
 
 ## Set up the target project
 
-- Record GitHub worktree delivery in the target project's `AGENTS.md`. Identify its principal branch, remote and verification commands. Install Project Workflow where the runner can read the entire plugin, including its sibling roles.
+- Identify the target project's principal branch, remote and verification commands. Install Project Workflow where the runner can read the entire plugin, including its sibling roles.
 - Use Python 3.9+, Git, an authenticated GitHub CLI (`gh`) and an authenticated Codex CLI (`codex`). Use a dedicated automation identity for the PR author if the reviewer will use GitHub's review buttons. Configure Git credentials for the feature branch pushes and `gh` permissions to read reviews and publish PRs. Keep runner credentials and the plugin installation outside feature worktrees. Run the executor under a dedicated account or environment with only the credentials and repository access needed for this project.
 - Require a PR into the principal branch and enable squash merges. For automatic integration, configure required CI with the branch required to be up to date. In this pilot the runner evaluates the implementation approval before publishing a closure commit. A native GitHub rule requiring another approval of that closure commit adds a manual step. Keep any existing reviewer or compliance rules. This runner does not bypass branch rules or queue PRs for later auto-merge.
 - Register the draft features on the base branch first, using the project's usual delivery path. Start with independent features. A dependency must already be done on the base branch.
 
-Run the commands below from the trusted checkout. Use the same options on each invocation. Put the feature worktrees outside the main checkout.
+The skill resolves project settings and calls the runner. For direct CLI use, run this command from the trusted checkout. Put feature worktrees outside the main checkout.
 
 ```sh
-python /path/to/feature-flow/scripts/github-review.py --repo OWNER/REPO --reviewer YOUR-LOGIN --worktrees ../feature-worktrees start first-feature second-feature
-python /path/to/feature-flow/scripts/github-review.py --repo OWNER/REPO --reviewer YOUR-LOGIN --worktrees ../feature-worktrees watch
+python /path/to/feature-flow/scripts/github-review.py --repo OWNER/REPO --reviewer YOUR-LOGIN --worktrees ../feature-worktrees launch first-feature second-feature
 ```
 
-Defaults are `--base main`, two concurrent jobs and a 30-second poll interval. Use `once` to process one round and exit. `start` can register more features while `watch` runs. Run one watcher per checkout. Add `--auto-merge` before `watch` or `once` only if the project authorizes automatic integration and has configured the branch rules above. Otherwise GitHub handles the final manual squash merge. The runner keeps the worktrees for inspection after integration.
+Defaults are `--base main`, two concurrent jobs and a 30-second poll interval. `launch` registers or resumes the listed features and starts a background watcher if needed. It reports the PID and log path. An existing watcher retains its startup settings. Use `watch` for foreground operation, including under a service manager, or `once` to process one round and exit. Add `--auto-merge` only if the project authorizes automatic integration and has configured the branch rules above. Otherwise GitHub handles the final manual squash merge. The runner keeps the worktrees for inspection after integration.
 
 ## Review and resume
 

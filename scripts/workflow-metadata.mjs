@@ -5,6 +5,7 @@ export const descriptions = {
   'feature-implementer': 'Implement one specified feature from its existing delta and plan, and record verification evidence.',
   'feature-propose': 'Register a draft feature, split an existing draft, or derive the initial MVP backlog.',
   'feature-validator': 'Independently review an implemented feature against its delta and existing specs, and return accept, revise or block.',
+  'github-flow': 'Start or resume features in separate Git worktrees and manage proposal and implementation reviews through GitHub pull requests.',
   'harness-starter': 'Prepare a new or existing repository for spec-driven agent work with startup checks, agent instructions and initial specs.',
   'spec-baseline': 'Create or complete living functional specs for a project from discovery documents or existing code.',
 };
