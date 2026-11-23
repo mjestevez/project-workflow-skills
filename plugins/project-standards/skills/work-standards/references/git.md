@@ -1,5 +1,14 @@
 # Git standards
 
+## Opt-in GitHub worktree delivery
+
+Apply this mode when the project explicitly selects GitHub worktree delivery. Project-specific exceptions take precedence. The remaining sections describe the default delivery mode.
+
+- Use one worktree and one branch per independent feature, based on the current remote principal branch. Respect dependencies before launching work. Confirm the branch, remote and task identity on every resume.
+- Publish review candidates to the same feature branch and pull request. Amend only unpublished checkpoints. Append new verified commits for published revisions and preserve remote commits when updating from the target branch.
+- The orchestrator owns commits and publication. Keep the existing scoped English Conventional Commit format. When supported, squash the approved PR into one task commit on the target branch.
+- Integrate through the PR after the required approvals and checks. Serialize integration of shared spec changes and validate against the current target branch. Automatic integration requires an explicit project opt-in. The worktree branch receives the pushes for this mode, with GitHub performing integration.
+
 ## Start and resume
 
 Inspect the worktree, current branch, recent history and configured remote before changing the repository. Start each task with a clean worktree. On resume or delegated handoff within the same task, inspect the diff against the recorded task baseline: expected changes belonging to that task do not require another clean start. If changes are unrelated or ownership is uncertain, ask the user what to do before implementation. Do not discard, stash or commit them on your own.

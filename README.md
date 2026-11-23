@@ -115,6 +115,12 @@ Las skills llaman a [`workflow.py`](plugins/project-workflow/skills/feature-flow
 | `scaffold harness` | Completa los archivos iniciales del repositorio. Admite un resumen en español o inglés, o documentos preparados con `--agents` y `--init`. |
 | `close` | Comprueba el cierre con `--check`, aplica el delta y archiva con `--apply`, reanuda con `--resume` y limpia el registro de recuperación con `--finish` tras el commit. |
 
+### Features en paralelo con GitHub
+
+Los proyectos que adopten este modo pueden trabajar con un worktree y una PR por feature independiente. Un ejecutor de Codex recoge aprobaciones y peticiones de cambios en GitHub. Presenta primero la propuesta y después la implementación validada. Tras aprobar el resultado, prepara el cierre y, si el proyecto lo habilita, integra la PR cuando GitHub permite el squash merge.
+
+Consulta la [configuración del ejecutor y las revisiones](plugins/project-workflow/skills/feature-flow/references/github-review.md). Este repositorio sigue su política de entrega directa en `main`.
+
 Normalmente basta con invocar la skill correspondiente. Para inspeccionar un proyecto desde una terminal, usa la ruta absoluta al script instalado y apunta al proyecto que quieras consultar:
 
 ```bash
@@ -142,6 +148,7 @@ node scripts/sync-skills.mjs apply <directorio-temporal-indicado>
 
 ```powershell
 node scripts/validate.mjs
+python -B scripts/test-github-review.py
 claude plugin validate .
 ```
 

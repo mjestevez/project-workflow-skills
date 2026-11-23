@@ -27,9 +27,13 @@ The main agent is the orchestrator. It chooses the next role, launches the right
 
 All paths are relative to the repository root.
 
+## GitHub worktree mode
+
+For projects that opt in, use [github-review.md](references/github-review.md) to start and resume features through GitHub. When invoked by its runner, follow the noninteractive executor contract in that reference. It governs the approval channel, the handoff and who publishes.
+
 ## Hard Rules
 
-- Work on one feature at a time. Never run roles in parallel for the same feature.
+- Work on one feature per orchestrator. Never run roles in parallel for the same feature. Independent features can run in separate worktrees in GitHub worktree mode.
 - Do not skip roles unless the required artifact already exists and is current.
 - Do not do a role's work in the main agent while a subagent owns that role.
 - `implemented` is not accepted: it means the implementer self-verified. Closing requires validator `accept` and, for visible UI changes, explicit user approval of the reviewed implementation.
