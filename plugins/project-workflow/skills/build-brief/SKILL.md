@@ -56,13 +56,12 @@ Read `references/output-documents.md` before writing or updating these files.
 
 ## Interaction Style
 
-For discovery questions:
+Run a decision interview as the default discovery workflow, even when the opening request sounds detailed. Inspect the project's evidence first and reuse decisions already made. Look for consequential gaps and contradictions in the proposal, including choices that a plausible alternative would change.
 
-1. Use the synchronous dialog for bounded decisions with 2-3 likely answers.
-2. Put the recommended option first and label it as recommended when the tool supports labels.
-3. Always allow an escape hatch such as free-form "other" when the tool or interface supports it.
-4. Use open-ended questions for discovery that does not require the user to choose or confirm a decision.
-5. Do not force every discovery question into multiple choice; use structured options to reduce ambiguity, not to constrain thinking prematurely.
+1. Start with the unresolved decision whose answer most affects the others. Ask one concrete question and wait. Use a realistic scenario when an abstract answer could hide two different behaviors.
+2. Explain the consequence of the choice and recommend an answer when the evidence supports one. Use the synchronous dialog for bounded decisions with 2-3 options, the recommendation first and free-text available. Use an open question when you still need to learn how the user's work happens.
+3. Use each reply to decide what to ask next. Follow up on answers that leave the behavior ambiguous or conflict with an earlier decision. Reuse answers and facts established by the conversation, docs or code where they apply.
+4. Treat an unaccepted recommendation as open. If the user is unsure, agree whether to investigate it or defer it and record what the pending answer blocks. A decision explicitly delegated by the user can be made and recorded with its rationale.
 
 ## Workflow
 
@@ -181,8 +180,8 @@ Run this step when discovery is about to close, or when the user explicitly asks
 - Remove duplicated goals, assumptions, and repeated notes.
 - Move resolved questions out of open questions.
 - Mark remaining questions as `Blocking next phase`, `Implementation-time`, or `Later`.
-- Do not leave critical sections as only `Not yet defined`; write a minimal initial position or explain why it is safely deferred.
-- Check that access revocation/expiry, verification/testing, observability, operational ownership, and MVP validation have at least a minimal stance.
+- Mark unresolved critical sections with the decision needed and why it blocks or can be deferred.
+- Check that relevant access revocation/expiry, verification/testing, observability, operational ownership, and MVP validation have an agreed position or an explicit open decision.
 - For visual products/features, check that design assets were either referenced or `DESIGN.md` was created with enough direction for future UI implementation. If `imagegen` was used, verify that project-bound concept images are saved under `docs/design/concepts/`, referenced from `DESIGN.md`, and clearly marked as directional rather than exact UI source.
 - Keep each document concise enough to be reread by an agent; if a document grows large, summarize decisions and move details to later planning docs only when the user asks.
 
@@ -201,7 +200,7 @@ Stop discovery when there is enough information to answer:
 - What is explicitly out of scope?
 - What remains unknown?
 
-Then ask the user whether to proceed to the next phase, such as deriving `AGENTS.md`, feature slices, or an implementation plan. Do not proceed automatically.
+Before treating the brief as agreed, summarize the decisions, scope boundaries and open items and ask the user to confirm the summary. If any decision still blocks the next phase, keep it open and identify what would resolve it. After confirmation, ask whether to proceed to the next phase, such as deriving `AGENTS.md`, feature slices, or an implementation plan.
 
 ## Teaching Mode
 
