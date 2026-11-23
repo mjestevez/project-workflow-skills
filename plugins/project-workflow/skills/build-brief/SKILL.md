@@ -9,6 +9,10 @@ description: Guide discovery for a new software project or a substantial product
 
 Use `work-standards` when applicable. Respect project exceptions and the selected document and communication languages. In delegated work, the orchestrator owns Git delivery.
 
+## User decisions
+
+Use a synchronous dialog for workflow questions that need a user decision: `request_user_input` in Codex or `AskUserQuestion` in Claude Code. If Codex does not expose the dialog in the current mode, ask the user to switch to Plan mode. Wait until the dialog is available before posing the decision. After receiving the answer, resume in a mode that allows the next workflow step.
+
 ## Path resolution
 
 Resolve project files from the target repository and references from the installed skill. Resolve ../<skill>/ from the packaged sibling skills. Pass absolute project and skill paths when delegating. Clarify an ambiguous target before writing. In generated project instructions, refer to installed skills by name or resolved path.
@@ -20,7 +24,6 @@ Use this skill to turn an unclear project, significant feature, or product chang
 - Do not implement code.
 - Do not create `AGENTS.md`, `features.yaml`, `PROGRESS.md`, issue backlogs, task plans, or implementation plans until the user explicitly asks after discovery is complete.
 - Ask one question at a time. Include a recommended answer when useful.
-- Prefer structured question tools when available: if the current agent environment exposes a multiple-choice/user-input tool, use it for bounded discovery questions; otherwise present the question and options as plain text.
 - If a repository or existing docs exist, inspect them before asking questions that the files can answer.
 - Create or update only the controlled discovery documents listed below.
 - Keep documents concise and maintainable. Avoid context rot, duplicated statements, and stale open questions.
@@ -53,22 +56,13 @@ Read `references/output-documents.md` before writing or updating these files.
 
 ## Interaction Style
 
-Use the richest interaction mode available in the current agent environment:
+For discovery questions:
 
-1. If a structured user-input or multiple-choice tool is available, use it for bounded questions where 2-4 likely answers exist.
+1. Use the synchronous dialog for bounded decisions with 2-3 likely answers.
 2. Put the recommended option first and label it as recommended when the tool supports labels.
 3. Always allow an escape hatch such as free-form "other" when the tool or interface supports it.
-4. Use plain text questions when the answer is open-ended, sensitive, exploratory, or when no structured question tool is available.
+4. Use open-ended questions for discovery that does not require the user to choose or confirm a decision.
 5. Do not force every discovery question into multiple choice; use structured options to reduce ambiguity, not to constrain thinking prematurely.
-
-Example plain-text fallback:
-
-```txt
-Which surface should the MVP target first?
-
-Recommended: Web app, because admins and students can both use it immediately.
-Other plausible options: mobile app, CLI/internal tool, API-first backend.
-```
 
 ## Workflow
 

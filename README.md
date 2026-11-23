@@ -82,6 +82,8 @@ flowchart TD
     L --> M["Comprobaciones finales y entrega Git"]
 ```
 
+Las skills solicitan las decisiones mediante un diálogo síncrono. En Codex, si el diálogo no está disponible en el modo actual, la skill pide cambiar a modo Plan y espera.
+
 Antes de implementar, el flujo también puede pedir una decisión de diseño si el plan deja abierta una cuestión relevante. Si la revisión visual implica cambiar el comportamiento acordado, se vuelve al delta y se confirma el nuevo resumen. Las dependencias se consideran satisfechas cuando llegan a `done`.
 
 `feature-flow` requiere un entorno con subagentes independientes. Usa agentes configurados en el proyecto cuando están disponibles. Las skills de cada rol también se pueden invocar por separado. El orquestador sigue la política Git aplicable y se ocupa del commit y del push según esa política. Los subagentes entregan sus cambios y evidencias al orquestador.

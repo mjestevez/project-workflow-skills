@@ -9,6 +9,10 @@ description: Prepare a new or existing repository for spec-driven agent work wit
 
 Use `work-standards` when applicable. Respect project exceptions and the selected document and communication languages. In delegated work, the orchestrator owns Git delivery.
 
+## User decisions
+
+Use a synchronous dialog for workflow questions that need a user decision: `request_user_input` in Codex or `AskUserQuestion` in Claude Code. If Codex does not expose the dialog in the current mode, ask the user to switch to Plan mode. Wait until the dialog is available before posing the decision. After receiving the answer, resume in a mode that allows the next workflow step.
+
 ## Path resolution
 
 Resolve project files from the target repository and references from the installed skill. Resolve ../<skill>/ from the packaged sibling skills. Pass absolute project and skill paths when delegating. Clarify an ambiguous target before writing. In generated project instructions, refer to installed skills by name or resolved path.

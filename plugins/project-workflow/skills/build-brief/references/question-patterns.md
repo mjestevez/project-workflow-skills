@@ -1,6 +1,6 @@
 # Question Patterns
 
-Ask one question at a time. Include a recommended answer when helpful. Prefer scenario questions that force concrete answers. When the environment exposes a structured user-input/multiple-choice tool, use it for bounded questions with 2-4 plausible answers; otherwise write the options in plain text.
+Ask one question at a time. Include a recommended answer when helpful. Prefer scenario questions that force concrete answers. Use the synchronous dialog specified in the skill for decisions. Offer 2-3 plausible options and allow free-text answers.
 
 ## Product Frame
 
