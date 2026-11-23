@@ -101,7 +101,7 @@ def launch(runner):
     settings = runner.args
     options = [
         "--repo", runner.repo, "--base", settings.base, "--worktrees", str(settings.worktrees.resolve()),
-        "--jobs", str(settings.jobs), "--timeout", str(settings.timeout), "--interval", str(settings.interval),
+        "--executor", settings.executor, "--jobs", str(settings.jobs), "--timeout", str(settings.timeout), "--interval", str(settings.interval),
     ]
     for reviewer in settings.reviewer:
         options.extend(("--reviewer", reviewer))
@@ -122,6 +122,40 @@ def launch(runner):
             return
         time.sleep(0.1)
     raise WorkflowError(f"Watcher startup could not be verified. Log: {log}")
+
+
+def parse_result(text):
+    decoder = json.JSONDecoder()
+    for start in reversed([index for index, char in enumerate(text) if char == "{"]):
+        try:
+            value, _ = decoder.raw_decode(text, start)
+        except ValueError:
+            continue
+        if isinstance(value, dict) and set(RESULT_FIELDS) <= value.keys():
+            return value
+    raise WorkflowError("Executor did not return a result object")
+
+
+def execute(executor, prompt, schema, path, timeout):
+    if executor == "codex":
+        with tempfile.TemporaryDirectory() as temporary:
+            schema_file = Path(temporary) / "schema.json"
+            answer = Path(temporary) / "answer.json"
+            schema_file.write_text(json.dumps(schema), encoding="utf-8")
+            command("codex", "--ask-for-approval", "never", "exec", "--sandbox", "workspace-write",
+                    "--output-schema", str(schema_file), "--output-last-message", str(answer), "-",
+                    cwd=path, stdin=prompt, timeout=timeout)
+            return json.loads(answer.read_text(encoding="utf-8"))
+    prompt += "\nEnd your reply with only the result as a JSON object with the string fields " \
+              + ", ".join(RESULT_FIELDS) + "."
+    if executor == "claude":
+        output = json.loads(command(
+            "claude", "-p", "--permission-mode", "auto", "--output-format", "json",
+            "--json-schema", json.dumps(schema), cwd=path, stdin=prompt, timeout=timeout))
+        require(not output.get("is_error"), f'claude -p: {output.get("result", "")}')
+        structured = output.get("structured_output")
+        return structured if isinstance(structured, dict) else parse_result(output.get("result", ""))
+    return parse_result(command("opencode", "run", "--auto", prompt, cwd=path, timeout=timeout))
 
 
 class Runner:
@@ -203,18 +237,14 @@ class Runner:
             "with the review material, and a one-line scoped English Conventional Commit subject.\n"
             + json.dumps(request, ensure_ascii=False)
         )
-        with tempfile.TemporaryDirectory() as temporary:
-            schema = Path(temporary) / "schema.json"
-            answer = Path(temporary) / "answer.json"
-            schema.write_text(json.dumps({
-                "type": "object", "additionalProperties": False,
-                "properties": {field: {"type": "string"} for field in RESULT_FIELDS},
-                "required": RESULT_FIELDS,
-            }), encoding="utf-8")
-            command("codex", "--ask-for-approval", "never", "exec", "--sandbox", "workspace-write",
-                    "--output-schema", str(schema), "--output-last-message", str(answer), "-",
-                    cwd=path, stdin=prompt, timeout=self.args.timeout)
-            result = json.loads(answer.read_text(encoding="utf-8"))
+        schema = {
+            "type": "object", "additionalProperties": False,
+            "properties": {field: {"type": "string"} for field in RESULT_FIELDS},
+            "required": list(RESULT_FIELDS),
+        }
+        result = execute(self.args.executor, prompt, schema, path, self.args.timeout)
+        require(all(isinstance(result.get(field), str) for field in RESULT_FIELDS),
+                "Executor returned an invalid result")
         allowed = {
             "plan": {"design"}, "design:revise": {"design"},
             "design:approve": {"implementation"}, "implementation:revise": {"design", "implementation"},
@@ -466,6 +496,8 @@ def main():
     parser.add_argument("--reviewer", action="append", required=True, help="Authorized GitHub login")
     parser.add_argument("--worktrees", type=Path, required=True)
     parser.add_argument("--auto-merge", action="store_true")
+    parser.add_argument("--executor", choices=("codex", "claude", "opencode"), default="codex",
+                        help="Noninteractive agent CLI that runs each stage")
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--timeout", type=int, default=1800)
     parser.add_argument("--interval", type=int, default=30)

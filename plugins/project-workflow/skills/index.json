@@ -23,7 +23,7 @@
     },
     {
       "name": "feature-flow",
-      "version": "c7cefe8034877c1db74f62ca9f0dfe061088d66eb0efa2aa9b337d3e928ffd28",
+      "version": "c7587f475e6be36c62458eb1316349800d1dfaf4a702a79737075bed00527688",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -68,7 +68,7 @@
     },
     {
       "name": "github-flow",
-      "version": "54cba2ba460dc951851936b4759bc9422a60d2750caaf0d79e8cc6807cb8b28f",
+      "version": "33314a6d9e070781e13ed7adeecfcb9cbb9305f6d6ffdc34b245a909165b11b0",
       "files": [
         "SKILL.md",
         "agents/openai.yaml"

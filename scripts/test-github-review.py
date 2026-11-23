@@ -164,6 +164,21 @@ class ReviewTest(unittest.TestCase):
         with self.assertRaises(review.WorkflowError):
             review.merge_index(base, local, [entry("first", "done"), entry("second")])
 
+    def test_executors_return_the_result_object(self):
+        result = {"stage": "design", "summary": "Resumen {x}", "subject": "feat(x): add y"}
+        text = f'Done.\n```json\n{json.dumps(result)}\n```\n'
+        self.assertEqual(review.parse_result(text), result)
+        with self.assertRaises(review.WorkflowError):
+            review.parse_result('{"stage": "design"}')
+        outputs = {
+            "claude": json.dumps({"is_error": False, "result": "", "structured_output": result}),
+            "opencode": text,
+        }
+        for executor, output in outputs.items():
+            with patch.object(review, "command", return_value=output) as command:
+                self.assertEqual(review.execute(executor, "prompt", {}, Path("."), 60), result)
+                self.assertEqual(command.call_args.args[0], executor)
+
 
 if __name__ == "__main__":
     unittest.main()

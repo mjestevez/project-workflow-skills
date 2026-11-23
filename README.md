@@ -64,7 +64,7 @@ En Windows puedes usar rutas como `C:/repos/project-workflow-skills/plugins/proj
 
 Si dispones de un servidor HTTPS accesible desde OpenCode, puedes servir cada carpeta `skills/` completa y usar su URL en el mismo campo. Los dos catálogos incluyen un `index.json` y mantienen juntos los scripts, las referencias y las skills que comparten rutas relativas. El acceso anónimo al contenido de este repositorio en GitHub no está disponible. [Documentación de skills de OpenCode](https://opencode.ai/docs/skills/)
 
-Para usar las confirmaciones del workflow, abre un cliente que admita el diálogo `question`. Para ejecutar `feature-flow` necesitas subagentes habilitados. El ejecutor de revisiones de GitHub sigue requiriendo la CLI de Codex.
+Para usar las confirmaciones del workflow, abre un cliente que admita el diálogo `question`. Para ejecutar `feature-flow` necesitas subagentes habilitados. `github-flow` lanza las etapas de cada PR con `opencode run` si usas `--executor opencode`; también admite `codex` y `claude`.
 
 ## Por dónde empezar
 
