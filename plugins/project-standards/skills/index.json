@@ -1,0 +1,13 @@
+{
+  "skills": [
+    {
+      "name": "work-standards",
+      "version": "919c5a54e9007e751b32af225d91a9c467204115cc0d9c25a52d4000793f44fc",
+      "files": [
+        "SKILL.md",
+        "agents/openai.yaml",
+        "references/git.md"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,95 @@
+{
+  "skills": [
+    {
+      "name": "build-brief",
+      "version": "b2c190f9358d3fd86442802ef16ca9b1832e5637f0ced1b9e146e814f7f1356f",
+      "files": [
+        "SKILL.md",
+        "agents/openai.yaml",
+        "references/output-documents.md",
+        "references/question-patterns.md",
+        "references/teaching-notes.md"
+      ]
+    },
+    {
+      "name": "feature-delta",
+      "version": "28454c87255b16711136188572a60f6d6ef54c385ed0b01a4ad4f27588ec31b4",
+      "files": [
+        "SKILL.md",
+        "agents/openai.yaml",
+        "references/confirmation.md",
+        "references/feature-templates.md"
+      ]
+    },
+    {
+      "name": "feature-flow",
+      "version": "c7cefe8034877c1db74f62ca9f0dfe061088d66eb0efa2aa9b337d3e928ffd28",
+      "files": [
+        "SKILL.md",
+        "agents/openai.yaml",
+        "references/closing.md",
+        "references/github-review.md",
+        "references/visual-review.md",
+        "scripts/github-review.py",
+        "scripts/workflow.py"
+      ]
+    },
+    {
+      "name": "feature-implementer",
+      "version": "1d0303cb051c8937956866e4c5335f71da2c4f619dcd27bf9ece78f75aae0ff5",
+      "files": [
+        "SKILL.md",
+        "agents/openai.yaml",
+        "references/implementation-rules.md"
+      ]
+    },
+    {
+      "name": "feature-propose",
+      "version": "985981e64696812cd140ce13ee73fbd29c81792f97203b3e744b7f021a84c4e0",
+      "files": [
+        "SKILL.md",
+        "agents/openai.yaml",
+        "references/feature-templates.md"
+      ]
+    },
+    {
+      "name": "feature-validator",
+      "version": "69b910a110f01327f7b58a75df9abe83d8dbb9f9599d3ee2ca685b99e5b2b60c",
+      "files": [
+        "SKILL.md",
+        "agents/openai.yaml",
+        "references/security-android.md",
+        "references/security-backend.md",
+        "references/security-checklist.md",
+        "references/security-ios.md",
+        "references/security-web.md",
+        "references/validation-rubric.md"
+      ]
+    },
+    {
+      "name": "github-flow",
+      "version": "54cba2ba460dc951851936b4759bc9422a60d2750caaf0d79e8cc6807cb8b28f",
+      "files": [
+        "SKILL.md",
+        "agents/openai.yaml"
+      ]
+    },
+    {
+      "name": "harness-starter",
+      "version": "69e3b41cbbaf66857de648f4445fc8ece4eaab8676d0e9f6d1095d5e3e3f29a4",
+      "files": [
+        "SKILL.md",
+        "agents/openai.yaml"
+      ]
+    },
+    {
+      "name": "spec-baseline",
+      "version": "918bf1b622a3c455321471467001dcd98d9126110536c261a61cd41f86edeaae",
+      "files": [
+        "SKILL.md",
+        "agents/openai.yaml",
+        "references/spec-template.md"
+      ]
+    }
+  ]
+}

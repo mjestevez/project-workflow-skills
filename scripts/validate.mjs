@@ -1,4 +1,5 @@
 import { normalizeSkill } from './workflow-metadata.mjs';
+import { updateOpenCodeCatalog } from './opencode-catalogs.mjs';
 import fs from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -32,11 +33,13 @@ assert.equal(entry.policy.installation, 'AVAILABLE');
 assert.ok(entry.policy.authentication);
 assert.ok(entry.category);
 
-const skillsRoot = entry.name === 'project-workflow' && process.argv[2]
+const hasCandidate = entry.name === 'project-workflow' && process.argv[2];
+const skillsRoot = hasCandidate
   ? path.resolve(process.argv[2])
   : path.join(pluginRoot, 'skills');
 const expected = inventories[entry.name];
-assert.deepEqual(fs.readdirSync(skillsRoot).sort(), expected);
+assert.deepEqual(fs.readdirSync(skillsRoot).filter(name => name !== 'index.json').sort(), expected);
+if (!hasCandidate) updateOpenCodeCatalog(skillsRoot, [...expected].sort());
 for (const name of expected) {
   const dir = path.join(skillsRoot, name);
   const skill = fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8');

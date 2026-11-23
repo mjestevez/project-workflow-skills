@@ -40,6 +40,32 @@ Comprueba la instalación con `claude plugin list`. En una sesión de Claude Cod
 
 El workflow requiere Python 3.9+ para ejecutar la CLI y una sesión con subagentes para completar el flujo con `feature-flow`.
 
+## Instalación en OpenCode 2
+
+Clona el repositorio con tus credenciales de GitHub, o reutiliza un clon existente.
+
+```bash
+git clone git@github.com:mjestevez/project-workflow-skills.git
+```
+
+Añade las rutas absolutas de las carpetas `skills/` a tu configuración global `~/.config/opencode/opencode.json(c)` o al `opencode.json(c)` del proyecto. Sustituye la ruta de ejemplo por la de tu clon.
+
+```json
+{
+  "$schema": "https://opencode.ai/config.json",
+  "skills": [
+    "/ruta/project-workflow-skills/plugins/project-workflow/skills",
+    "/ruta/project-workflow-skills/plugins/project-standards/skills"
+  ]
+}
+```
+
+En Windows puedes usar rutas como `C:/repos/project-workflow-skills/plugins/project-workflow/skills`. Ejecuta `opencode api skill.list` para comprobar el descubrimiento y prueba `@work-standards` o `@build-brief` en una sesión. Actualiza el clon con `git pull --ff-only`.
+
+Si dispones de un servidor HTTPS accesible desde OpenCode, puedes servir cada carpeta `skills/` completa y usar su URL en el mismo campo. Los dos catálogos incluyen un `index.json` y mantienen juntos los scripts, las referencias y las skills que comparten rutas relativas. El acceso anónimo al contenido de este repositorio en GitHub no está disponible. [Documentación de skills de OpenCode](https://opencode.ai/docs/skills/)
+
+Para usar las confirmaciones del workflow, abre un cliente que admita el diálogo `question`. Para ejecutar `feature-flow` necesitas subagentes habilitados. El ejecutor de revisiones de GitHub sigue requiriendo la CLI de Codex.
+
 ## Por dónde empezar
 
 - **Tengo una idea de producto.** «Usa `build-brief` para definir este proyecto». Con el descubrimiento acordado, pide `harness-starter` para preparar el repositorio.
@@ -83,7 +109,7 @@ flowchart TD
     L --> M["Comprobaciones finales y entrega Git"]
 ```
 
-Las skills solicitan las decisiones mediante un diálogo síncrono. En Codex, si el diálogo no está disponible en el modo actual, la skill pide cambiar a modo Plan y espera.
+Las skills solicitan las decisiones mediante un diálogo síncrono. En Codex, si el diálogo no está disponible en el modo actual, la skill pide cambiar a modo Plan y espera. En OpenCode, las skills usan `question` en un cliente interactivo.
 
 Antes de implementar, el flujo también puede pedir una decisión de diseño si el plan deja abierta una cuestión relevante. Si la revisión visual implica cambiar el comportamiento acordado, se vuelve al delta y se confirma el nuevo resumen. Las dependencias se consideran satisfechas cuando llegan a `done`.
 
@@ -137,6 +163,8 @@ El parser usa los encabezados estructurales en inglés de las plantillas, como `
 ## Desarrollo y comprobación
 
 El catálogo de Codex vive en `.agents/plugins/marketplace.json` y el de Claude Code en `.claude-plugin/marketplace.json`. Ambos apuntan a las mismas carpetas de `plugins/`. Mantén la misma versión en los dos manifiestos de cada plugin. Las skills partieron de una importación de devexpert-project basada en el commit `0d8fc8b`.
+
+Los catálogos de OpenCode viven en `plugins/*/skills/index.json`. Cada versión de una skill se calcula a partir de sus archivos para que OpenCode refresque su caché cuando cambian. Si editas una skill directamente, ejecuta `node scripts/opencode-catalogs.mjs` antes de `node scripts/validate.mjs`. El importador actualiza el índice de Project Workflow al aplicar la revisión.
 
 Para importar una revisión, prepara dos checkouts de devexpert-project. Usa la revisión que sirvió de base a la importación anterior y la nueva revisión. El importador combina ambos con las skills empaquetadas para conservar las adaptaciones locales. Si detecta cambios incompatibles, deja el paquete intacto e indica el archivo que necesita reconciliación.
 

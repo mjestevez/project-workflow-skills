@@ -4,6 +4,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { descriptions, normalizeSkill } from './workflow-metadata.mjs';
+import { updateOpenCodeCatalog } from './opencode-catalogs.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const target = path.join(root, 'plugins/project-workflow/skills');
@@ -114,6 +115,7 @@ function apply(bundle) {
   try {
     fs.cpSync(path.join(bundle, 'candidate'), staged, { recursive: true });
     validate(staged);
+    updateOpenCodeCatalog(staged, Object.keys(descriptions).sort(), true);
     fs.renameSync(target, backup);
     try {
       fs.renameSync(staged, target);
