@@ -144,7 +144,7 @@ Keep it operational. A good default target is 80-200 lines.
 
 Before finishing, check:
 
-- Run `check-delta <id>` to verify that it can be merged. Ensure modified requirements carry their full new text.
+- Run `check-delta <id>` to verify that it can be merged. Ensure modified requirements carry their full new text. If it warns about the plan size, trim `plan.md` as the template describes.
 - Every added or modified requirement has scenarios, and every scenario maps to at least one verification step in the plan.
 - The client summary was confirmed by the user, matches the delta and has no technical terms.
 - For visible UI changes, the sketch exists, was approved with the summary and its agreed decisions are in the plan.

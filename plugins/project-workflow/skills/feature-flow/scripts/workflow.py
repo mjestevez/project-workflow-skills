@@ -21,6 +21,7 @@ SPECS = Path("docs/specs")
 REVIEW_ONLY = {"sketch.html", "sketch.md", "screenshots"}
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 REQUIREMENT = r"[A-Z][A-Z0-9]*-\d{3,}"
+PLAN_LINES = 120
 STATUSES = {"draft", "specified", "in_progress", "implemented", "blocked", "done"}
 SELECTION = {
     "flow": ("in_progress", "implemented", "specified", "draft"),
@@ -343,7 +344,11 @@ def check_delta(args):
         return {"next_id": f"{args.next_id}-{max(numbers, default=0) + 1:03d}"}
     require(args.id, "Supply a feature ID or --next-id PREFIX")
     reviewed, fingerprint = review_delta(args.id)
-    return {"revision": fingerprint, "specs": {name: list(changes) for name, (_, _, _, changes) in reviewed.items()}}
+    result = {"revision": fingerprint, "specs": {name: list(changes) for name, (_, _, _, changes) in reviewed.items()}}
+    lines = len((read_text(safe_path(feature_path(args.id) / "plan.md")) or "").splitlines())
+    if lines > PLAN_LINES:
+        result["warnings"] = [f"plan.md has {lines} lines; every role reads it, keep it near {PLAN_LINES}"]
+    return result
 
 
 def revision(args):
