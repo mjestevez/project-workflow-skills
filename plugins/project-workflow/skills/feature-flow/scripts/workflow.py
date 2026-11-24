@@ -12,6 +12,7 @@ import tempfile
 from datetime import date
 from pathlib import Path
 
+BACKGROUND_FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 FEATURES = Path("docs/features")
 INDEX = FEATURES / "feature_list.json"
 SPECS = Path("docs/specs")
@@ -56,7 +57,8 @@ def atomic_write(path, data):
 
 
 def git(*args):
-    result = subprocess.run(["git", *args], capture_output=True, check=True)
+    result = subprocess.run(["git", *args], capture_output=True, check=True,
+                            creationflags=BACKGROUND_FLAGS)
     return result.stdout.decode().strip()
 
 

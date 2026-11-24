@@ -20,6 +20,7 @@ import webbrowser
 SCRIPT = Path(__file__).resolve()
 SKILL = SCRIPT.parents[1]
 PAGE = SKILL / "assets/board.html"
+BACKGROUND_FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 SUBJECT = re.compile(r"[a-z]+\([a-z0-9][a-z0-9._/-]*\): [^\r\n]+\Z")
 RESULT_FIELDS = ("stage", "summary", "subject")
@@ -116,7 +117,7 @@ def require(condition, message):
 def command(*args, cwd, stdin=None, timeout=120):
     result = subprocess.run(
         args, cwd=cwd, input=stdin, capture_output=True, encoding="utf-8",
-        errors="replace", timeout=timeout,
+        errors="replace", timeout=timeout, creationflags=BACKGROUND_FLAGS,
     )
     require(result.returncode == 0, f"{args[0]} {args[1]}: {result.stderr.strip() or result.stdout.strip()}")
     return result.stdout.rstrip("\r\n")
@@ -152,7 +153,8 @@ def stream(args, cwd, timeout, log, stdin=None):
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("w", encoding="utf-8") as output, tempfile.TemporaryFile("w+", encoding="utf-8") as errors:
         process = subprocess.Popen(args, cwd=cwd, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
-                                   stdout=output, stderr=errors, encoding="utf-8", errors="replace")
+                                   stdout=output, stderr=errors, encoding="utf-8", errors="replace",
+                                   creationflags=BACKGROUND_FLAGS)
         try:
             process.communicate(stdin, timeout=timeout)
         except subprocess.TimeoutExpired:
@@ -1128,7 +1130,11 @@ def record_activity(feature, node, text):
 
 def default_base():
     for name in ("develop", "main", "master"):
-        if subprocess.run(["git", "show-ref", "--verify", "--quiet", f"refs/heads/{name}"]).returncode == 0:
+        result = subprocess.run(
+            ["git", "show-ref", "--verify", "--quiet", f"refs/heads/{name}"],
+            creationflags=BACKGROUND_FLAGS,
+        )
+        if result.returncode == 0:
             return name
     return "main"
 
