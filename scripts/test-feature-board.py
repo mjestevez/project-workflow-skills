@@ -2,6 +2,7 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import subprocess
 import tempfile
 import threading
 import time
@@ -274,6 +275,36 @@ class BoardTest(unittest.TestCase):
         with self.assertRaises(urllib.error.HTTPError) as denied:
             urllib.request.urlopen(request)
         self.assertEqual(denied.exception.code, 403)
+
+    @unittest.skipUnless(os.name == "nt", "Windows process creation flags")
+    def test_state_refresh_runs_git_without_a_console(self):
+        import _winapi
+
+        calls = []
+        create_process = _winapi.CreateProcess
+
+        def guarded_create_process(*args):
+            calls.append(args[1])
+            self.assertTrue(args[5] & subprocess.CREATE_NO_WINDOW, args[1])
+            return create_process(*args)
+
+        with board_module.ThreadingHTTPServer(
+            ("127.0.0.1", 0), board_module.handler(self.board, "test")
+        ) as server:
+            worker = threading.Thread(target=server.serve_forever, daemon=True)
+            worker.start()
+            base = f"http://127.0.0.1:{server.server_address[1]}"
+            try:
+                with patch.object(_winapi, "CreateProcess", guarded_create_process):
+                    for _ in range(3):
+                        with urllib.request.urlopen(base + "/api/state?t=test", timeout=5) as response:
+                            self.assertEqual(json.load(response)["features"][0]["id"], "example")
+                    with urllib.request.urlopen(base + "/api/ping", timeout=5) as response:
+                        self.assertEqual(json.load(response), {"ok": True})
+                self.assertGreaterEqual(sum("git show" in call for call in calls), 3)
+            finally:
+                server.shutdown()
+                worker.join()
 
     def test_index_merges_independent_entries_and_blocks_same_entry(self):
         base = [entry("first"), entry("second")]
