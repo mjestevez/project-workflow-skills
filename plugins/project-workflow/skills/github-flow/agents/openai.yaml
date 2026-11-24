@@ -1,4 +1,0 @@
-interface:
-  display_name: "GitHub Flow"
-  short_description: "Run features in worktrees with GitHub PR reviews"
-  default_prompt: "Use $github-flow to start or resume exportar-informes in GitHub."

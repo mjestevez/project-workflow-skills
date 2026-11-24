@@ -1,11 +1,10 @@
 export const descriptions = {
   'build-brief': 'Guide discovery for a new software project or a substantial product change and capture the agreed scope in a build brief.',
   'feature-delta': 'Specify and plan one draft feature against the living specs. Use when the user wants a feature delta, acceptance criteria or an implementation plan.',
-  'feature-flow': 'Run or resume the full feature workflow with independent validation, or close an accepted feature.',
+  'feature-flow': 'Open the feature board to run features through the workflow with independent validation and web approvals, or run, resume or close one feature in session.',
   'feature-implementer': 'Implement one specified feature from its existing delta and plan, and record verification evidence.',
   'feature-propose': 'Register a draft feature, split an existing draft, or derive the initial MVP backlog.',
   'feature-validator': 'Independently review an implemented feature against its delta and existing specs, and return accept, revise or block.',
-  'github-flow': 'Start or resume features in separate Git worktrees and manage proposal and implementation reviews through GitHub pull requests.',
   'harness-starter': 'Prepare a new or existing repository for spec-driven agent work with startup checks, agent instructions and initial specs.',
   'spec-baseline': 'Create or complete living functional specs for a project from discovery documents or existing code.',
 };

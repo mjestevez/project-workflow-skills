@@ -1,0 +1,220 @@
+import importlib.util
+import json
+from pathlib import Path
+import tempfile
+import threading
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+import urllib.error
+import urllib.request
+
+SCRIPT = (Path(__file__).resolve().parents[1]
+          / "plugins/project-workflow/skills/feature-flow/scripts/feature-board.py")
+spec = importlib.util.spec_from_file_location("feature_board", SCRIPT)
+board_module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(board_module)
+
+SPEC_DELTA = (
+    "# Example\n\n## Delta\n\n### New spec: `docs/specs/example.md`\n\n"
+    "- Prefix: `EX`\n- Purpose: Example spec.\n\n#### Added\n\n"
+    "##### EX-001 — Example behavior\n\nThe system runs.\n\n"
+    "- **Scenario: Run**\n  - Given a user\n  - When they start\n"
+    "  - Then the system runs\n"
+)
+
+
+def entry(ident, status="draft", depends_on=()):
+    return dict(id=ident, title=ident.title(), areas=[], depends_on=list(depends_on), status=status,
+                path=f"docs/features/{ident}", created="2026-01-01", closed=None)
+
+
+class BoardTest(unittest.TestCase):
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        temporary = Path(self.temporary.name)
+        self.root = root = temporary / "project"
+        root.mkdir()
+        self.git("init", "--initial-branch=main")
+        self.git("config", "user.name", "Integration Test")
+        self.git("config", "user.email", "test@example.invalid")
+        for ident in ("example", "other", "later"):
+            folder = root / "docs/features" / ident
+            folder.mkdir(parents=True)
+            (folder / "feature.md").write_text("# Draft\n", encoding="utf-8")
+            (folder / "progress.md").write_text("# Progress\n", encoding="utf-8")
+        self.write_index([entry("example"), entry("other"), entry("later", depends_on=["example"])])
+        self.git("add", ".")
+        self.git("commit", "-m", "docs(features): add drafts")
+        opts = SimpleNamespace(base="main", worktrees=temporary / "worktrees", executor="codex",
+                               push=False, jobs=1, timeout=60)
+        with patch.object(board_module.Path, "cwd", return_value=root):
+            self.board = board_module.Board(opts)
+        self.addCleanup(self.board.pool.shutdown)
+        self.calls = []
+        self.board.agent = self.agent
+
+    def git(self, *args, cwd=None):
+        return board_module.command("git", *args, cwd=cwd or self.root)
+
+    def write_index(self, entries, root=None):
+        (Path(root or self.root) / board_module.INDEX).write_text(json.dumps(entries), encoding="utf-8")
+
+    def agent(self, state, action, feedback):
+        self.calls.append((action, feedback))
+        path = Path(state["path"])
+        folder = path / "docs/features/example"
+        stage = "design"
+        if getattr(self, "block_next", False):
+            self.block_next = False
+            raise board_module.Blocked("¿Google o Apple primero?")
+        if action == "plan":
+            (folder / "feature.md").write_text(SPEC_DELTA, encoding="utf-8")
+        elif action == "design:revise":
+            (folder / "progress.md").write_text(feedback + "\n", encoding="utf-8")
+        elif action == "design:approve":
+            digest = json.loads(self.board.workflow(path, "revision", "example"))["revision"]
+            self.board.workflow(path, "revision", "example", "--confirm", digest)
+            (path / "app.txt").write_text("initial", encoding="utf-8")
+            (folder / "validation.md").write_text("- Verdict: accept\n", encoding="utf-8")
+            entries = json.loads((path / board_module.INDEX).read_text(encoding="utf-8"))
+            entries[0]["status"] = "implemented"
+            self.write_index(entries, path)
+            stage = "implementation"
+        elif action == "implementation:revise":
+            (path / "app.txt").write_text("revised", encoding="utf-8")
+            stage = "implementation"
+        elif action == "refresh":
+            stage = "implementation"
+        elif action == "implementation:approve":
+            (folder / "progress.md").write_text("Approved implementation\n", encoding="utf-8")
+            stage = "integration"
+        return dict(stage=stage, summary=f"## Resumen\n\n{action}", subject="feat(app): add feature")
+
+    def act(self, action, feedback="", feature="example"):
+        self.board.act(feature, action, feedback)
+        self.board.jobs[feature].result()
+        return self.board.load(feature)
+
+    def view(self, feature="example"):
+        return next(item for item in self.board.snapshot()["features"] if item["id"] == feature)
+
+    def test_feature_goes_through_the_board_and_integrates_linearly(self):
+        self.assertEqual(self.view()["status"], "ready")
+        self.assertEqual(self.view("later")["status"], "waiting")
+        state = self.act("start")
+        self.assertEqual(state["stage"], "design")
+        self.assertEqual(state["branch"], "feature/example")
+        self.assertEqual(self.view()["node"], "boceto")
+        self.assertEqual(self.view()["status"], "approval")
+        with self.assertRaises(board_module.WorkflowError):
+            self.board.act("example", "revise", "")
+        proposal = self.act("revise", "Ajusta el boceto")["head"]
+        self.assertNotEqual(proposal, state["head"])
+        state = self.act("approve")
+        self.assertEqual((state["stage"], self.view()["node"]), ("implementation", "revision"))
+        self.assertIn("app.txt", self.board.diff("example"))
+        state = self.act("revise", "Cambia el texto")
+        self.assertEqual((Path(state["path"]) / "app.txt").read_text(), "revised")
+
+        (self.root / "base.txt").write_text("base moved", encoding="utf-8")
+        self.git("add", "base.txt")
+        self.git("commit", "-m", "chore(base): move base")
+        state = self.act("approve")
+        self.assertEqual(self.calls[-1][0], "refresh")
+        self.assertEqual(state["stage"], "implementation")
+        self.assertTrue((Path(state["path"]) / "base.txt").is_file())
+
+        state = self.act("approve")
+        self.assertEqual(state["stage"], "done", state.get("error"))
+        self.assertEqual(self.view()["status"], "done")
+        self.assertEqual(self.git("rev-parse", "main"), state["head"])
+        self.assertEqual(self.git("rev-list", "--merges", "main"), "")
+        self.assertEqual(self.git("log", "--format=%s", "main").splitlines(),
+                         ["feat(app): add feature", "chore(base): move base", "docs(features): add drafts"])
+        self.assertEqual((self.root / "app.txt").read_text(), "revised")
+        self.assertTrue((self.root / "docs/specs/example.md").is_file())
+        self.assertFalse(Path(self.board.worktrees / "example").exists())
+        self.assertEqual(self.git("branch", "--list", "feature/example"), "")
+        self.assertIn("app.txt", self.board.diff("example"))
+        self.assertEqual(self.view("later")["status"], "ready")
+        self.board.archive("example")
+        self.assertFalse(any(item["id"] == "example" for item in self.board.snapshot()["features"]))
+
+    def test_blocked_question_and_error_retry(self):
+        self.block_next = True
+        state = self.act("start")
+        self.assertEqual(state["blocked"], "¿Google o Apple primero?")
+        self.assertEqual(self.view()["status"], "blocked")
+        state = self.act("answer", "Google")
+        self.assertIn("Respuesta: Google", self.calls[-1][1])
+        self.assertEqual(state["stage"], "design")
+        (Path(state["path"]) / "stray.txt").write_text("x", encoding="utf-8")
+        state = self.act("approve")
+        self.assertIn("cambios", state["error"])
+        self.assertEqual(self.view()["status"], "error")
+        (Path(state["path"]) / "stray.txt").unlink()
+        state = self.act("retry")
+        self.assertEqual(state["stage"], "implementation")
+
+    def test_activity_moves_working_feature(self):
+        self.board.register("example")
+        state = self.board.load("example")
+        state.update(running="design:approve", started=0)
+        self.board.save(state)
+        self.assertEqual(self.view()["node"], "implementacion")
+        with patch.object(board_module.Path, "cwd", return_value=Path(state["path"])):
+            board_module.record_activity("example", "validacion", "Validando la exportación")
+        self.assertEqual((self.view()["node"], self.view()["detail"]),
+                         ("validacion", "Validando la exportación"))
+        self.board.recover()
+        self.assertEqual(self.view()["status"], "error")
+
+    def test_http_requires_token(self):
+        token = "secret"
+        server = board_module.ThreadingHTTPServer(("127.0.0.1", 0), board_module.handler(self.board, token))
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        base = f"http://127.0.0.1:{server.server_address[1]}"
+        with urllib.request.urlopen(base + "/api/ping") as response:
+            self.assertEqual(response.status, 200)
+        with self.assertRaises(urllib.error.HTTPError) as denied:
+            urllib.request.urlopen(base + "/api/state")
+        self.assertEqual(denied.exception.code, 403)
+        with urllib.request.urlopen(base + f"/api/state?t={token}") as response:
+            self.assertEqual(json.load(response)["base"], "main")
+        with urllib.request.urlopen(base + f"/?t={token}") as response:
+            self.assertIn(b"Feature", response.read())
+        request = urllib.request.Request(base + "/api/features/example/archive", data=b"{}", method="POST")
+        with self.assertRaises(urllib.error.HTTPError) as denied:
+            urllib.request.urlopen(request)
+        self.assertEqual(denied.exception.code, 403)
+
+    def test_index_merges_independent_entries_and_blocks_same_entry(self):
+        base = [entry("first"), entry("second")]
+        local = [entry("first", "implemented"), entry("second")]
+        remote = [entry("first"), entry("second", "done")]
+        self.assertEqual(board_module.merge_index(base, local, remote), [local[0], remote[1]])
+        with self.assertRaises(board_module.WorkflowError):
+            board_module.merge_index(base, local, [entry("first", "done"), entry("second")])
+
+    def test_executors_return_the_result_object(self):
+        result = {"stage": "design", "summary": "Resumen {x}", "subject": "feat(x): add y"}
+        text = f'Done.\n```json\n{json.dumps(result)}\n```\n'
+        self.assertEqual(board_module.parse_result(text), result)
+        with self.assertRaises(board_module.WorkflowError):
+            board_module.parse_result('{"stage": "design"}')
+        outputs = {
+            "claude": json.dumps({"is_error": False, "result": "", "structured_output": result}),
+            "opencode": text,
+        }
+        for executor, output in outputs.items():
+            with patch.object(board_module, "command", return_value=output) as command:
+                self.assertEqual(board_module.execute(executor, "prompt", {}, Path("."), 60), result)
+                self.assertEqual(command.call_args.args[0], executor)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -64,7 +64,7 @@ En Windows puedes usar rutas como `C:/repos/project-workflow-skills/plugins/proj
 
 Si dispones de un servidor HTTPS accesible desde OpenCode, puedes servir cada carpeta `skills/` completa y usar su URL en el mismo campo. Los dos catálogos incluyen un `index.json` y mantienen juntos los scripts, las referencias y las skills que comparten rutas relativas. El acceso anónimo al contenido de este repositorio en GitHub no está disponible. [Documentación de skills de OpenCode](https://opencode.ai/docs/skills/)
 
-Para usar las confirmaciones del workflow, abre un cliente que admita el diálogo `question`. Para ejecutar `feature-flow` necesitas subagentes habilitados. `github-flow` lanza las etapas de cada PR con `opencode run` si usas `--executor opencode`; también admite `codex` y `claude`.
+Para usar las confirmaciones del workflow, abre un cliente que admita el diálogo `question`. Para ejecutar `feature-flow` necesitas subagentes habilitados. El tablero de `feature-flow` lanza cada etapa con `opencode run` si lo abres con `--executor opencode`.
 
 ## Por dónde empezar
 
@@ -84,8 +84,7 @@ Para usar las confirmaciones del workflow, abre un cliente que admita el diálog
 | [`feature-delta`](plugins/project-workflow/skills/feature-delta/SKILL.md) | Define qué requisitos se añaden, cambian o eliminan. Presenta el resumen al cliente para confirmar la revisión del delta y, después, escribe el plan y deja la feature en `specified`. |
 | [`feature-implementer`](plugins/project-workflow/skills/feature-implementer/SKILL.md) | Pasa la feature a `in_progress`, implementa el plan y registra comprobaciones y desviaciones. Cuando termina su verificación, la deja en `implemented`. |
 | [`feature-validator`](plugins/project-workflow/skills/feature-validator/SKILL.md) | Revisa de forma independiente los cambios, las regresiones y la evidencia frente al delta y las specs. Devuelve `accept`, `revise` con reparaciones concretas o `block` con el motivo. |
-| [`feature-flow`](plugins/project-workflow/skills/feature-flow/SKILL.md) | Orquesta planificación, implementación y validación. Gestiona las confirmaciones y la revisión visual cuando aplica, y completa el cierre y la entrega Git. |
-| [`github-flow`](plugins/project-workflow/skills/github-flow/SKILL.md) | Arranca o reanuda features en worktrees separados y lleva las revisiones a sus PR de GitHub. |
+| [`feature-flow`](plugins/project-workflow/skills/feature-flow/SKILL.md) | Abre el tablero web donde las features avanzan por planificación, implementación y validación. Ahí apruebas el boceto y el resultado final, y el tablero cierra la feature y la integra con rebase. También puede orquestar una feature en la sesión. |
 
 ## Ciclo de una feature
 
@@ -109,7 +108,7 @@ flowchart TD
     L --> M["Comprobaciones finales y entrega Git"]
 ```
 
-Las skills solicitan las decisiones mediante un diálogo síncrono. En Codex, si el diálogo no está disponible en el modo actual, la skill pide cambiar a modo Plan y espera. En OpenCode, las skills usan `question` en un cliente interactivo.
+Con el tablero, las dos aprobaciones se hacen en la web. Fuera del tablero, las skills solicitan las decisiones mediante un diálogo síncrono. En Codex, si el diálogo no está disponible en el modo actual, la skill pide cambiar a modo Plan y espera. En OpenCode, las skills usan `question` en un cliente interactivo.
 
 Antes de implementar, el flujo también puede pedir una decisión de diseño si el plan deja abierta una cuestión relevante. Si la revisión visual implica cambiar el comportamiento acordado, se vuelve al delta y se confirma el nuevo resumen. Las dependencias se consideran satisfechas cuando llegan a `done`.
 
@@ -142,11 +141,11 @@ Las skills llaman a [`workflow.py`](plugins/project-workflow/skills/feature-flow
 | `scaffold harness` | Completa los archivos iniciales del repositorio. Admite un resumen en español o inglés, o documentos preparados con `--agents` y `--init`. |
 | `close` | Comprueba el cierre con `--check`, aplica el delta y archiva con `--apply`, reanuda con `--resume` y limpia el registro de recuperación con `--finish` tras el commit. |
 
-### Features en paralelo con GitHub
+### Tablero de features
 
-En un proyecto con remoto GitHub, pide «Usa `$github-flow` para arrancar `exportar-informes` y `mejorar-filtros`». La invocación selecciona el flujo para esas features. La skill crea los worktrees y pone en marcha el ejecutor si hace falta. En cada PR revisas la propuesta y luego la implementación validada. Tras aprobar el resultado, el ejecutor prepara el cierre y, si está autorizado, integra la PR mediante squash.
+Pide «Usa `feature-flow`» en el proyecto. La skill abre en el navegador un tablero local con los nodos del flujo: propuesta, delta y boceto, aprobación del boceto, implementación, validación, revisión final y cierre. Las features avanzan por los nodos mientras un agente sin interfaz trabaja en cada etapa, con una frase de lo que está haciendo. Cuando hace falta tu aprobación, la feature parpadea con un aviso: ábrela para ver el resumen, el boceto y el diff, y aprueba o pide cambios. Si el agente necesita una decisión, su pregunta aparece en el tablero y la respondes allí.
 
-Consulta la [configuración del ejecutor y las revisiones](plugins/project-workflow/skills/feature-flow/references/github-review.md). Este repositorio sigue su política de entrega directa en `main`.
+Cada feature trabaja en su worktree y su rama `feature/<id>` desde la rama principal. Al aprobar la revisión final, el tablero cierra la feature, hace rebase sobre la rama principal, la deja en un solo commit, la integra con fast-forward y borra el worktree. Consulta las [opciones del tablero y el contrato del ejecutor](plugins/project-workflow/skills/feature-flow/references/feature-board.md).
 
 Normalmente basta con invocar la skill correspondiente. Para inspeccionar un proyecto desde una terminal, usa la ruta absoluta al script instalado y apunta al proyecto que quieras consultar:
 
@@ -177,7 +176,7 @@ node scripts/sync-skills.mjs apply <directorio-temporal-indicado>
 
 ```powershell
 node scripts/validate.mjs
-python -B scripts/test-github-review.py
+python -B scripts/test-feature-board.py
 claude plugin validate .
 ```
 

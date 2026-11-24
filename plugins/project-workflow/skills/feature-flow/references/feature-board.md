@@ -1,0 +1,44 @@
+# Feature board
+
+The board is a local web page where the user follows features through the workflow and gives the two approvals. A local server dispatches each stage to a noninteractive agent CLI and owns commits, closing and integration.
+
+## Open the board
+
+Run [feature-board.py](../scripts/feature-board.py) from the target checkout:
+
+```sh
+python3 /path/to/feature-flow/scripts/feature-board.py --executor claude --base develop open
+```
+
+- `--base`: the principal branch resolved from the project's instructions. Without it, the board uses `develop`, then `main`, then `master`.
+- `--executor`: the agent CLI of the current host (`codex`, `claude` or `opencode`). `codex` runs `codex exec` in a workspace-write sandbox, `claude` runs `claude -p` in auto permission mode and `opencode` runs `opencode run --auto`. The CLI must be installed and authenticated.
+- `--push`: push the principal branch after each integration. Pass it when the project's push policy pushes after final checks.
+- `--worktrees`: folder for the feature worktrees. Defaults to a sibling folder named after the checkout with a `-worktrees` suffix.
+- `--jobs` (2) and `--timeout` (3600 s) limit concurrent stages and the duration of each one.
+
+`open` starts the server in the background when needed, opens the browser and prints the URL with its access token, the PID and the log path. A running board keeps its startup settings; run `stop` and `open` again to change them. State lives under `project-workflow-board/` in the repository's common Git directory.
+
+## Flow
+
+The board shows drafts registered on the principal branch in the proposal node. Drafts with unfinished dependencies wait there. Starting a feature creates the worktree and the `feature/<id>` branch from the principal branch.
+
+1. **Delta and sketch.** The planner writes the delta, client summary and any sketch. The feature waits at the sketch approval with a warning.
+2. **Sketch approval.** The user reads the summary, sketch and diff. *Pedir cambios* sends the feedback to the planner. *Aprobar boceto* confirms the contract and starts implementation.
+3. **Implementation and validation.** The implementer works and a fresh validator reviews. The feature waits at the final review.
+4. **Final review.** *Pedir cambios* goes back to implementation, or to the planner when the agreed behavior changes. If the principal branch moved, the board updates the branch and revalidates before asking again. *Aprobar y cerrar* records the approval and closes the feature.
+5. **Close.** The board applies the close, rebases the branch onto the principal branch, squashes the feature into one commit with its implementation subject, fast-forwards the principal branch, pushes when configured and removes the worktree and branch.
+
+Stage commits stay on the feature branch and are rebased before integration. If updating the branch conflicts, the board falls back to a merge and resolves concurrent edits to different entries of the feature index. Any other conflict pauses the feature with an error: resolve it in the worktree and press *Reintentar*. A stage that fails or is interrupted keeps its worktree. Inspect and clean it before retrying.
+
+## Noninteractive executor contract
+
+The board passes a feature ID, the stage instruction, the reviewed commit and the user's feedback. Apply the relevant role skills and the project's instructions. The decisions submitted on the board replace the interactive dialog for the sketch and final approvals. If a new user decision is required, return `blocked` with the question in Spanish. The board shows it, and the user's answer arrives with the same instruction.
+
+Report progress when each role starts and at relevant milestones with the `activity` command given in the prompt. Run it from the worktree. Use the node of the work in progress (`delta`, `implementacion`, `validacion` or `cierre`) and a short Spanish phrase, such as `"Escribiendo el delta de la exportación"`.
+
+- At proposal review, use an independent planner and leave the feature ready for contract confirmation. Write the sketch to `docs/features/<id>/sketch.html` (self-contained, no external requests) or `sketch.md`. The board renders it. Record the pending review in the feature artifacts.
+- On proposal approval, confirm the reviewed `feature.md` digest with `revision --confirm` and record the approved sketch when applicable. Then complete planning, implement and use a fresh validator. Persist the current `accept` in `validation.md`. For visible changes, include the preview route and steps, or the paths of screenshots of the actual implementation. A visible feature with no adequate preview or screenshots remains blocked.
+- On implementation revision, route in-scope adjustments through implementation and independent validation. A changed contract or design returns to the planner and requires approval of the new proposal. Leave application code untouched when returning that proposal revision.
+- On implementation approval, record the reviewed revision and the approval in the progress log and return the integration summary. The board checks the stored delta fingerprint and validator record, applies and commits the close, then integrates.
+- During refresh, recheck the contract and sketch against the updated base. Obtain fresh independent validation before returning to implementation review. Return to the proposal gate if the contract or design has changed.
+- Never commit, switch branches or integrate. Return a structured stage (`design`, `implementation`, `integration` or `blocked`), a Spanish Markdown review summary and a scoped English Conventional Commit subject for the checked change. The summary is what the user reviews on the board: what changes for the user, acceptance criteria, decisions, evidence and how to try it.

@@ -1,6 +1,6 @@
 ---
 name: feature-flow
-description: Run or resume the full feature workflow with independent validation, or close an accepted feature.
+description: Open the feature board to run features through the workflow with independent validation and web approvals, or run, resume or close one feature in session.
 ---
 
 # Feature Flow
@@ -27,13 +27,15 @@ The main agent is the orchestrator. It chooses the next role, launches the right
 
 All paths are relative to the repository root.
 
-## GitHub worktree mode
+## Feature board
 
-Use [github-flow](../github-flow/SKILL.md) when the user requests feature flow through GitHub PRs. When invoked by its runner, follow the noninteractive executor contract in [github-review.md](references/github-review.md). It governs the approval channel, the handoff and who publishes.
+By default, run features through the board described in [feature-board.md](references/feature-board.md). Open it from the target checkout with the project's principal branch, the agent CLI of the current host as executor and `--push` when the project's push policy pushes after final checks. Give the user the board URL and end the turn: the board dispatches each stage, and the user approves on the web.
+
+Orchestrate in this session only when the user asks to run a feature here, for a single step, dry run or preview, or when no executor CLI is available. When the board's executor invokes this skill, follow the noninteractive executor contract in that reference. It governs the approval channel, the progress reports and who commits.
 
 ## Hard Rules
 
-- Work on one feature per orchestrator. Never run roles in parallel for the same feature. Independent features can run in separate worktrees in GitHub worktree mode.
+- Work on one feature per orchestrator. Never run roles in parallel for the same feature. Independent features can run in separate worktrees on the feature board.
 - Do not skip roles unless the required artifact already exists and is current.
 - Do not do a role's work in the main agent while a subagent owns that role.
 - `implemented` is not accepted: it means the implementer self-verified. Closing requires validator `accept` and, for visible UI changes, explicit user approval of the reviewed implementation.

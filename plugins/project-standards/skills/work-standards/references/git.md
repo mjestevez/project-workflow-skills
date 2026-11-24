@@ -1,13 +1,12 @@
 # Git standards
 
-## Opt-in GitHub worktree delivery
+## Feature board delivery
 
-Apply this mode when the project explicitly selects GitHub worktree delivery or the user requests the `github-flow` skill for the task. Project-specific exceptions take precedence. The remaining sections describe the default delivery mode.
+Apply this mode to features run on the `feature-flow` board. Project-specific exceptions take precedence. The remaining sections describe the default delivery mode.
 
-- Use one worktree and one branch per independent feature, based on the current remote principal branch. Respect dependencies before launching work. Confirm the branch, remote and task identity on every resume.
-- Publish review candidates to the same feature branch and pull request. Amend only unpublished checkpoints. Append new verified commits for published revisions and preserve remote commits when updating from the target branch.
-- The orchestrator owns commits and publication. Keep the existing scoped English Conventional Commit format. When supported, squash the approved PR into one task commit on the target branch.
-- Integrate through the PR after the required approvals and checks. Serialize integration of shared spec changes and validate against the current target branch. Automatic integration requires an explicit project opt-in. The worktree branch receives the pushes for this mode, with GitHub performing integration.
+- The board creates one worktree and one `feature/<id>` branch per feature from the local principal branch (`develop` under these standards). Respect dependencies before starting work.
+- The board owns commits on the feature branch. Agents leave checked changes in the worktree. Keep the scoped English Conventional Commit format.
+- When the principal branch moves before the final review, the board rebases the feature branch, falling back to a merge when the rebase conflicts. After the final approval and the close, it rebases onto the principal branch, squashes the feature into one commit and fast-forwards the principal branch. It pushes only when the project's push policy is passed to it.
 
 ## Start and resume
 
