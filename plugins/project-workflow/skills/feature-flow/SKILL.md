@@ -37,7 +37,7 @@ Orchestrate in this session only when the user asks to run a feature here, for a
 
 - Work on one feature per orchestrator. Never run roles in parallel for the same feature. Independent features can run in separate worktrees on the feature board.
 - Do not skip roles unless the required artifact already exists and is current.
-- Do not do a role's work in the main agent while a subagent owns that role.
+- Do not do a role's work in the main agent. Delegate every role to its subagent and do not read application code or run builds in the orchestrator, so its context stays small.
 - `implemented` is not accepted: it means the implementer self-verified. Closing requires validator `accept` and, for visible UI changes, explicit user approval of the reviewed implementation.
 - `revise` → send the repair brief back to `implementer`, then `validator` again for the same feature.
 - `block` → stop and report the blocker.

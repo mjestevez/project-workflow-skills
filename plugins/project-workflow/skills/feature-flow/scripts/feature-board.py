@@ -52,9 +52,9 @@ ALLOWED = {
     "implementation:approve": {"integration"}, "refresh": {"design", "implementation"},
 }
 INSTRUCTIONS = {
-    "plan": "Run the planner to prepare the delta, client summary and any applicable sketch. Stop at the contract gate. Return stage design.",
+    "plan": "Run a planner subagent to prepare the delta, client summary and any applicable sketch. Stop at the contract gate. Return stage design.",
     "design:revise": "Send the feedback to the planner. Revise the delta, summary and sketch as applicable. Stop at the contract gate. Return stage design.",
-    "design:approve": "Record approval of the exact reviewed contract digest with workflow.py revision --confirm and record any sketch approval. Finish planning, implement and independently validate. Return stage implementation with the evidence; for visible changes, screenshots of the real implementation in docs/features/<id>/screenshots/.",
+    "design:approve": "Record approval of the exact reviewed contract digest with workflow.py revision --confirm and record any sketch approval. Finish planning with a planner subagent, implement with an implementer subagent and validate with a fresh validator subagent. Return stage implementation with the evidence; for visible changes, screenshots of the real implementation in docs/features/<id>/screenshots/.",
     "implementation:revise": "Apply the review through the implementer and rerun independent validation. If agreed behavior or the approved design changes, replan and return stage design. Otherwise return stage implementation with updated evidence and screenshots.",
     "implementation:approve": "Record the reviewed implementation approval in progress.md. Summarize the approved change for integration. Return stage integration. The dispatcher will apply and verify the deterministic close.",
     "refresh": "Recheck the feature against the updated base with an independent validator. If the agreed contract or sketch needs changes, replan and return stage design. Otherwise return stage implementation with current evidence.",
