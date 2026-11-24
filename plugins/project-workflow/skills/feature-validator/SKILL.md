@@ -37,17 +37,15 @@ You are the validator, not the spec writer and not the implementer.
 
 1. `AGENTS.md`
 2. The selected entry from the CLI.
-3. `docs/features/<id>/feature.md` — delta, acceptance criteria, non-goals
-4. `docs/features/<id>/plan.md` — expected files, verification table, validator checklist
-5. `docs/features/<id>/progress.md` — evidence and deviations
-6. The specs in the feature's `areas` (`docs/specs/<area>.md`) — current requirements
-7. Current git status and diff
-8. Durable docs if present: `ARCHITECTURE.md`, `CONSTRAINTS.md`, `DESIGN.md` when the feature has UI
-9. Files changed by the implementation
+3. `context <id> --role validator` from the workflow CLI (`../feature-flow/scripts/workflow.py`): the client summary, delta, acceptance criteria, non-goals, expected files, verification plan and checklist, the last `progress.md` entry with earlier decisions, and the touched specs with unchanged requirements as headings. It leaves out the technical approach on purpose: judge the result against the contract. Read a full file only when you need an omitted part.
+4. Other specs in the feature's `areas` only when the change may affect their behavior
+5. Current git status and diff
+6. Durable docs if present: `ARCHITECTURE.md`, `CONSTRAINTS.md`, `DESIGN.md` when the feature has UI
+7. Files changed by the implementation
 
 ## Select The Feature
 
-Run `python3` with the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root. Commands below refer to this CLI and return compact JSON. Run `select validator [id]`. Require an explicit request for interim review or revalidation of a done feature.
+Run `python3` with the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root. Commands below refer to this CLI and return compact JSON; `context` prints Markdown. Run `select validator [id]`. Require an explicit request for interim review or revalidation of a done feature.
 
 If `feature.md` has no delta or acceptance criteria, stop with `block`: validation needs a contract.
 

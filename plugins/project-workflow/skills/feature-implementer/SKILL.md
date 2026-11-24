@@ -37,16 +37,14 @@ You are the implementer, not the spec writer and not the validator.
 
 1. `AGENTS.md`
 2. The selected entry from the CLI.
-3. `docs/features/<id>/feature.md` — delta, acceptance criteria, non-goals
-4. `docs/features/<id>/plan.md` — approach, files, tasks, verification plan
-5. `docs/features/<id>/progress.md` — especially the last entry when resuming
-6. The specs in the feature's `areas` (`docs/specs/<area>.md`) — current behavior that must keep working
-7. Durable docs if present and relevant: `ARCHITECTURE.md`, `CONSTRAINTS.md`, `DESIGN.md` when the feature has UI
-8. Application files named in the plan
+3. `context <id> --role implementer` from the workflow CLI (`../feature-flow/scripts/workflow.py`): the delta, acceptance criteria, non-goals, the plan without its research, the last `progress.md` entry with earlier decisions, and the touched specs with unchanged requirements as headings. Read a full file only when you need an omitted part.
+4. Other specs in the feature's `areas` only when the change may affect their behavior
+5. Durable docs if present and relevant: `ARCHITECTURE.md`, `CONSTRAINTS.md`, `DESIGN.md` when the feature has UI
+6. Application files named in the plan
 
 ## Select The Feature
 
-Run `python3` with the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root. Commands below refer to this CLI and return compact JSON. Run `select implementer [id]`.
+Run `python3` with the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root. Commands below refer to this CLI and return compact JSON; `context` prints Markdown. Run `select implementer [id]`.
 
 - If the selected feature is `draft` or has no `plan.md`, stop and ask the user to run `feature-delta` first.
 - If another feature is already `in_progress`, stop and report it: at most one feature is in progress.

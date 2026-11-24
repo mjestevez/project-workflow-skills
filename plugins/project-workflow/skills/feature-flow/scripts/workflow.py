@@ -351,6 +351,91 @@ def check_delta(args):
     return result
 
 
+# Sections a role does not need at startup, by lowercase heading (English and Spanish).
+CONTEXT_SKIPPED = {
+    "implementer": {
+        "feature.md": {"motivation", "motivación", "client summary", "resumen para el cliente", "job story"},
+        "plan.md": {"repository research", "investigación del repositorio", "validator checklist",
+                    "checklist del validador"},
+    },
+    "validator": {
+        "feature.md": {"motivation", "motivación", "job story"},
+        "plan.md": {"repository research", "investigación del repositorio", "technical approach", "enfoque técnico",
+                    "implementation steps", "pasos de implementación", "tasks", "tareas"},
+    },
+}
+SPEC_SKIPPED = {"related areas", "áreas relacionadas", "history", "historial"}
+
+
+def without_sections(text, skipped):
+    parts = sections(text, 2)
+    kept = text[:parts[0][1]] if parts else text
+    dropped = []
+    for title, start, _, end in parts:
+        if title.casefold() in skipped:
+            dropped.append(title)
+        else:
+            kept += text[start:end]
+    return kept.strip(), dropped
+
+
+def progress_context(text):
+    """The last entry in full; earlier entries only as their heading and recorded decisions."""
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+    parts = sections(text, 2)
+    if len(parts) < 2:
+        return text.strip(), 0
+    lines = [text[:parts[0][1]].strip()]
+    for title, _, body, end in parts[:-1]:
+        decisions = re.findall(r"^[-*]\s+(?:Decisions or deviations|Decisiones o desviaciones):.*$", text[body:end], re.M | re.I)
+        lines.append("\n".join([f"## {title}", *decisions]))
+    lines.append(text[parts[-1][1]:].strip())
+    return "\n\n".join(lines), len(parts) - 1
+
+
+def spec_context(text, changed):
+    """Spec rules in full; unchanged requirements only as headings, touched ones in full."""
+    begin, end, lead, requirements = spec_requirements(text)
+    head, _ = without_sections(text[:begin], SPEC_SKIPPED)
+    body = [lead.strip()] + [value if ident in changed else value.splitlines()[0]
+                             for ident, value in requirements.items()]
+    tail, _ = without_sections(text[end:], SPEC_SKIPPED)
+    return "\n\n".join(part for part in (head, "\n".join(body).strip(), tail) if part)
+
+
+def context(args):
+    folder = feature_path(args.id)
+    skipped = CONTEXT_SKIPPED[args.role]
+    blocks, notes = [], []
+    for name in ("feature.md", "plan.md", "progress.md"):
+        text = read_text(safe_path(folder / name))
+        if text is None:
+            notes.append(f"{name}: missing")
+            continue
+        if name == "progress.md":
+            text, reduced = progress_context(text)
+            if reduced:
+                notes.append(f"progress.md: {reduced} earlier entries reduced to their decisions")
+        else:
+            text, dropped = without_sections(text, skipped.get(name, set()))
+            if dropped:
+                notes.append(f"{name}: omitted {', '.join(dropped)}")
+        blocks.append((folder / name, text))
+    feature = read_text(safe_path(folder / "feature.md"))
+    if feature is not None:
+        for name, (_, _, changes) in parse_delta(feature).items():
+            spec = read_text(safe_path(Path(name)))
+            if spec is not None:
+                touched = {ident for ident, (operation, _) in changes.items() if operation != "added"}
+                blocks.append((Path(name), spec_context(spec, touched)))
+                notes.append(f"{name}: unchanged requirements as headings only")
+    header = [f"# Context — {args.id} ({args.role})", ""]
+    if notes:
+        header += ["Reduced for this role; read the full file when you need an omitted part:",
+                   *[f"- {note}" for note in notes], ""]
+    return "\n".join(header + [f'<file path="{path.as_posix()}">\n{text}\n</file>\n' for path, text in blocks])
+
+
 def revision(args):
     folder = feature_path(args.id)
     current = digest(safe_path(folder / "feature.md").read_bytes())
@@ -691,6 +776,11 @@ def cli():
     command.add_argument("--next-id", metavar="PREFIX")
     command.set_defaults(run=check_delta)
 
+    command = commands.add_parser("context")
+    command.add_argument("id")
+    command.add_argument("--role", choices=CONTEXT_SKIPPED, required=True)
+    command.set_defaults(run=context)
+
     command = commands.add_parser("revision")
     command.add_argument("id")
     command.add_argument("--confirm", metavar="DIGEST")
@@ -730,7 +820,7 @@ def cli():
     except (OSError, ValueError) as error:
         print(json.dumps({"error": str(error)}, ensure_ascii=False), file=sys.stderr)
         return 1
-    print(json.dumps(result, ensure_ascii=False, separators=(",", ":")))
+    print(result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, separators=(",", ":")))
     return 0
 
 

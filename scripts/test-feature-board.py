@@ -461,5 +461,53 @@ class BoardTest(unittest.TestCase):
         self.assertEqual([item["what"] for item in view["feed"]][:2],
                          ["Lanza al implementador: Implementer phase 1", "Lanza al validador: Independent validation"])
 
+
+class ContextTest(unittest.TestCase):
+    def test_context_keeps_what_each_role_needs(self):
+        workflow = SCRIPT.with_name("workflow.py")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            folder = root / "docs/features/demo"
+            folder.mkdir(parents=True)
+            (root / "docs/specs").mkdir()
+            (root / "docs/specs/demo.md").write_text(
+                "# Demo\n\n## Business Rules\n\n- Rule one.\n\n## Requirements\n\n"
+                "### DEM-001 — Kept\n\nKept body.\n\n### DEM-002 — Changed\n\nOld body.\n\n## History\n\n- Old.\n")
+            (folder / "feature.md").write_text(
+                "# Demo\n\n## Motivation\n\nWhy.\n\n## Client Summary\n\nPlain.\n\n## Delta\n\n"
+                "### `docs/specs/demo.md`\n\n#### Modified\n\n##### DEM-002 — Changed\n\nNew body.\n\n"
+                "## Acceptance Criteria\n\n- Works.\n")
+            (folder / "plan.md").write_text(
+                "# Plan\n\n## Repository Research\n\nFiles.\n\n## Technical Approach\n\nHow.\n\n"
+                "## Verification Plan\n\n| DEM-002 | test | pass |\n\n## Validator Checklist\n\n- [ ] Check.\n")
+            (folder / "progress.md").write_text(
+                "# Progress\n\n<!--\n## YYYY-MM-DD — template\n-->\n\n## 2026-01-01 — First\n\n- Done: a lot.\n"
+                "- Decisions or deviations: kept the API.\n\n## 2026-01-02 — Last\n\n- Done: latest work.\n")
+
+            def run(role):
+                return subprocess.run([sys.executable, str(workflow), "--root", str(root), "context", "demo",
+                                       "--role", role], capture_output=True, text=True, check=True).stdout
+
+            implementer, validator = run("implementer"), run("validator")
+            for text in (implementer, validator):
+                self.assertNotIn("Why.", text)
+                self.assertNotIn("Files.", text)
+                self.assertNotIn("template", text)
+                self.assertNotIn("a lot.", text)
+                self.assertIn("kept the API.", text)
+                self.assertIn("latest work.", text)
+                self.assertIn("Rule one.", text)
+                self.assertIn("### DEM-001 — Kept", text)
+                self.assertNotIn("Kept body.", text)
+                self.assertIn("Old body.", text)
+                self.assertNotIn("- Old.", text)
+            self.assertIn("How.", implementer)
+            self.assertNotIn("Plain.", implementer)
+            self.assertNotIn("Check.", implementer)
+            self.assertNotIn("How.", validator)
+            self.assertIn("Plain.", validator)
+            self.assertIn("Check.", validator)
+
+
 if __name__ == "__main__":
     unittest.main()
