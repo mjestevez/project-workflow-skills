@@ -41,6 +41,7 @@ RUN_END = {
 STATUS_NODE = {"specified": "implementacion", "in_progress": "implementacion",
                "implemented": "validacion", "done": "cierre"}
 QUIET_AFTER = 300
+CHILD_POLL = 8
 REST_NODE = {"new": "propuesta", "design": "boceto", "implementation": "revision",
              "integration": "cierre", "done": "cierre"}
 ALLOWED = {
@@ -146,26 +147,173 @@ def parse_result(text):
     raise WorkflowError("Executor did not return a result object")
 
 
-def execute(executor, prompt, schema, path, timeout):
+def stream(args, cwd, timeout, log, stdin=None):
+    """Run an executor and stream its output into log so the board can follow the agent live."""
+    log.parent.mkdir(parents=True, exist_ok=True)
+    with log.open("w", encoding="utf-8") as output, tempfile.TemporaryFile("w+", encoding="utf-8") as errors:
+        process = subprocess.Popen(args, cwd=cwd, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
+                                   stdout=output, stderr=errors, encoding="utf-8", errors="replace")
+        try:
+            process.communicate(stdin, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+            raise WorkflowError(f"{args[0]}: la etapa superó {timeout} s")
+        errors.seek(0)
+        require(process.returncode == 0, f"{args[0]} {args[1]}: {errors.read().strip()[-2000:]}")
+    return log.read_text(encoding="utf-8", errors="replace")
+
+
+def json_lines(text):
+    for line in text.splitlines():
+        try:
+            value = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(value, dict):
+            yield value
+
+
+def execute(executor, prompt, schema, path, timeout, log, title="Feature board"):
     if executor == "codex":
         with tempfile.TemporaryDirectory() as temporary:
             schema_file = Path(temporary) / "schema.json"
             answer = Path(temporary) / "answer.json"
             schema_file.write_text(json.dumps(schema), encoding="utf-8")
-            command("codex", "--ask-for-approval", "never", "exec", "--sandbox", "workspace-write",
-                    "--output-schema", str(schema_file), "--output-last-message", str(answer), "-",
-                    cwd=path, stdin=prompt, timeout=timeout)
+            stream(["codex", "--ask-for-approval", "never", "exec", "--json", "--sandbox", "workspace-write",
+                    "--output-schema", str(schema_file), "--output-last-message", str(answer), "-"],
+                   path, timeout, log, stdin=prompt)
             return json.loads(answer.read_text(encoding="utf-8"))
     prompt += "\nEnd your reply with only the result as a JSON object with the string fields " \
               + ", ".join(RESULT_FIELDS) + "."
     if executor == "claude":
-        output = json.loads(command(
-            "claude", "-p", "--permission-mode", "auto", "--output-format", "json",
-            "--json-schema", json.dumps(schema), cwd=path, stdin=prompt, timeout=timeout))
-        require(not output.get("is_error"), f'claude -p: {output.get("result", "")}')
-        structured = output.get("structured_output")
-        return structured if isinstance(structured, dict) else parse_result(output.get("result", ""))
-    return parse_result(command("opencode", "run", "--auto", prompt, cwd=path, timeout=timeout))
+        output = stream(["claude", "-p", "--permission-mode", "auto", "--output-format", "stream-json", "--verbose",
+                         "--json-schema", json.dumps(schema)], path, timeout, log, stdin=prompt)
+        result = [event for event in json_lines(output) if event.get("type") == "result"]
+        require(result, "claude -p: no result")
+        require(not result[-1].get("is_error"), f'claude -p: {result[-1].get("result", "")}')
+        structured = result[-1].get("structured_output")
+        return structured if isinstance(structured, dict) else parse_result(result[-1].get("result", ""))
+    output = stream(["opencode", "run", "--auto", "--format", "json", "--title", title, prompt], path, timeout, log)
+    texts = [event["part"].get("text", "") for event in json_lines(output)
+             if event.get("type") == "text" and isinstance(event.get("part"), dict)]
+    return parse_result("\n".join(texts) or output)
+
+
+# Agent activity: the executors' event streams, normalized into short Spanish steps.
+
+ROLES = (("valid", "Validador", "validacion"), ("implement", "Implementador", "implementacion"),
+         ("planner", "Planner", "delta"), ("feature-delta", "Planner", "delta"), ("plan", "Planner", "delta"))
+CHILD = re.compile(r"(ses_[A-Za-z0-9]{12,})")
+
+
+def role_of(text):
+    lowered = text.lower()
+    for key, who, node in ROLES:
+        if key in lowered:
+            return who, node
+    return "Subagente", None
+
+
+def short_path(value):
+    return Path(str(value)).name if value else ""
+
+
+def describe_tool(name, data):
+    name = (name or "").lower()
+    data = data if isinstance(data, dict) else {}
+    target = data.get("file_path") or data.get("filePath") or data.get("path") or ""
+    if name in {"shell", "bash", "command_execution"}:
+        command_line = str(data.get("command", "")).strip().splitlines()[0] if data.get("command") else ""
+        command_line = re.sub(r"^cd \S+ && ", "", command_line)
+        return "Ejecuta " + command_line[:80]
+    if name in {"read", "view", "notebookread"}:
+        return "Lee " + short_path(target)
+    if name in {"edit", "write", "patch", "multiedit", "apply_patch", "notebookedit", "file_change"}:
+        return "Edita " + (short_path(target) or "ficheros")
+    if name in {"grep", "glob", "search", "list", "ls"}:
+        return "Busca " + str(data.get("pattern") or target)[:50]
+    if name in {"subagent", "task", "agent"}:
+        return "Lanza: " + str(data.get("description", ""))[:80]
+    if name in {"todowrite", "todo_list"}:
+        return "Actualiza su lista de tareas"
+    if name in {"webfetch", "web_search"}:
+        return "Consulta " + str(data.get("url") or data.get("query") or "")[:60]
+    return "Usa " + (name or "una herramienta")
+
+
+def said(text):
+    lines = [line.strip() for line in str(text).splitlines() if line.strip() and not line.strip().startswith(("```", "{", "}", '"'))]
+    return "Escribe: " + lines[0][:80] if lines else ""
+
+
+def step(at, who, what, node=None, child=None):
+    return {"at": at, "who": who, "what": what.strip(), "node": node, "child": child}
+
+
+def parse_agent_line(executor, event, now, roles):
+    """Translate one line of an executor's event stream into board steps."""
+    steps = []
+    if executor == "opencode":
+        part = event.get("part") if isinstance(event.get("part"), dict) else {}
+        at = event.get("timestamp", now * 1000) / 1000
+        if event.get("type") == "tool_use":
+            state = part.get("state") or {}
+            data = state.get("input") or {}
+            if part.get("tool") in {"subagent", "task"}:
+                who, node = role_of(f'{data.get("description", "")} {data.get("prompt", "")[:400]}')
+                output = json.dumps(state.get("output") or state.get("content") or "")
+                child = CHILD.search(output)
+                steps.append(step(at, "Orquestador", f"Lanza al {who.lower()}: {data.get('description', '')}", node,
+                                  {"id": child[1], "who": who} if child else None))
+            else:
+                steps.append(step(at, "Orquestador", describe_tool(part.get("tool"), data)))
+        elif event.get("type") == "text" and part.get("text", "").strip():
+            steps.append(step(at, "Orquestador", said(part["text"])))
+    elif executor == "claude":
+        message = event.get("message") if isinstance(event.get("message"), dict) else {}
+        parent = event.get("parent_tool_use_id")
+        who = roles.get(parent, ("Subagente", None))[0] if parent else "Orquestador"
+        if event.get("type") == "assistant":
+            for item in message.get("content") or []:
+                if item.get("type") == "tool_use":
+                    data = item.get("input") or {}
+                    if item.get("name") in {"Task", "Agent"}:
+                        role = role_of(f'{data.get("subagent_type", "")} {data.get("description", "")} {data.get("prompt", "")[:400]}')
+                        roles[item.get("id")] = role
+                        steps.append(step(now, who, f"Lanza al {role[0].lower()}: {data.get('description', '')}", role[1]))
+                    else:
+                        steps.append(step(now, who, describe_tool(item.get("name"), data)))
+                elif item.get("type") == "text" and item.get("text", "").strip():
+                    steps.append(step(now, who, said(item["text"])))
+    elif executor == "codex" and event.get("type") in {"item.started", "item.completed"}:
+        item = event.get("item") or {}
+        kind = item.get("type") or item.get("item_type")
+        if kind == "command_execution" and event["type"] == "item.started":
+            steps.append(step(now, "Agente", describe_tool("shell", item)))
+        elif kind == "file_change":
+            paths = [change.get("path") for change in item.get("changes") or []]
+            steps.append(step(now, "Agente", "Edita " + ", ".join(short_path(path) for path in paths[:3])))
+        elif kind == "agent_message" and item.get("text", "").strip():
+            steps.append(step(now, "Agente", said(item["text"])))
+        elif kind == "mcp_tool_call":
+            steps.append(step(now, "Agente", "Usa " + str(item.get("tool", "una herramienta"))))
+    return [item for item in steps if item["what"]]
+
+
+def child_steps(export, who, since):
+    """Steps of an OpenCode subagent session exported after the given time."""
+    steps = []
+    for message in export.get("messages", []):
+        at = (message.get("time") or {}).get("created", 0) / 1000
+        if at <= since:
+            continue
+        for item in message.get("content") or []:
+            if item.get("type") == "tool":
+                steps.append(step(at, who, describe_tool(item.get("name"), (item.get("state") or {}).get("input"))))
+            elif item.get("type") == "text" and item.get("text", "").strip():
+                steps.append(step(at, who, said(item["text"])))
+    return [item for item in steps if item["what"]]
 
 
 def git_common(cwd):
@@ -212,6 +360,7 @@ class Board:
         self.guard = threading.Lock()
         self.status_seen = {}
         self.pulses = {}
+        self.feeds = {}
         self.pool = ThreadPoolExecutor(max_workers=args.jobs)
 
     def git(self, *args, cwd=None):
@@ -294,6 +443,7 @@ class Board:
                 "sketch": self.sketch(state) is not None, "updated": state.get("updated", 0),
                 "trail": self.trail(state), **self.returned(state),
                 "quiet": quiet // 60 if quiet >= QUIET_AFTER else 0, "repairs": self.repairs(state), "editing": editing,
+                **self.agent_view(state),
             })
         by_id = {entry["id"]: entry for entry in entries}
         for feature in features:
@@ -336,11 +486,69 @@ class Board:
         activity = self.activity_of(state["id"]).get("log", [])
         events = [dict(item) for item in statuses + activity if start <= item["at"] < end]
         if state.get("running") and end == float("inf"):
+            events += [{"at": item["at"], "node": item["node"], "text": item["what"]}
+                       for item in self.feed(state)["steps"] if item["node"] and item["at"] >= start]
             # Code edits during the running stage mean implementation has started.
             code = [mtime for path, mtime in self.pulse(state) if not path.startswith("docs/") and mtime >= start]
             if code:
                 events.append({"at": min(code), "node": "implementacion", "text": ""})
         return sorted(events, key=lambda item: item["at"])
+
+    def feed(self, state):
+        feed = self.feeds.get(state["id"])
+        if not feed or feed["started"] != state.get("started", 0):
+            feed = self.feeds[state["id"]] = {"started": state.get("started", 0), "offset": 0, "steps": [],
+                                              "children": {}, "roles": {}, "polled": 0, "validated": False}
+        return feed
+
+    def refresh_feed(self, state):
+        """Read what the agent has done since the last check: its event stream and its subagents."""
+        if not state.get("running"):
+            return
+        feed = self.feed(state)
+        log = self.store / f'{state["id"]}.agent.jsonl'
+        try:
+            if log.stat().st_mtime >= feed["started"]:
+                with log.open("rb") as handle:
+                    handle.seek(feed["offset"])
+                    chunk = handle.read()
+                end = chunk.rfind(b"\n") + 1
+                feed["offset"] += end
+                now = time.time()
+                for event in json_lines(chunk[:end].decode("utf-8", "replace")):
+                    for item in parse_agent_line(self.args.executor, event, now, feed["roles"]):
+                        self.add_step(feed, item)
+        except OSError:
+            pass
+        if feed["children"] and time.time() - feed["polled"] >= CHILD_POLL:
+            feed["polled"] = time.time()
+            for child_id, child in list(feed["children"].items())[-3:]:
+                try:
+                    export = json.loads(command("opencode", "session", "export", child_id,
+                                                cwd=Path(state["path"]), timeout=30))
+                except (WorkflowError, OSError, ValueError, subprocess.SubprocessError):
+                    continue
+                steps = child_steps(export, child["who"], child["seen"])
+                for item in steps:
+                    self.add_step(feed, item)
+                if steps:
+                    child["seen"] = max(item["at"] for item in steps)
+
+    def add_step(self, feed, item):
+        # A new implementer after a validator in the same stage is a repair round.
+        if item["node"] == "implementacion" and feed["validated"]:
+            item["node"], feed["validated"] = "reparacion", False
+        elif item["node"] == "validacion":
+            feed["validated"] = True
+        if item.get("child"):
+            feed["children"].setdefault(item["child"]["id"], {"who": item["child"]["who"], "seen": item["at"]})
+        feed["steps"].append(item)
+        del feed["steps"][:-300]
+
+    def agent_view(self, state):
+        feed = self.feeds.get(state["id"])
+        steps = [{"at": item["at"], "who": item["who"], "what": item["what"]} for item in (feed or {}).get("steps", [])]
+        return {"agent": steps[-1] if steps and state.get("running") else None, "feed": steps[-40:]}
 
     def pulse(self, state):
         """Changed files in the feature worktree with their modification times, cached briefly."""
@@ -386,7 +594,8 @@ class Board:
     def last_news(self, state):
         # Latest sign of life of a running stage: reported activity or edits in the worktree.
         started = state.get("started", 0)
-        times = [started, self.activity_of(state["id"]).get("at", 0), *(mtime for _, mtime in self.pulse(state))]
+        times = [started, self.activity_of(state["id"]).get("at", 0), *(mtime for _, mtime in self.pulse(state)),
+                 *(item["at"] for item in self.feed(state)["steps"][-1:])]
         root = Path(state.get("path", ""))
         for path in [root / INDEX, *(root / f'docs/features/{state["id"]}').glob("*")]:
             try:
@@ -566,7 +775,8 @@ class Board:
         schema = {"type": "object", "additionalProperties": False,
                   "properties": {field: {"type": "string"} for field in RESULT_FIELDS},
                   "required": list(RESULT_FIELDS)}
-        result = execute(self.args.executor, prompt, schema, path, self.args.timeout)
+        result = execute(self.args.executor, prompt, schema, path, self.args.timeout,
+                         self.store / f'{state["id"]}.agent.jsonl', f'Feature board · {state["id"]} · {action}')
         require(all(isinstance(result.get(field), str) for field in RESULT_FIELDS),
                 "Executor returned an invalid result")
         if result["stage"] == "blocked":
@@ -839,6 +1049,16 @@ def serve(args):
             "base": board.base, "executor": args.executor, "root": str(board.root)}
     write_json(info_path, info)
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown).start())
+
+    def watch_agents():
+        while True:
+            time.sleep(2)
+            for state in board.states():
+                try:
+                    board.refresh_feed(state)
+                except (WorkflowError, OSError, subprocess.SubprocessError, ValueError) as error:
+                    print(f'{state["id"]}: {error}', file=sys.stderr, flush=True)
+    threading.Thread(target=watch_agents, daemon=True).start()
     print(f"Board at {board_url(info)}", flush=True)
     try:
         server.serve_forever()

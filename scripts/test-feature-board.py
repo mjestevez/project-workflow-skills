@@ -290,14 +290,67 @@ class BoardTest(unittest.TestCase):
         with self.assertRaises(board_module.WorkflowError):
             board_module.parse_result('{"stage": "design"}')
         outputs = {
-            "claude": json.dumps({"is_error": False, "result": "", "structured_output": result}),
-            "opencode": text,
+            "claude": json.dumps({"type": "assistant", "message": {"content": []}}) + "\n"
+                      + json.dumps({"type": "result", "is_error": False, "result": "", "structured_output": result}),
+            "opencode": json.dumps({"type": "text", "part": {"text": text}}),
         }
         for executor, output in outputs.items():
-            with patch.object(board_module, "command", return_value=output) as command:
-                self.assertEqual(board_module.execute(executor, "prompt", {}, Path("."), 60), result)
-                self.assertEqual(command.call_args.args[0], executor)
+            with patch.object(board_module, "stream", return_value=output) as stream:
+                self.assertEqual(board_module.execute(executor, "prompt", {}, Path("."), 60, Path("log")), result)
+                self.assertEqual(stream.call_args.args[0][0], executor)
 
+    def test_agent_streams_become_readable_steps(self):
+        roles = {}
+        opencode = board_module.parse_agent_line("opencode", {
+            "type": "tool_use", "timestamp": 1000_000, "part": {"tool": "subagent", "state": {
+                "input": {"description": "Independent feature validation", "prompt": "You are the feature-validator"},
+                "output": "The subagent is working in the background (sessionID: ses_df3432fd4ffeU82DYo2T6gDDDU)."}}},
+            0, roles)
+        self.assertEqual((opencode[0]["who"], opencode[0]["node"], opencode[0]["child"]["id"]),
+                         ("Orquestador", "validacion", "ses_df3432fd4ffeU82DYo2T6gDDDU"))
+        self.assertEqual(opencode[0]["what"], "Lanza al validador: Independent feature validation")
+        shell = board_module.parse_agent_line("opencode", {"type": "tool_use", "timestamp": 1000, "part": {
+            "tool": "shell", "state": {"input": {"command": "cd /tmp/x && xcodebuild test"}}}}, 0, roles)
+        self.assertEqual(shell[0]["what"], "Ejecuta xcodebuild test")
+        launch = board_module.parse_agent_line("claude", {"type": "assistant", "message": {"content": [
+            {"type": "tool_use", "id": "t1", "name": "Task",
+             "input": {"subagent_type": "general-purpose", "description": "Implementer phase 1"}}]}}, 5, roles)
+        self.assertEqual(launch[0]["node"], "implementacion")
+        inner = board_module.parse_agent_line("claude", {"type": "assistant", "parent_tool_use_id": "t1", "message": {
+            "content": [{"type": "tool_use", "name": "Edit", "input": {"file_path": "/x/App/Partida.swift"}}]}}, 6, roles)
+        self.assertEqual((inner[0]["who"], inner[0]["what"]), ("Implementador", "Edita Partida.swift"))
+        codex = board_module.parse_agent_line("codex", {"type": "item.started", "item": {
+            "type": "command_execution", "command": "./init.sh"}}, 7, roles)
+        self.assertEqual(codex[0]["what"], "Ejecuta ./init.sh")
+        export = {"messages": [{"time": {"created": 2_000_000}, "content": [
+            {"type": "tool", "name": "read", "state": {"input": {"path": "/w/AnalisisView.swift"}}}]}]}
+        self.assertEqual(board_module.child_steps(export, "Validador", 1000)[0]["what"], "Lee AnalisisView.swift")
+        self.assertEqual(board_module.child_steps(export, "Validador", 3000), [])
+
+    def test_agent_feed_drives_the_board(self):
+        self.board.register("example")
+        state = self.board.load("example")
+        state.update(running="design:approve", started=time.time() - 1, start_node="plan")
+        self.board.save(state)
+        self.board.args.executor = "opencode"
+        log = self.board.store / "example.agent.jsonl"
+
+        def launch(description, at):
+            return json.dumps({"type": "tool_use", "timestamp": at * 1000, "part": {"tool": "subagent", "state": {
+                "input": {"description": description}, "output": "sessionID: ses_child0000000000"}}})
+
+        now = time.time()
+        log.write_text("\n".join([launch("Implementer phase 1", now), launch("Independent validation", now + 1),
+                                   launch("Implementer repair", now + 2)]) + "\n", encoding="utf-8")
+        export = {"messages": [{"time": {"created": (now + 3) * 1000}, "content": [
+            {"type": "tool", "name": "edit", "state": {"input": {"path": "/w/Exportador.swift"}}}]}]}
+        with patch.object(board_module, "command", return_value=json.dumps(export)):
+            self.board.refresh_feed(state)
+        view = self.view()
+        self.assertEqual((view["node"], view["repairs"]), ("implementacion", 1))
+        self.assertEqual((view["agent"]["who"], view["agent"]["what"]), ("Implementador", "Edita Exportador.swift"))
+        self.assertEqual([item["what"] for item in view["feed"]][:2],
+                         ["Lanza al implementador: Implementer phase 1", "Lanza al validador: Independent validation"])
 
 if __name__ == "__main__":
     unittest.main()

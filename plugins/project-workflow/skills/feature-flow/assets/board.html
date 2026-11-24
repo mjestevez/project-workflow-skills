@@ -69,6 +69,12 @@ main { padding: 8px 24px 32px; position: relative; }
 .chip.ready { border-color: rgba(46,242,255,.45); }
 .chip.waiting { opacity: .7; }
 .quiet { font: 11px var(--mono); color: var(--amber); margin-top: 6px; }
+.agent { display: block; font: 11px var(--mono); color: var(--magenta); margin-top: 6px; word-break: break-word; }
+.steps { list-style: none; margin: 0; padding: 0; font-size: 13px; }
+.steps li { display: grid; grid-template-columns: 70px 110px 1fr; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.steps time { font: 11px var(--mono); color: var(--muted); }
+.steps b { color: var(--magenta); font-weight: 500; }
+.steps li:first-child span { color: var(--cyan); }
 .edit { display: block; font: 11px var(--mono); color: var(--cyan); margin-top: 6px; word-break: break-all; }
 .feed .q2 { color: var(--cyan); }
 .feed .q { color: var(--amber); }
@@ -230,7 +236,7 @@ function renderBoard() {
   });
   const active = state.features.filter((f) => f.status === "working");
   $("feed").innerHTML = "<h2>Actividad</h2>" + (active.length
-    ? active.map((f) => `<div><b>${esc(f.id)}</b> · ${esc(LABELS[f.node])} — ${esc(f.detail || "en marcha")}…${editing(f, "q2")}${f.quiet ? ` <span class="q">(sin novedades hace ${f.quiet} min)</span>` : ""}</div>`).join("")
+    ? active.map((f) => `<div><b>${esc(f.id)}</b> · ${esc(LABELS[f.node])} — ${esc(f.detail || "en marcha")}…${f.agent ? agentLine(f.agent, "q2") : editing(f, "q2")}${f.quiet ? ` <span class="q">(sin actividad del agente hace ${f.quiet} min)</span>` : ""}</div>`).join("")
     : '<div class="empty">Sin agentes trabajando.</div>');
 }
 
@@ -238,6 +244,10 @@ function editing(f, cls) {
   if (!f.editing) return "";
   const files = f.editing.changed === 1 ? "1 fichero cambiado" : `${f.editing.changed} ficheros cambiados`;
   return ` <span class="${cls}" data-at="${f.editing.at}">✎ ${esc(f.editing.file)} · <span class="ago">${ago(f.editing.at)}</span> · ${files}</span>`;
+}
+
+function agentLine(step, cls) {
+  return ` <span class="${cls}" data-at="${step.at}">▸ ${esc(step.who)} · ${esc(step.what)} · <span class="ago">${ago(step.at)}</span></span>`;
 }
 
 function ago(at) {
@@ -263,7 +273,7 @@ function chip(f) {
     `<span class="dep${d.done ? " ok" : ""}" title="${d.done ? "Integrada" : "Sin terminar"}">${d.done ? "✔" : "⛓"} ${esc(d.id)}</span>`).join("")}</div>` : "";
   return `<button class="chip ${f.status}${selected === f.id ? " sel" : ""}" data-id="${esc(f.id)}">
     <div class="t">${icon}${esc(f.title)}</div><div class="id">${esc(f.id)}</div>
-    ${detail ? `<div class="d">${esc(detail)}</div>` : ""}${editing(f, "edit")}${f.quiet ? `<div class="quiet">Sin novedades hace ${f.quiet} min</div>` : ""}${deps}<span class="badge">${BADGES[f.status] || f.status}</span>${f.returned ? `<span class="back" title="${esc(f.reason)}">↺ cambios</span>` : ""}${f.repairs ? `<span class="back repair" title="El validador pidió cambios ${f.repairs} ${f.repairs === 1 ? "vez" : "veces"}">⟳ reparación ${f.repairs}</span>` : ""}</button>`;
+    ${detail ? `<div class="d">${esc(detail)}</div>` : ""}${f.agent ? agentLine(f.agent, "agent") : editing(f, "edit")}${f.quiet ? `<div class="quiet">Sin actividad del agente hace ${f.quiet} min</div>` : ""}${deps}<span class="badge">${BADGES[f.status] || f.status}</span>${f.returned ? `<span class="back" title="${esc(f.reason)}">↺ cambios</span>` : ""}${f.repairs ? `<span class="back repair" title="El validador pidió cambios ${f.repairs} ${f.repairs === 1 ? "vez" : "veces"}">⟳ reparación ${f.repairs}</span>` : ""}</button>`;
 }
 
 function feature() { return state.features.find((f) => f.id === selected); }
@@ -284,11 +294,12 @@ function renderPanel(full) {
   const tabs = [["summary", "Resumen"]];
   if (f.sketch) tabs.push(["sketch", "Boceto"]);
   if (f.branch) tabs.push(["diff", "Diff"]);
+  if (f.feed && f.feed.length) tabs.push(["agent", "Agente"]);
   if (f.trail && f.trail.length) tabs.push(["trail", "Historial"]);
   if (!tabs.some(([key]) => key === tab)) tab = "summary";
   $("tabs").innerHTML = tabs.map(([key, label]) => `<button class="tab${key === tab ? " on" : ""}" data-tab="${key}">${label}</button>`).join("");
   $("tabs").querySelectorAll(".tab").forEach((button) => button.onclick = () => { tab = button.dataset.tab; renderPanel(true); });
-  if (full || tab === "summary" || tab === "trail") renderBody(f);
+  if (full || tab === "summary" || tab === "trail" || tab === "agent") renderBody(f);
   renderFoot(f, full);
 }
 
@@ -307,6 +318,10 @@ async function renderBody(f) {
       ${blocks.length ? `<span>Bloquea a</span><div>${blocks.map((id) => link(id, false)).join("")}</div>` : ""}</div>` : "";
     body.innerHTML = notice + links + `<div class="md">${summary}</div>`;
     body.querySelectorAll("[data-go]").forEach((a) => a.onclick = () => { if (state.features.some((x) => x.id === a.dataset.go)) openPanel(a.dataset.go); });
+  } else if (tab === "agent") {
+    const time = (at) => new Date(at * 1000).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+    body.innerHTML = notice + '<ol class="steps">' + [...f.feed].reverse().map((item) =>
+      `<li><time>${time(item.at)}</time><b>${esc(item.who)}</b><span>${esc(item.what)}</span></li>`).join("") + "</ol>";
   } else if (tab === "trail") {
     const time = (at) => new Date(at * 1000).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
     body.innerHTML = notice + '<ol class="trail">' + f.trail.map((item) => `<li class="${item.event === "repair" ? "repair" : item.kind}"><time>${time(item.at)}</time>
@@ -391,7 +406,8 @@ function update(data, full) {
   const current = feature();
   const changed = !previous || !current || previous.status !== current.status || previous.summary !== current.summary || previous.updated !== current.updated
     || (previous.trail || []).length !== (current.trail || []).length || previous.returned !== current.returned
-    || previous.repairs !== current.repairs;
+    || previous.repairs !== current.repairs
+    || (previous.feed || []).length !== (current.feed || []).length || previous.agent?.at !== current.agent?.at;
   renderPanel(full || changed);
 }
 
