@@ -242,6 +242,13 @@ class Board:
                 "sketch": self.sketch(state) is not None, "updated": state.get("updated", 0),
                 "trail": self.trail(state), **self.returned(state),
             })
+        by_id = {entry["id"]: entry for entry in entries}
+        for feature in features:
+            feature["depends_on"] = [
+                {"id": dep, "title": by_id.get(dep, {}).get("title", dep), "done": dep in done}
+                for dep in by_id.get(feature["id"], {}).get("depends_on", [])]
+            feature["blocks"] = [entry["id"] for entry in entries
+                                 if feature["id"] in entry.get("depends_on", []) and entry.get("status") != "done"]
         return {"base": self.base, "executor": self.args.executor, "nodes": NODES, "features": features}
 
     def activity_of(self, feature):

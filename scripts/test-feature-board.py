@@ -103,6 +103,8 @@ class BoardTest(unittest.TestCase):
     def test_feature_goes_through_the_board_and_integrates_linearly(self):
         self.assertEqual(self.view()["status"], "ready")
         self.assertEqual(self.view("later")["status"], "waiting")
+        self.assertEqual(self.view("later")["depends_on"], [{"id": "example", "title": "Example", "done": False}])
+        self.assertEqual(self.view()["blocks"], ["later"])
         state = self.act("start")
         self.assertEqual(state["stage"], "design")
         self.assertEqual(state["branch"], "feature/example")
@@ -150,6 +152,7 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(self.git("branch", "--list", "feature/example"), "")
         self.assertIn("app.txt", self.board.diff("example"))
         self.assertEqual(self.view("later")["status"], "ready")
+        self.assertTrue(self.view("later")["depends_on"][0]["done"])
         self.board.archive("example")
         self.assertFalse(any(item["id"] == "example" for item in self.board.snapshot()["features"]))
 

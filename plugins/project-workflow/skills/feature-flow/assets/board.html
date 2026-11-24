@@ -67,7 +67,15 @@ main { padding: 8px 24px 32px; position: relative; }
 .chip.error { border-color: var(--red); background: rgba(255,77,109,.08); box-shadow: 0 0 14px rgba(255,77,109,.3); }
 .chip.done { border-color: rgba(61,255,158,.5); }
 .chip.ready { border-color: rgba(46,242,255,.45); }
-.chip.waiting { opacity: .55; }
+.chip.waiting { opacity: .7; }
+.deps { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
+.dep { font: 10px var(--mono); color: var(--muted); border: 1px dashed var(--line); border-radius: 6px; padding: 1px 5px; }
+.dep.ok { color: var(--green); border: 1px solid rgba(61,255,158,.4); }
+.chip.rel { opacity: 1; border-color: var(--violet); box-shadow: 0 0 0 1px var(--violet), 0 0 18px rgba(139,92,255,.5); }
+.links { display: grid; grid-template-columns: auto 1fr; gap: 6px 12px; font-size: 13px; margin-bottom: 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; }
+.links span { color: var(--muted); }
+.links a { color: var(--cyan); cursor: pointer; margin-right: 10px; text-decoration: none; }
+.links a.ok { color: var(--green); }
 .chip .back { font: 10px var(--mono); color: var(--amber); border: 1px solid var(--amber); border-radius: 6px; padding: 1px 5px; margin: 7px 0 0 4px; display: inline-block; }
 .trail { list-style: none; margin: 0; padding: 0 0 0 4px; }
 .trail li { position: relative; padding: 0 0 14px 22px; font-size: 13px; }
@@ -202,6 +210,8 @@ function renderBoard() {
   }).join("");
   document.querySelectorAll(".chip").forEach((element) => {
     element.onclick = () => openPanel(element.dataset.id);
+    element.onmouseenter = () => relate(element.dataset.id, true);
+    element.onmouseleave = () => relate(element.dataset.id, false);
     const old = before.get(element.dataset.id);
     if (!old) return;
     const now = element.getBoundingClientRect();
@@ -217,12 +227,21 @@ function renderBoard() {
     : '<div class="empty">Sin agentes trabajando.</div>');
 }
 
+function relate(id, on) {
+  const f = state.features.find((x) => x.id === id);
+  if (!f) return;
+  const ids = [...(f.depends_on || []).map((d) => d.id), ...(f.blocks || [])];
+  ids.forEach((other) => document.querySelector(`.chip[data-id="${CSS.escape(other)}"]`)?.classList.toggle("rel", on));
+}
+
 function chip(f) {
   const icon = f.status === "approval" || f.status === "blocked" ? "⚠ " : f.status === "error" ? "✖ " : f.status === "done" ? "✔ " : "";
-  const detail = f.status === "working" || f.status === "waiting" ? f.detail : "";
+  const detail = f.status === "working" ? f.detail : "";
+  const deps = (f.depends_on || []).length ? `<div class="deps">${f.depends_on.map((d) =>
+    `<span class="dep${d.done ? " ok" : ""}" title="${d.done ? "Integrada" : "Sin terminar"}">${d.done ? "✔" : "⛓"} ${esc(d.id)}</span>`).join("")}</div>` : "";
   return `<button class="chip ${f.status}${selected === f.id ? " sel" : ""}" data-id="${esc(f.id)}">
     <div class="t">${icon}${esc(f.title)}</div><div class="id">${esc(f.id)}</div>
-    ${detail ? `<div class="d">${esc(detail)}</div>` : ""}<span class="badge">${BADGES[f.status] || f.status}</span>${f.returned ? `<span class="back" title="${esc(f.reason)}">↺ cambios</span>` : ""}</button>`;
+    ${detail ? `<div class="d">${esc(detail)}</div>` : ""}${deps}<span class="badge">${BADGES[f.status] || f.status}</span>${f.returned ? `<span class="back" title="${esc(f.reason)}">↺ cambios</span>` : ""}</button>`;
 }
 
 function feature() { return state.features.find((f) => f.id === selected); }
@@ -258,8 +277,14 @@ async function renderBody(f) {
   if (f.status === "error") notice = `<div class="notice err">${esc(f.detail)}</div>`;
   if (f.returned && f.reason) notice += `<div class="notice">↺ ${esc(f.reason)}</div>`;
   if (tab === "summary") {
-    const summary = f.summary ? DOMPurify.sanitize(marked.parse(f.summary)) : `<p style="color:var(--muted)">${f.status === "ready" ? "Lista para empezar. El agente preparará el delta y el boceto." : "Todavía no hay resumen."}</p>`;
-    body.innerHTML = notice + `<div class="md">${summary}</div>`;
+    const summary = f.summary ? DOMPurify.sanitize(marked.parse(f.summary)) : `<p style="color:var(--muted)">${f.status === "ready" ? "Lista para empezar. El agente preparará el delta y el boceto." : f.status === "waiting" ? "Podrás iniciarla cuando se integren sus dependencias." : "Todavía no hay resumen."}</p>`;
+    const link = (id, done) => `<a data-go="${esc(id)}" class="${done ? "ok" : ""}">${done ? "✔" : "⛓"} ${esc(id)}</a>`;
+    const deps = f.depends_on || [], blocks = f.blocks || [];
+    const links = deps.length || blocks.length ? `<div class="links">
+      ${deps.length ? `<span>Depende de</span><div>${deps.map((d) => link(d.id, d.done)).join("")}</div>` : ""}
+      ${blocks.length ? `<span>Bloquea a</span><div>${blocks.map((id) => link(id, false)).join("")}</div>` : ""}</div>` : "";
+    body.innerHTML = notice + links + `<div class="md">${summary}</div>`;
+    body.querySelectorAll("[data-go]").forEach((a) => a.onclick = () => { if (state.features.some((x) => x.id === a.dataset.go)) openPanel(a.dataset.go); });
   } else if (tab === "trail") {
     const time = (at) => new Date(at * 1000).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
     body.innerHTML = notice + '<ol class="trail">' + f.trail.map((item) => `<li class="${item.kind}"><time>${time(item.at)}</time>
