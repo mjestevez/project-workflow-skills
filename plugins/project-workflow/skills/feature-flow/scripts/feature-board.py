@@ -37,6 +37,9 @@ RUN_END = {
     "implementation:revise": "validacion", "refresh": "validacion",
     "implementation:approve": "cierre", "integrate": "cierre",
 }
+STATUS_NODE = {"specified": "implementacion", "in_progress": "implementacion",
+               "implemented": "validacion", "done": "cierre"}
+QUIET_AFTER = 300
 REST_NODE = {"new": "propuesta", "design": "boceto", "implementation": "revision",
              "integration": "cierre", "done": "cierre"}
 ALLOWED = {
@@ -235,9 +238,11 @@ class Board:
         titles = {entry["id"]: entry.get("title", entry["id"]) for entry in entries}
         for state in states.values():
             running = state.get("running")
+            quiet = 0
             if running:
                 node, detail = self.live_node(state)
                 status = "working"
+                quiet = int(time.time() - self.last_news(state))
             else:
                 node = self.rest_node(state)
                 if state.get("error"):
@@ -256,6 +261,7 @@ class Board:
                 "summary": state.get("summary", ""), "branch": state["branch"],
                 "sketch": self.sketch(state) is not None, "updated": state.get("updated", 0),
                 "trail": self.trail(state), **self.returned(state),
+                "quiet": quiet // 60 if quiet >= QUIET_AFTER else 0,
             })
         by_id = {entry["id"]: entry for entry in entries}
         for feature in features:
@@ -272,14 +278,39 @@ class Board:
     def live_node(self, state):
         # Within a stage the board only moves forward: earlier nodes reported by the agent are ignored.
         start = state.get("start_node") or RUN_NODE[state["running"]]
-        activity = self.activity_of(state["id"])
-        if activity.get("at", 0) < state.get("started", 0) or activity.get("node") not in NODES:
-            return start, ""
+        started = state.get("started", 0)
         node = start
+        # The feature status written in the worktree during this stage moves the feature even
+        # when the agent does not report progress.
+        status = self.worktree_status(state)
+        if status and status[1] >= started and status[0] in STATUS_NODE:
+            node = clamp(state["running"], node, STATUS_NODE[status[0]])
+        activity = self.activity_of(state["id"])
         for item in activity.get("log", []):
-            if item["at"] >= state.get("started", 0):
+            if item["at"] >= started:
                 node = clamp(state["running"], node, item.get("node"))
-        return node, activity.get("text", "")
+        return node, activity.get("text", "") if activity.get("at", 0) >= started else ""
+
+    def worktree_status(self, state):
+        index = Path(state.get("path", "")) / INDEX
+        try:
+            entries = json.loads(index.read_text(encoding="utf-8"))
+            entry = next((item for item in entries if item.get("id") == state["id"]), {})
+            return entry.get("status"), index.stat().st_mtime
+        except (OSError, ValueError):
+            return None
+
+    def last_news(self, state):
+        # Latest sign of life of a running stage: reported activity or edits to the feature's files.
+        started = state.get("started", 0)
+        times = [started, self.activity_of(state["id"]).get("at", 0)]
+        root = Path(state.get("path", ""))
+        for path in [root / INDEX, *(root / f'docs/features/{state["id"]}').glob("*")]:
+            try:
+                times.append(path.stat().st_mtime)
+            except OSError:
+                pass
+        return max(times)
 
     def rest_node(self, state):
         if (state.get("error") or state.get("blocked")) and state.get("halt_node"):
@@ -381,7 +412,7 @@ class Board:
             if state["stage"] == "integration":
                 return ("integrate", "", False)
             last, previous = state["last"]
-            return (last, previous, False)
+            return (last, previous, True)
         if action == "answer":
             require(state.get("blocked") and state.get("last") and feedback.strip(), "Escribe una respuesta")
             last, previous = state["last"]
@@ -506,7 +537,7 @@ class Board:
         previous = self.git("rev-parse", "HEAD", cwd=path)
         require(previous == state["head"], "El HEAD del worktree no coincide con el último candidato")
         require(resume or self.git("status", "--porcelain", cwd=path) == "",
-                "El worktree tiene cambios de una etapa interrumpida. Revísalos antes de reintentar.")
+                "El worktree tiene cambios sin registrar. Revísalos: Reintentar continuará con ellos.")
         if action in {"refresh", "implementation:approve", "implementation:revise"} and not resume \
                 and self.behind(path):
             self.update_base(path)

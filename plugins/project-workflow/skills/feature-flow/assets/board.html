@@ -68,6 +68,8 @@ main { padding: 8px 24px 32px; position: relative; }
 .chip.done { border-color: rgba(61,255,158,.5); }
 .chip.ready { border-color: rgba(46,242,255,.45); }
 .chip.waiting { opacity: .7; }
+.quiet { font: 11px var(--mono); color: var(--amber); margin-top: 6px; }
+.feed .q { color: var(--amber); }
 .deps { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
 .dep { font: 10px var(--mono); color: var(--muted); border: 1px dashed var(--line); border-radius: 6px; padding: 1px 5px; }
 .dep.ok { color: var(--green); border: 1px solid rgba(61,255,158,.4); }
@@ -223,7 +225,7 @@ function renderBoard() {
   });
   const active = state.features.filter((f) => f.status === "working");
   $("feed").innerHTML = "<h2>Actividad</h2>" + (active.length
-    ? active.map((f) => `<div><b>${esc(f.id)}</b> · ${esc(LABELS[f.node])} — ${esc(f.detail || "en marcha")}…</div>`).join("")
+    ? active.map((f) => `<div><b>${esc(f.id)}</b> · ${esc(LABELS[f.node])} — ${esc(f.detail || "en marcha")}…${f.quiet ? ` <span class="q">(sin novedades hace ${f.quiet} min)</span>` : ""}</div>`).join("")
     : '<div class="empty">Sin agentes trabajando.</div>');
 }
 
@@ -241,7 +243,7 @@ function chip(f) {
     `<span class="dep${d.done ? " ok" : ""}" title="${d.done ? "Integrada" : "Sin terminar"}">${d.done ? "✔" : "⛓"} ${esc(d.id)}</span>`).join("")}</div>` : "";
   return `<button class="chip ${f.status}${selected === f.id ? " sel" : ""}" data-id="${esc(f.id)}">
     <div class="t">${icon}${esc(f.title)}</div><div class="id">${esc(f.id)}</div>
-    ${detail ? `<div class="d">${esc(detail)}</div>` : ""}${deps}<span class="badge">${BADGES[f.status] || f.status}</span>${f.returned ? `<span class="back" title="${esc(f.reason)}">↺ cambios</span>` : ""}</button>`;
+    ${detail ? `<div class="d">${esc(detail)}</div>` : ""}${f.quiet ? `<div class="quiet">Sin novedades hace ${f.quiet} min</div>` : ""}${deps}<span class="badge">${BADGES[f.status] || f.status}</span>${f.returned ? `<span class="back" title="${esc(f.reason)}">↺ cambios</span>` : ""}</button>`;
 }
 
 function feature() { return state.features.find((f) => f.id === selected); }

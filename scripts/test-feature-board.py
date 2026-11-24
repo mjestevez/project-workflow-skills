@@ -1,8 +1,10 @@
 import importlib.util
 import json
+import os
 from pathlib import Path
 import tempfile
 import threading
+import time
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
@@ -168,7 +170,6 @@ class BoardTest(unittest.TestCase):
         state = self.act("approve")
         self.assertIn("cambios", state["error"])
         self.assertEqual(self.view()["status"], "error")
-        (Path(state["path"]) / "stray.txt").unlink()
         state = self.act("retry")
         self.assertEqual(state["stage"], "implementation")
 
@@ -190,6 +191,23 @@ class BoardTest(unittest.TestCase):
                          ("validacion", "Validando la exportación"))
         self.board.recover()
         self.assertEqual(self.view()["status"], "error")
+
+    def test_worktree_status_moves_feature_and_reports_silence(self):
+        self.board.register("example")
+        state = self.board.load("example")
+        state.update(running="design:approve", started=time.time() - 1000)
+        self.board.save(state)
+        path = Path(state["path"])
+        old = time.time() - 900
+        for item in [path / board_module.INDEX, *(path / "docs/features/example").glob("*")]:
+            os.utime(item, (old, old))
+        self.assertEqual(self.view()["node"], "plan")
+        self.assertGreaterEqual(self.view()["quiet"], 10)
+        for status, node in (("in_progress", "implementacion"), ("implemented", "validacion")):
+            entries = json.loads((path / board_module.INDEX).read_text(encoding="utf-8"))
+            entries[0]["status"] = status
+            self.write_index(entries, path)
+            self.assertEqual((self.view()["node"], self.view()["quiet"]), (node, 0))
 
     def test_http_requires_token(self):
         token = "secret"
