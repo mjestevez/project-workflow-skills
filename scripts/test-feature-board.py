@@ -115,14 +115,25 @@ class BoardTest(unittest.TestCase):
         state = self.act("approve")
         self.assertEqual((state["stage"], self.view()["node"]), ("implementation", "revision"))
         self.assertIn("app.txt", self.board.diff("example"))
+        self.assertFalse(self.view()["returned"])
         state = self.act("revise", "Cambia el texto")
+        start = state["history"][-2]
+        self.assertEqual((start["node"], start["kind"], start["reason"]),
+                         ("implementacion", "back", "Cambios pedidos: Cambia el texto"))
+        self.assertTrue(self.board.returned({"history": state["history"][:-1]})["returned"])
         self.assertEqual((Path(state["path"]) / "app.txt").read_text(), "revised")
+        self.assertFalse(self.view()["returned"])
+        nodes = [(item["node"], item["kind"]) for item in self.view()["trail"]]
+        self.assertEqual(nodes, [("delta", "forward"), ("boceto", "forward"), ("delta", "back"), ("boceto", "forward"),
+                                 ("plan", "forward"), ("revision", "forward"), ("implementacion", "back"),
+                                 ("revision", "forward")])
 
         (self.root / "base.txt").write_text("base moved", encoding="utf-8")
         self.git("add", "base.txt")
         self.git("commit", "-m", "chore(base): move base")
         state = self.act("approve")
         self.assertEqual(self.calls[-1][0], "refresh")
+        self.assertIn("avanzó", self.view()["trail"][-2]["reason"])
         self.assertEqual(state["stage"], "implementation")
         self.assertTrue((Path(state["path"]) / "base.txt").is_file())
 
@@ -163,8 +174,10 @@ class BoardTest(unittest.TestCase):
         state = self.board.load("example")
         state.update(running="design:approve", started=0)
         self.board.save(state)
-        self.assertEqual(self.view()["node"], "implementacion")
+        self.assertEqual(self.view()["node"], "plan")
         with patch.object(board_module.Path, "cwd", return_value=Path(state["path"])):
+            board_module.record_activity("example", "delta", "Cerrando el plan técnico")
+            self.assertEqual(self.view()["node"], "plan")
             board_module.record_activity("example", "validacion", "Validando la exportación")
         self.assertEqual((self.view()["node"], self.view()["detail"]),
                          ("validacion", "Validando la exportación"))

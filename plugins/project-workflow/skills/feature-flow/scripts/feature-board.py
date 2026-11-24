@@ -24,9 +24,9 @@ ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 SUBJECT = re.compile(r"[a-z]+\([a-z0-9][a-z0-9._/-]*\): [^\r\n]+\Z")
 RESULT_FIELDS = ("stage", "summary", "subject")
 INDEX = "docs/features/feature_list.json"
-NODES = ("propuesta", "delta", "boceto", "implementacion", "validacion", "revision", "cierre")
+NODES = ("propuesta", "delta", "boceto", "plan", "implementacion", "validacion", "revision", "cierre")
 RUN_NODE = {
-    "plan": "delta", "design:revise": "delta", "design:approve": "implementacion",
+    "plan": "delta", "design:revise": "delta", "design:approve": "plan",
     "implementation:revise": "implementacion", "refresh": "validacion",
     "implementation:approve": "cierre", "integrate": "cierre",
 }
@@ -45,6 +45,14 @@ INSTRUCTIONS = {
     "implementation:approve": "Record the reviewed implementation approval in progress.md. Summarize the approved change for integration. Return stage integration. The dispatcher will apply and verify the deterministic close.",
     "refresh": "Recheck the feature against the updated base with an independent validator. If the agreed contract or sketch needs changes, replan and return stage design. Otherwise return stage implementation with current evidence.",
 }
+
+
+def later(first, second):
+    return first if NODES.index(first) >= NODES.index(second) else second
+
+
+def entry_kind(previous, node):
+    return "back" if previous and NODES.index(node) < NODES.index(previous) else "forward"
 
 
 class WorkflowError(Exception):
@@ -191,6 +199,7 @@ class Board:
         for state in self.states():
             if state.get("running"):
                 state["error"] = "El tablero se detuvo mientras esta etapa estaba en marcha."
+                state["halt_node"] = self.live_node(state)[0]
                 state.pop("running", None)
                 self.save(state)
 
@@ -210,15 +219,12 @@ class Board:
                              "detail": "Depende de " + ", ".join(missing) if missing else ""})
         titles = {entry["id"]: entry.get("title", entry["id"]) for entry in entries}
         for state in states.values():
-            activity = read_json(self.activity / f'{state["id"]}.json', {})
             running = state.get("running")
             if running:
-                node = RUN_NODE[running]
-                if activity.get("at", 0) >= state.get("started", 0) and activity.get("node") in NODES:
-                    node = activity["node"]
-                status, detail = "working", activity.get("text", "") if activity.get("at", 0) >= state.get("started", 0) else ""
+                node, detail = self.live_node(state)
+                status = "working"
             else:
-                node = REST_NODE[state["stage"]]
+                node = self.rest_node(state)
                 if state.get("error"):
                     status, detail = "error", state["error"]
                 elif state.get("blocked"):
@@ -234,8 +240,76 @@ class Board:
                 "node": node, "status": status, "detail": detail, "stage": state["stage"],
                 "summary": state.get("summary", ""), "branch": state["branch"],
                 "sketch": self.sketch(state) is not None, "updated": state.get("updated", 0),
+                "trail": self.trail(state), **self.returned(state),
             })
         return {"base": self.base, "executor": self.args.executor, "nodes": NODES, "features": features}
+
+    def activity_of(self, feature):
+        return read_json(self.activity / f"{feature}.json", {})
+
+    def live_node(self, state):
+        # Within a stage the board only moves forward: earlier nodes reported by the agent are ignored.
+        start = state.get("start_node") or RUN_NODE[state["running"]]
+        activity = self.activity_of(state["id"])
+        if activity.get("at", 0) < state.get("started", 0) or activity.get("node") not in NODES:
+            return start, ""
+        node = start
+        for item in activity.get("log", []):
+            if item["at"] >= state.get("started", 0) and item.get("node") in NODES:
+                node = later(item["node"], node)
+        return node, activity.get("text", "")
+
+    def rest_node(self, state):
+        if (state.get("error") or state.get("blocked")) and state.get("halt_node"):
+            return state["halt_node"]
+        return REST_NODE[state["stage"]]
+
+    def shown_node(self, state):
+        return self.live_node(state)[0] if state.get("running") else self.rest_node(state)
+
+    def record(self, state, event, node, reason=""):
+        history = state.setdefault("history", [])
+        previous = history[-1]["node"] if history else None
+        if event == "start" and history:
+            previous = self.rest_node(state)
+        history.append({"at": time.time(), "event": event, "node": node,
+                        "kind": entry_kind(previous, node), "reason": reason[:200]})
+        del history[:-80]
+
+    def trail(self, state):
+        history = state.get("history", [])
+        activity = self.activity_of(state["id"]).get("log", [])
+        events = [dict(item) for item in history]
+        starts = [item for item in history if item["event"] == "start"]
+        for item in activity:
+            job = [start for start in starts if start["at"] <= item["at"]]
+            if job and item.get("node") in NODES:
+                events.append({"at": item["at"], "event": "progress", "node": item["node"],
+                               "kind": "forward", "reason": item.get("text", ""), "job": job[-1]["at"]})
+        events.sort(key=lambda item: item["at"])
+        trail, reached = [], {}
+        for item in events:
+            if item["event"] == "progress":
+                start = next(start for start in starts if start["at"] == item["job"])
+                node = later(item["node"], reached.get(item["job"], start["node"]))
+                reached[item["job"]] = node
+                if trail and trail[-1]["node"] == node:
+                    trail[-1]["reason"] = item["reason"] or trail[-1]["reason"]
+                    continue
+                item = dict(item, node=node)
+                item.pop("job")
+            elif item["event"] == "start":
+                reached[item["at"]] = item["node"]
+            if trail and trail[-1]["node"] == item["node"] and item["kind"] != "back":
+                continue
+            trail.append(item)
+        return trail[-60:]
+
+    def returned(self, state):
+        history = state.get("history", [])
+        if history and history[-1]["kind"] == "back":
+            return {"returned": True, "reason": history[-1]["reason"]}
+        return {"returned": False, "reason": ""}
 
     def sketch(self, state):
         candidates = [Path(state["path"]) / f'docs/features/{state["id"]}',
@@ -266,9 +340,15 @@ class Board:
                 state = self.load(feature)
                 job = self.next_job(state, action, feedback)
             state = self.load(feature)
-            state.update(running=job[0], started=time.time(), last=[job[0], job[1]])
-            state.pop("error", None)
-            state.pop("blocked", None)
+            reason = {"approve": "", "start": "", "retry": "Reintento", "revise": "Cambios pedidos: " + feedback,
+                      "answer": "Respuesta: " + feedback}.get(action, "")
+            node = RUN_NODE[job[0]]
+            if action in {"answer", "retry"} and state.get("halt_node"):
+                node = state["halt_node"]
+            self.record(state, "start", node, reason)
+            state.update(running=job[0], started=time.time(), last=[job[0], job[1]], start_node=node)
+            for key in ("error", "blocked", "halt_node"):
+                state.pop(key, None)
             self.save(state)
             self.jobs[feature] = self.pool.submit(self.run, feature, *job)
 
@@ -315,10 +395,18 @@ class Board:
                     self.integrate(state)
                 else:
                     self.advance(state, action, feedback, resume)
+                node = REST_NODE[state["stage"]]
+                replanned = state["stage"] == "design" and action not in {"plan", "design:revise"}
+                previous = self.live_node(state)[0]
+                state.setdefault("history", []).append({
+                    "at": time.time(), "event": "finish", "node": node, "kind": entry_kind(previous, node),
+                    "reason": "Vuelve a planificar: cambia el comportamiento acordado" if replanned else ""})
             except Blocked as question:
                 state["blocked"] = str(question)
+                state["halt_node"] = self.live_node(state)[0]
             except (WorkflowError, OSError, subprocess.SubprocessError, ValueError) as error:
                 state["error"] = str(error)
+                state["halt_node"] = self.live_node(state)[0]
                 print(f"{feature}: {error}", file=sys.stderr, flush=True)
             state.pop("running", None)
             state["updated"] = time.time()
@@ -402,6 +490,10 @@ class Board:
             self.update_base(path)
             if action == "implementation:approve":
                 action = "refresh"
+                state.update(running=action, started=time.time(), start_node=RUN_NODE[action])
+                self.record(state, "start", RUN_NODE[action],
+                            f"{self.base} avanzó: se revalida antes de cerrar")
+                self.save(state)
         agent_head = self.git("rev-parse", "HEAD", cwd=path)
         result = self.agent(state, action, feedback)
         require(self.git("branch", "--show-current", cwd=path) == state["branch"]
@@ -672,7 +764,10 @@ def stop_board():
 def record_activity(feature, node, text):
     require(ID.fullmatch(feature), "Invalid feature ID")
     require(node in NODES, "Unknown node: " + ", ".join(NODES))
-    write_json(activity_dir(Path.cwd()) / f"{feature}.json", {"node": node, "text": text[:160], "at": time.time()})
+    path = activity_dir(Path.cwd()) / f"{feature}.json"
+    entry = {"node": node, "text": text[:160], "at": time.time()}
+    log = (read_json(path, {}) or {}).get("log", [])[-199:] + [entry]
+    write_json(path, {**entry, "log": log})
 
 
 def default_base():

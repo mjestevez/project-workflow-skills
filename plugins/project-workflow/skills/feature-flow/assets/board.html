@@ -31,7 +31,7 @@ h1 span { color: var(--cyan); text-shadow: 0 0 12px rgba(46,242,255,.7); }
 .live.on i { background: var(--green); box-shadow: 0 0 10px var(--green); animation: blink 2s infinite; }
 main { padding: 8px 24px 32px; position: relative; }
 .track-wrap { overflow-x: auto; padding: 8px 0 16px; }
-.track { display: grid; grid-template-columns: repeat(7, minmax(150px, 1fr)); gap: 0; min-width: 1050px; }
+.track { display: grid; grid-template-columns: repeat(8, minmax(140px, 1fr)); gap: 0; min-width: 1120px; }
 .node { position: relative; padding: 0 8px; }
 .node-head { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-bottom: 14px; position: relative; }
 .orb { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--violet);
@@ -68,6 +68,16 @@ main { padding: 8px 24px 32px; position: relative; }
 .chip.done { border-color: rgba(61,255,158,.5); }
 .chip.ready { border-color: rgba(46,242,255,.45); }
 .chip.waiting { opacity: .55; }
+.chip .back { font: 10px var(--mono); color: var(--amber); border: 1px solid var(--amber); border-radius: 6px; padding: 1px 5px; margin: 7px 0 0 4px; display: inline-block; }
+.trail { list-style: none; margin: 0; padding: 0 0 0 4px; }
+.trail li { position: relative; padding: 0 0 14px 22px; font-size: 13px; }
+.trail li::before { content: ""; position: absolute; left: 4px; top: 6px; width: 9px; height: 9px; border-radius: 50%; background: var(--violet); box-shadow: 0 0 8px var(--violet); }
+.trail li::after { content: ""; position: absolute; left: 8px; top: 18px; bottom: 0; width: 1px; background: var(--line); }
+.trail li:last-child::after { display: none; }
+.trail li.back::before { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+.trail time { font: 11px var(--mono); color: var(--muted); margin-right: 8px; }
+.trail .why { color: var(--muted); display: block; margin-top: 2px; }
+.trail .back b { color: var(--amber); }
 .badge { font: 10px var(--mono); text-transform: uppercase; letter-spacing: .08em; padding: 2px 6px; border-radius: 6px; margin-top: 7px; display: inline-block; }
 .approval .badge, .blocked .badge { color: #1a1200; background: var(--amber); }
 .error .badge { color: #fff; background: var(--red); }
@@ -155,13 +165,14 @@ textarea:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 1px
 <script src="https://cdn.jsdelivr.net/npm/diff2html@3.4.48/bundles/js/diff2html.min.js"></script>
 <script>
 const TOKEN = new URLSearchParams(location.search).get("t") || "";
-const LABELS = { propuesta: "Propuesta", delta: "Delta y boceto", boceto: "Aprobar boceto", implementacion: "Implementación",
+const LABELS = { propuesta: "Propuesta", delta: "Delta y boceto", boceto: "Aprobar boceto", plan: "Plan técnico", implementacion: "Implementación",
   validacion: "Validación", revision: "Revisión final", cierre: "Cierre" };
 const GATES = new Set(["boceto", "revision"]);
 const ICONS = {
   propuesta: '<path d="M12 5v14M5 12h14"/>',
   delta: '<path d="M4 20h16M7 16l5-11 5 11"/>',
   boceto: '<path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="8"/>',
+  plan: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
   implementacion: '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13 6l-2 12"/>',
   validacion: '<path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/><path d="M9 12l2 2 4-4"/>',
   revision: '<circle cx="12" cy="12" r="3"/><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/>',
@@ -196,8 +207,9 @@ function renderBoard() {
     const now = element.getBoundingClientRect();
     const dx = old.left - now.left, dy = old.top - now.top;
     if (Math.abs(dx) + Math.abs(dy) < 2) return;
-    element.animate([{ transform: `translate(${dx}px, ${dy}px)`, boxShadow: "0 0 30px rgba(46,242,255,.9)" }, { transform: "none" }],
-      { duration: 900, easing: "cubic-bezier(.2,.8,.2,1)" });
+    const glow = dx > 0 ? "0 0 34px rgba(255,197,61,.95), -40px 0 30px rgba(255,197,61,.35)" : "0 0 30px rgba(46,242,255,.9)";
+    element.animate([{ transform: `translate(${dx}px, ${dy}px)`, boxShadow: glow }, { transform: "none" }],
+      { duration: dx > 0 ? 1300 : 900, easing: "cubic-bezier(.2,.8,.2,1)" });
   });
   const active = state.features.filter((f) => f.status === "working");
   $("feed").innerHTML = "<h2>Actividad</h2>" + (active.length
@@ -210,7 +222,7 @@ function chip(f) {
   const detail = f.status === "working" || f.status === "waiting" ? f.detail : "";
   return `<button class="chip ${f.status}${selected === f.id ? " sel" : ""}" data-id="${esc(f.id)}">
     <div class="t">${icon}${esc(f.title)}</div><div class="id">${esc(f.id)}</div>
-    ${detail ? `<div class="d">${esc(detail)}</div>` : ""}<span class="badge">${BADGES[f.status] || f.status}</span></button>`;
+    ${detail ? `<div class="d">${esc(detail)}</div>` : ""}<span class="badge">${BADGES[f.status] || f.status}</span>${f.returned ? `<span class="back" title="${esc(f.reason)}">↺ cambios</span>` : ""}</button>`;
 }
 
 function feature() { return state.features.find((f) => f.id === selected); }
@@ -231,10 +243,11 @@ function renderPanel(full) {
   const tabs = [["summary", "Resumen"]];
   if (f.sketch) tabs.push(["sketch", "Boceto"]);
   if (f.branch) tabs.push(["diff", "Diff"]);
+  if (f.trail && f.trail.length) tabs.push(["trail", "Historial"]);
   if (!tabs.some(([key]) => key === tab)) tab = "summary";
   $("tabs").innerHTML = tabs.map(([key, label]) => `<button class="tab${key === tab ? " on" : ""}" data-tab="${key}">${label}</button>`).join("");
   $("tabs").querySelectorAll(".tab").forEach((button) => button.onclick = () => { tab = button.dataset.tab; renderPanel(true); });
-  if (full || tab === "summary") renderBody(f);
+  if (full || tab === "summary" || tab === "trail") renderBody(f);
   renderFoot(f, full);
 }
 
@@ -243,9 +256,14 @@ async function renderBody(f) {
   let notice = "";
   if (f.status === "blocked") notice = `<div class="notice">${esc(f.detail)}</div>`;
   if (f.status === "error") notice = `<div class="notice err">${esc(f.detail)}</div>`;
+  if (f.returned && f.reason) notice += `<div class="notice">↺ ${esc(f.reason)}</div>`;
   if (tab === "summary") {
     const summary = f.summary ? DOMPurify.sanitize(marked.parse(f.summary)) : `<p style="color:var(--muted)">${f.status === "ready" ? "Lista para empezar. El agente preparará el delta y el boceto." : "Todavía no hay resumen."}</p>`;
     body.innerHTML = notice + `<div class="md">${summary}</div>`;
+  } else if (tab === "trail") {
+    const time = (at) => new Date(at * 1000).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
+    body.innerHTML = notice + '<ol class="trail">' + f.trail.map((item) => `<li class="${item.kind}"><time>${time(item.at)}</time>
+      <b>${item.kind === "back" ? "↺ " : ""}${esc(LABELS[item.node])}</b>${item.reason ? `<span class="why">${esc(item.reason)}</span>` : ""}</li>`).join("") + "</ol>";
   } else if (tab === "sketch") {
     const response = await fetch(api(`/api/features/${f.id}/sketch`));
     const text = await response.text();
@@ -324,7 +342,8 @@ function update(data, full) {
   renderBoard();
   if (!selected) return;
   const current = feature();
-  const changed = !previous || !current || previous.status !== current.status || previous.summary !== current.summary || previous.updated !== current.updated;
+  const changed = !previous || !current || previous.status !== current.status || previous.summary !== current.summary || previous.updated !== current.updated
+    || (previous.trail || []).length !== (current.trail || []).length || previous.returned !== current.returned;
   renderPanel(full || changed);
 }
 
