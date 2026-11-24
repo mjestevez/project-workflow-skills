@@ -78,6 +78,9 @@ main { padding: 8px 24px 32px; position: relative; }
 .links span { color: var(--muted); }
 .links a { color: var(--cyan); cursor: pointer; margin-right: 10px; text-decoration: none; }
 .links a.ok { color: var(--green); }
+.chip .back.repair { color: var(--magenta); border-color: var(--magenta); }
+.trail li.repair::before { background: var(--magenta); box-shadow: 0 0 8px var(--magenta); }
+.trail .repair b { color: var(--magenta); }
 .chip .back { font: 10px var(--mono); color: var(--amber); border: 1px solid var(--amber); border-radius: 6px; padding: 1px 5px; margin: 7px 0 0 4px; display: inline-block; }
 .trail { list-style: none; margin: 0; padding: 0 0 0 4px; }
 .trail li { position: relative; padding: 0 0 14px 22px; font-size: 13px; }
@@ -243,7 +246,7 @@ function chip(f) {
     `<span class="dep${d.done ? " ok" : ""}" title="${d.done ? "Integrada" : "Sin terminar"}">${d.done ? "✔" : "⛓"} ${esc(d.id)}</span>`).join("")}</div>` : "";
   return `<button class="chip ${f.status}${selected === f.id ? " sel" : ""}" data-id="${esc(f.id)}">
     <div class="t">${icon}${esc(f.title)}</div><div class="id">${esc(f.id)}</div>
-    ${detail ? `<div class="d">${esc(detail)}</div>` : ""}${f.quiet ? `<div class="quiet">Sin novedades hace ${f.quiet} min</div>` : ""}${deps}<span class="badge">${BADGES[f.status] || f.status}</span>${f.returned ? `<span class="back" title="${esc(f.reason)}">↺ cambios</span>` : ""}</button>`;
+    ${detail ? `<div class="d">${esc(detail)}</div>` : ""}${f.quiet ? `<div class="quiet">Sin novedades hace ${f.quiet} min</div>` : ""}${deps}<span class="badge">${BADGES[f.status] || f.status}</span>${f.returned ? `<span class="back" title="${esc(f.reason)}">↺ cambios</span>` : ""}${f.repairs ? `<span class="back repair" title="El validador pidió cambios ${f.repairs} ${f.repairs === 1 ? "vez" : "veces"}">⟳ reparación ${f.repairs}</span>` : ""}</button>`;
 }
 
 function feature() { return state.features.find((f) => f.id === selected); }
@@ -289,8 +292,8 @@ async function renderBody(f) {
     body.querySelectorAll("[data-go]").forEach((a) => a.onclick = () => { if (state.features.some((x) => x.id === a.dataset.go)) openPanel(a.dataset.go); });
   } else if (tab === "trail") {
     const time = (at) => new Date(at * 1000).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
-    body.innerHTML = notice + '<ol class="trail">' + f.trail.map((item) => `<li class="${item.kind}"><time>${time(item.at)}</time>
-      <b>${item.kind === "back" ? "↺ " : ""}${esc(LABELS[item.node])}</b>${item.reason ? `<span class="why">${esc(item.reason)}</span>` : ""}</li>`).join("") + "</ol>";
+    body.innerHTML = notice + '<ol class="trail">' + f.trail.map((item) => `<li class="${item.event === "repair" ? "repair" : item.kind}"><time>${time(item.at)}</time>
+      <b>${item.event === "repair" ? "⟳ " : item.kind === "back" ? "↺ " : ""}${esc(LABELS[item.node])}</b>${item.reason ? `<span class="why">${esc(item.reason)}</span>` : ""}</li>`).join("") + "</ol>";
   } else if (tab === "sketch") {
     const response = await fetch(api(`/api/features/${f.id}/sketch`));
     const text = await response.text();
@@ -370,7 +373,8 @@ function update(data, full) {
   if (!selected) return;
   const current = feature();
   const changed = !previous || !current || previous.status !== current.status || previous.summary !== current.summary || previous.updated !== current.updated
-    || (previous.trail || []).length !== (current.trail || []).length || previous.returned !== current.returned;
+    || (previous.trail || []).length !== (current.trail || []).length || previous.returned !== current.returned
+    || previous.repairs !== current.repairs;
   renderPanel(full || changed);
 }
 

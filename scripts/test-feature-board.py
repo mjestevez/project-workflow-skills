@@ -129,7 +129,8 @@ class BoardTest(unittest.TestCase):
         self.assertFalse(self.view()["returned"])
         nodes = [(item["node"], item["kind"]) for item in self.view()["trail"]]
         self.assertEqual(nodes, [("delta", "forward"), ("boceto", "forward"), ("delta", "back"), ("boceto", "forward"),
-                                 ("plan", "forward"), ("revision", "forward"), ("implementacion", "back"),
+                                 ("plan", "forward"), ("validacion", "forward"), ("revision", "forward"),
+                                 ("implementacion", "back"),
                                  ("revision", "forward")])
 
         (self.root / "base.txt").write_text("base moved", encoding="utf-8")
@@ -208,6 +209,34 @@ class BoardTest(unittest.TestCase):
             entries[0]["status"] = status
             self.write_index(entries, path)
             self.assertEqual((self.view()["node"], self.view()["quiet"]), (node, 0))
+
+    def test_repair_loops_are_shown(self):
+        self.board.register("example")
+        state = self.board.load("example")
+        state.update(running="design:approve", started=time.time() - 1, start_node="plan")
+        self.board.record(state, "start", "plan", "", "design:approve")
+        self.board.save(state)
+        path = Path(state["path"])
+
+        def status(value):
+            entries = json.loads((path / board_module.INDEX).read_text(encoding="utf-8"))
+            entries[0]["status"] = value
+            self.write_index(entries, path)
+            return self.view()
+
+        self.assertEqual(status("in_progress")["node"], "implementacion")
+        self.assertEqual(status("implemented")["node"], "validacion")
+        view = status("in_progress")
+        self.assertEqual((view["node"], view["repairs"]), ("implementacion", 1))
+        self.assertEqual(status("implemented")["node"], "validacion")
+        with patch.object(board_module.Path, "cwd", return_value=path):
+            board_module.record_activity("example", "reparacion", "Corrigiendo el contador")
+        view = self.view()
+        self.assertEqual((view["node"], view["repairs"]), ("implementacion", 2))
+        repairs = [item for item in view["trail"] if item["event"] == "repair"]
+        self.assertEqual([item["reason"] for item in repairs],
+                         ["Reparación 1: el validador pidió cambios",
+                          "Reparación 2: el validador pidió cambios · Corrigiendo el contador"])
 
     def test_http_requires_token(self):
         token = "secret"

@@ -32,6 +32,7 @@ RUN_NODE = {
 }
 # Nodes an agent may report, and the furthest node each stage can reach. Gates belong to the user.
 WORK_NODES = ("delta", "plan", "implementacion", "validacion", "cierre")
+REPAIR_ACTIONS = {"design:approve", "implementation:revise", "refresh"}
 RUN_END = {
     "plan": "delta", "design:revise": "delta", "design:approve": "validacion",
     "implementation:revise": "validacion", "refresh": "validacion",
@@ -67,6 +68,31 @@ def clamp(action, start, node):
     end = RUN_END.get(action, "cierre")
     node = later(node, start)
     return node if NODES.index(node) <= NODES.index(end) else later(end, start)
+
+
+def walk(action, start, events):
+    """Replay a stage's reported activity and observed statuses into the nodes it went through."""
+    node, steps, repairs, validated = start, [], 0, False
+    for event in events:
+        if "status" in event:
+            validated = validated or event["status"] == "implemented"
+            repair = event["status"] == "in_progress" and validated
+            target, text = STATUS_NODE.get(event["status"]), ""
+        else:
+            repair = event.get("node") == "reparacion"
+            target, text = event.get("node"), event.get("text", "")
+        if repair and action in REPAIR_ACTIONS and node == "validacion":
+            repairs += 1
+            validated = False
+            node = "implementacion"
+            steps.append({"at": event["at"], "event": "repair", "node": node, "kind": "back", "repair": repairs,
+                          "reason": f"Reparación {repairs}: el validador pidió cambios" + (f" · {text}" if text else "")})
+            continue
+        moved = clamp(action, node, target)
+        if moved != node:
+            node = moved
+            steps.append({"at": event["at"], "event": "progress", "node": node, "kind": "forward", "reason": text})
+    return node, steps, repairs
 
 
 def entry_kind(previous, node):
@@ -184,6 +210,7 @@ class Board:
         self.locks = {}
         self.jobs = {}
         self.guard = threading.Lock()
+        self.status_seen = {}
         self.pool = ThreadPoolExecutor(max_workers=args.jobs)
 
     def git(self, *args, cwd=None):
@@ -261,7 +288,7 @@ class Board:
                 "summary": state.get("summary", ""), "branch": state["branch"],
                 "sketch": self.sketch(state) is not None, "updated": state.get("updated", 0),
                 "trail": self.trail(state), **self.returned(state),
-                "quiet": quiet // 60 if quiet >= QUIET_AFTER else 0,
+                "quiet": quiet // 60 if quiet >= QUIET_AFTER else 0, "repairs": self.repairs(state),
             })
         by_id = {entry["id"]: entry for entry in entries}
         for feature in features:
@@ -276,20 +303,34 @@ class Board:
         return read_json(self.activity / f"{feature}.json", {})
 
     def live_node(self, state):
-        # Within a stage the board only moves forward: earlier nodes reported by the agent are ignored.
-        start = state.get("start_node") or RUN_NODE[state["running"]]
+        live = self.live(state)
+        return live["node"], live["text"]
+
+    def live(self, state):
+        # Within a stage the board only moves forward, except for implementer-validator repairs.
         started = state.get("started", 0)
-        node = start
-        # The feature status written in the worktree during this stage moves the feature even
-        # when the agent does not report progress.
-        status = self.worktree_status(state)
-        if status and status[1] >= started and status[0] in STATUS_NODE:
-            node = clamp(state["running"], node, STATUS_NODE[status[0]])
+        self.observe_status(state)
+        node, _, repairs = walk(state["running"], state.get("start_node") or RUN_NODE[state["running"]],
+                                self.job_events(state, started, float("inf")))
         activity = self.activity_of(state["id"])
-        for item in activity.get("log", []):
-            if item["at"] >= started:
-                node = clamp(state["running"], node, item.get("node"))
-        return node, activity.get("text", "") if activity.get("at", 0) >= started else ""
+        return {"node": node, "repairs": repairs,
+                "text": activity.get("text", "") if activity.get("at", 0) >= started else ""}
+
+    def observe_status(self, state):
+        # The roles write the feature status in the worktree: it moves the feature even when the
+        # agent does not report progress, and a return to in_progress reveals a repair.
+        status = self.worktree_status(state)
+        if not status or status[1] < state.get("started", 0):
+            return
+        seen = self.status_seen.setdefault(state["id"], [])
+        if not seen or seen[-1]["status"] != status[0]:
+            seen.append({"at": status[1], "status": status[0]})
+
+    def job_events(self, state, start, end):
+        statuses = state.get("status_log", []) + self.status_seen.get(state["id"], [])
+        activity = self.activity_of(state["id"]).get("log", [])
+        events = [dict(item) for item in statuses + activity if start <= item["at"] < end]
+        return sorted(events, key=lambda item: item["at"])
 
     def worktree_status(self, state):
         index = Path(state.get("path", "")) / INDEX
@@ -331,32 +372,29 @@ class Board:
 
     def trail(self, state):
         history = state.get("history", [])
-        activity = self.activity_of(state["id"]).get("log", [])
-        events = [dict(item) for item in history]
-        starts = [item for item in history if item["event"] == "start"]
-        for item in activity:
-            job = [start for start in starts if start["at"] <= item["at"]]
-            if job and item.get("node") in NODES:
-                events.append({"at": item["at"], "event": "progress", "node": item["node"],
-                               "kind": "forward", "reason": item.get("text", ""), "job": job[-1]["at"]})
-        events.sort(key=lambda item: item["at"])
-        trail, reached = [], {}
+        events = []
+        for position, item in enumerate(history):
+            events.append(dict(item))
+            if item["event"] == "start":
+                end = history[position + 1]["at"] if position + 1 < len(history) else float("inf")
+                events += walk(item.get("action"), item["node"], self.job_events(state, item["at"], end))[1]
+        trail = []
         for item in events:
-            if item["event"] == "progress":
-                start = next(start for start in starts if start["at"] == item["job"])
-                node = clamp(start.get("action"), reached.get(item["job"], start["node"]), item["node"])
-                reached[item["job"]] = node
-                if trail and trail[-1]["node"] == node:
-                    trail[-1]["reason"] = item["reason"] or trail[-1]["reason"]
-                    continue
-                item = dict(item, node=node)
-                item.pop("job")
-            elif item["event"] == "start":
-                reached[item["at"]] = item["node"]
             if trail and trail[-1]["node"] == item["node"] and item["kind"] != "back":
                 continue
             trail.append(item)
         return trail[-60:]
+
+    def repairs(self, state):
+        if state.get("running"):
+            return self.live(state)["repairs"]
+        history = state.get("history", [])
+        starts = [position for position, item in enumerate(history) if item["event"] == "start"]
+        if not starts:
+            return 0
+        start = history[starts[-1]]
+        end = history[starts[-1] + 1]["at"] if starts[-1] + 1 < len(history) else float("inf")
+        return walk(start.get("action"), start["node"], self.job_events(state, start["at"], end))[2]
 
     def returned(self, state):
         history = state.get("history", [])
@@ -461,6 +499,8 @@ class Board:
                 state["error"] = str(error)
                 state["halt_node"] = self.live_node(state)[0]
                 print(f"{feature}: {error}", file=sys.stderr, flush=True)
+            self.observe_status(state)
+            state["status_log"] = (state.get("status_log", []) + self.status_seen.pop(feature, []))[-100:]
             state.pop("running", None)
             state["updated"] = time.time()
             self.save(state)
@@ -816,7 +856,8 @@ def stop_board():
 
 def record_activity(feature, node, text):
     require(ID.fullmatch(feature), "Invalid feature ID")
-    require(node in WORK_NODES, "Report the node of the work in progress: " + ", ".join(WORK_NODES))
+    require(node in WORK_NODES + ("reparacion",),
+            "Report the node of the work in progress: " + ", ".join(WORK_NODES + ("reparacion",)))
     path = activity_dir(Path.cwd()) / f"{feature}.json"
     entry = {"node": node, "text": text[:160], "at": time.time()}
     log = (read_json(path, {}) or {}).get("log", [])[-199:] + [entry]
