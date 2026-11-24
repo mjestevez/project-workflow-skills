@@ -51,6 +51,6 @@ Each role's prompt points to its skill and adds the board rules:
 - The user reviews and approves on the board, which replaces interactive dialogs. A role that needs a user decision returns `blocked` with the question in Spanish; the board shows it, and the answer arrives with the same stage.
 - Roles never commit, switch branches, integrate or edit `docs/specs/`. They leave checked changes in the worktree.
 - Every role returns `outcome`, `summary`, `subject` and `details`:
-  - The planner returns `design`, `planned` or `blocked`.
-  - The implementer returns `implemented`, `replan` or `blocked`. `replan` means the agreed behavior or the approved design must change. It leaves application code untouched and sends the feature back to the planner and the proposal gate.
+  - The planner returns `design`, `planned`, `amended` or `blocked`.
+  - The implementer returns `implemented`, `replan` or `blocked`. It never edits `feature.md`: `replan` hands any needed delta change to the planner. The planner amends the delta itself when the change keeps the agreed behavior, recording it with `revision --amend` and listing it in the plan decisions, and the implementer continues. When the change alters that behavior or needs a user decision, the planner stops at the proposal gate for a new approval. The board stops a stage after three amendments.
 - A visible feature without screenshots of the real result stays blocked. The board requires exactly one `- Verdict: accept` line in `validation.md`.

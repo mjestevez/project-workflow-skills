@@ -80,8 +80,7 @@ Make the smallest coherent set of changes that satisfies the delta.
 If implementation shows that the delta or the plan cannot be followed as written:
 
 - **Plan only** (technical approach, files, tasks): adjust `plan.md` and record the deviation and its reason in `progress.md`.
-- **Delta, without changing the intended behavior** (wording, a missing edge-case scenario that follows from the agreed rules): update the delta in `feature.md` and record it in `progress.md`.
-- **Delta, changing the behavior agreed with the user**: stop, explain the problem and the options, and ask. If the user is not available, set the feature to `blocked` with the reason in `progress.md`.
+- **Delta** (any change, even wording or a missing edge case): never edit `feature.md`. Stop and hand the proposed change, its reason and the options to the planner: return it to the orchestrator, or on the feature board return outcome `replan`. Leave application code as it is for that change. The planner decides whether it needs the user.
 
 ### 5. Self-Verify
 

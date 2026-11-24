@@ -158,6 +158,15 @@ Before finishing, check:
 
 If the gate fails, revise before reporting completion.
 
+## Delta Changes During Implementation
+
+When the implementer hands over a needed delta change after the user approved the contract, check the current diff and decide:
+
+- **Keeps the agreed behavior** (wording, an edge case that follows from the agreed rules, a detail the user would not decide): apply it to `feature.md` and to the plan, record it with `revision <id> --amend "<reason>"` and list it under "Decisiones del plan" in your summary. The implementer continues without asking the user.
+- **Changes the agreed behavior or the approved design, or needs a user decision**: revise the delta, client summary and sketch, and stop at the contract gate for a new confirmation.
+
+When in doubt, stop: the user's approval covers the behavior, not your interpretation of it.
+
 ## Output Summary
 
 Report:

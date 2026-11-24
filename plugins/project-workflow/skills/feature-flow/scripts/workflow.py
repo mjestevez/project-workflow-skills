@@ -22,6 +22,11 @@ REVIEW_ONLY = {"sketch.html", "sketch.md", "screenshots"}
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 REQUIREMENT = r"[A-Z][A-Z0-9]*-\d{3,}"
 PLAN_LINES = 120
+# progress.md lines that keep the contract confirmed: the user's approval, or a planner amendment of an
+# approved delta that does not change the agreed behavior.
+APPROVED = "Client summary approved"
+AMENDED = "Delta amended without changing the agreed behavior"
+STAMP = r"\(\d{4}-\d{2}-\d{2}\): `([a-f0-9]{64})`"
 STATUSES = {"draft", "specified", "in_progress", "implemented", "blocked", "done"}
 SELECTION = {
     "flow": ("in_progress", "implemented", "specified", "draft"),
@@ -441,13 +446,22 @@ def revision(args):
     current = digest(safe_path(folder / "feature.md").read_bytes())
     progress = safe_path(folder / "progress.md")
     log = read_text(progress) or ""
-    matches = re.findall(r"^\s*- Client summary approved \(\d{4}-\d{2}-\d{2}\): `([a-f0-9]{64})`[ \t]*$", log, re.M)
+    approved = re.findall(rf"^\s*- {APPROVED} {STAMP}[ \t]*$", log, re.M)
+    matches = re.findall(rf"^\s*- (?:{APPROVED}|{AMENDED}) {STAMP}(?:[ \t]+—.*)?[ \t]*$", log, re.M)
     confirmed = bool(matches and matches[-1] == current)
     if args.confirm:
         require(args.confirm == current, "Contract changed since it was presented")
         if not confirmed:
             with progress.open("a", encoding="utf-8") as output:
-                output.write(f"\n- Client summary approved ({date.today()}): `{current}`\n")
+                output.write(f"\n- {APPROVED} ({date.today()}): `{current}`\n")
+        confirmed = True
+    if args.amend:
+        reason = " ".join(args.amend.split())
+        require(reason, "Give the reason for the amendment")
+        require(approved, "Only a contract the user approved can be amended")
+        if not confirmed:
+            with progress.open("a", encoding="utf-8") as output:
+                output.write(f"\n- {AMENDED} ({date.today()}): `{current}` — {reason}\n")
         confirmed = True
     return {"revision": current, "confirmed": confirmed}
 
@@ -783,7 +797,9 @@ def cli():
 
     command = commands.add_parser("revision")
     command.add_argument("id")
-    command.add_argument("--confirm", metavar="DIGEST")
+    approval = command.add_mutually_exclusive_group()
+    approval.add_argument("--confirm", metavar="DIGEST")
+    approval.add_argument("--amend", metavar="REASON")
     command.set_defaults(run=revision)
 
     command = commands.add_parser("scaffold")

@@ -57,11 +57,12 @@ ALLOWED = {
 # across stages, so a revision or repair does not reload the feature; the validator is always fresh.
 ROLE_SKILLS = {"planner": "feature-delta", "implementer": "feature-implementer", "validator": "feature-validator"}
 ROLE_WHO = {"planner": "Planner", "implementer": "Implementador", "validator": "Validador"}
-ROLE_OUTCOMES = {"planner": {"design", "planned", "blocked"}, "implementer": {"implemented", "replan", "blocked"},
+ROLE_OUTCOMES = {"planner": {"design", "planned", "amended", "blocked"}, "implementer": {"implemented", "replan", "blocked"},
                  "validator": {"accept", "revise", "block"}}
 ROLE_FIELDS = ("outcome", "summary", "subject", "details")
 REUSE_LIMIT = 4
 MAX_REPAIRS = 3
+MAX_AMENDMENTS = 3
 # The final review joins the sections the validator, planner and implementer return, in this order.
 REVIEW_SECTIONS = ("Qué cambia para el usuario", "Criterios de aceptación", "Qué se ha hecho a nivel técnico",
                    "Decisiones del plan", "Decisiones de implementación", "Validación", "Cómo probarlo")
@@ -72,13 +73,15 @@ BOARD_RULES = (
     "not edit docs/specs/: the board owns Git and closing. Leave checked changes in the worktree."
 )
 ROLE_RESULTS = {
-    "planner": "outcome: design (stopped at the contract gate), planned (plan.md complete and status specified) or "
+    "planner": "outcome: design (stopped at the contract gate), planned (plan.md complete and status specified), "
+               "amended (delta adjusted without changing the agreed behavior and recorded with revision --amend) or "
                "blocked. summary: when design, Spanish Markdown for the user's review: client summary, acceptance "
-               "criteria, decisions and open points; when planned, a `### Decisiones del plan` section listing the "
-               "technical decisions taken while planning, each with its reason. subject: a one-line scoped English Conventional Commit subject for the "
+               "criteria, decisions and open points; when planned or amended, a `### Decisiones del plan` section "
+               "listing the decisions taken, each with its reason. subject: a one-line scoped English Conventional Commit subject for the "
                "change. details: the question when blocked, otherwise empty.",
-    "implementer": "outcome: implemented (status implemented, evidence in progress.md), replan (the agreed behavior "
-                   "or approved design must change; application code left untouched) or blocked. summary: Spanish "
+    "implementer": "outcome: implemented (status implemented, evidence in progress.md), replan (the delta must change: "
+                   "you never edit feature.md; details has the proposed change, its reason and the options, and "
+                   "application code is left as it is for it) or blocked. summary: Spanish "
                    "Markdown covering the whole feature so far, not only this round, in these sections: "
                    "`### Qué se ha hecho a nivel técnico` (components, files and approach), `### Decisiones de "
                    "implementación` (decisions and deviations from the plan, each with its reason) and `### Cómo "
@@ -1009,7 +1012,7 @@ class Board:
         return {"stage": "design", "summary": result["summary"], "subject": result["subject"]}
 
     def build(self, state, task, subject, check=VALIDATE_TASK):
-        repairs = 0
+        repairs = amendments = 0
         while True:
             if task:
                 done = self.role(state, "implementer", task, "reparacion" if repairs else "implementacion",
@@ -1017,10 +1020,22 @@ class Board:
                 if done["outcome"] == "blocked":
                     raise Blocked(done["details"] or done["summary"])
                 if done["outcome"] == "replan":
-                    return self.proposal(state, self.role(state, "planner", (
-                        "The implementation found that the agreed contract or approved design must change: "
-                        f'{done["details"]} Check the current diff first, revise the delta, client summary and '
-                        "sketch, and stop again at the contract gate."), "delta", "Replanifica el contrato"))
+                    amendments += 1
+                    require(amendments <= MAX_AMENDMENTS, f"El delta cambió más de {MAX_AMENDMENTS} veces en una etapa")
+                    change = self.role(state, "planner", (
+                        f'The implementer needs the delta to change: {done["details"]} Check the current diff and '
+                        "follow the skill's delta changes during implementation: amend it yourself when it keeps the "
+                        "agreed behavior, or revise the delta, client summary and sketch and stop again at the "
+                        "contract gate when it changes that behavior or needs a user decision."),
+                        "delta", "Revisa el cambio del delta")
+                    if change["outcome"] != "amended":
+                        return self.proposal(state, change)
+                    require(json.loads(self.workflow(Path(state["path"]), "revision", state["id"]))["confirmed"],
+                            "El planner modificó el delta sin registrar la enmienda con revision --amend")
+                    state["plan_summary"] = review_summary(state.get("plan_summary", ""), change["summary"])
+                    task = ("The planner amended the delta without changing the agreed behavior: "
+                            f'{change["summary"]} Continue the implementation and set the status to implemented.')
+                    continue
                 subject = done["subject"] or subject
                 state["build_summary"] = done["summary"]
             verdict = self.role(state, "validator", check, "validacion", "Valida de forma independiente")

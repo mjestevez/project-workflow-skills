@@ -490,6 +490,19 @@ class BoardTest(unittest.TestCase):
             self.assertEqual((Path(state["path"]) / "app.txt").read_text(), "repaired")
             self.assertIn("- Verdict: accept", (Path(state["path"]) / "docs/features/example/validation.md").read_text())
             self.assertTrue(json.loads(self.board.workflow(Path(state["path"]), "revision", "example"))["confirmed"])
+            def amend(path):
+                feature = path / "docs/features/example/feature.md"
+                feature.write_text(feature.read_text(encoding="utf-8") + "\n- Clarified wording.\n", encoding="utf-8")
+                self.board.workflow(path, "revision", "example", "--amend", "Clarify the wording")
+
+            script += [("implementer", "replan", None, "The label wording is ambiguous"),
+                       ("planner", "amended", amend, ""),
+                       ("implementer", "implemented", implement("clarified"), ""),
+                       ("validator", "accept", None, "# Validation\n\n- Verdict: accept")]
+            state = self.act("revise", "Revisa el texto")
+            self.assertEqual(state["stage"], "implementation", state.get("error"))
+            progress = (Path(state["path"]) / "docs/features/example/progress.md").read_text(encoding="utf-8")
+            self.assertIn("Delta amended without changing the agreed behavior", progress)
             script += [("implementer", "replan", None, "The export needs a new field"),
                        ("planner", "design", lambda path: (path / "docs/features/example/progress.md").write_text(
                            "# Progress\n\nReplanned\n", encoding="utf-8"), "")]
@@ -498,13 +511,17 @@ class BoardTest(unittest.TestCase):
         roles = [(role, resume) for role, resume, _ in calls]
         self.assertEqual(roles, [("planner", None), ("planner", "planner-1"), ("implementer", None),
                                  ("validator", None), ("implementer", "implementer-3"), ("validator", None),
-                                 ("implementer", "implementer-3"), ("planner", "planner-1")])
+                                 ("implementer", "implementer-3"), ("planner", "planner-1"),
+                                 ("implementer", "implementer-3"), ("validator", None),
+                                 ("implementer", None), ("planner", "planner-1")])
         self.assertIn("feature-delta/SKILL.md", calls[0][2])
         self.assertTrue(calls[1][2].startswith("Continue as the planner"))
         self.assertIn("Fix the label", calls[4][2])
-        self.assertIn("Añade el campo", calls[6][2])
+        self.assertIn("Revisa el texto", calls[6][2])
+        self.assertIn("Añade el campo", calls[10][2])
+        self.assertIn("The label wording is ambiguous", calls[7][2])
         self.assertIn("did not implement it", calls[3][2])
-        self.assertEqual(state["sessions"]["planner"], {"id": "planner-1", "uses": 3})
+        self.assertEqual(state["sessions"]["planner"], {"id": "planner-1", "uses": 4})
 
     def test_agent_streams_become_readable_steps(self):
         roles = {}
@@ -558,6 +575,30 @@ class BoardTest(unittest.TestCase):
         self.assertEqual((view["agent"]["who"], view["agent"]["what"]), ("Implementador", "Edita Exportador.swift"))
         self.assertEqual([item["what"] for item in view["feed"]][:2],
                          ["Lanza al implementador: Implementer phase 1", "Lanza al validador: Independent validation"])
+
+
+class AmendTest(unittest.TestCase):
+    def test_only_an_approved_contract_can_be_amended(self):
+        workflow = SCRIPT.with_name("workflow.py")
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            folder = root / "docs/features/demo"
+            folder.mkdir(parents=True)
+            (folder / "feature.md").write_text("# Demo\n", encoding="utf-8")
+            (folder / "progress.md").write_text("# Progress\n", encoding="utf-8")
+
+            def revision(*args):
+                return subprocess.run([sys.executable, str(workflow), "--root", str(root), "revision", "demo", *args],
+                                      capture_output=True, text=True)
+
+            self.assertIn("approved can be amended", revision("--amend", "Wording").stderr)
+            digest = json.loads(revision().stdout)["revision"]
+            self.assertTrue(json.loads(revision("--confirm", digest).stdout)["confirmed"])
+            (folder / "feature.md").write_text("# Demo\n\nClearer.\n", encoding="utf-8")
+            self.assertFalse(json.loads(revision().stdout)["confirmed"])
+            self.assertTrue(json.loads(revision("--amend", "Clarify   the wording").stdout)["confirmed"])
+            self.assertTrue(json.loads(revision().stdout)["confirmed"])
+            self.assertIn("— Clarify the wording", (folder / "progress.md").read_text(encoding="utf-8"))
 
 
 class ContextTest(unittest.TestCase):
