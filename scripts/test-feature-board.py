@@ -400,13 +400,102 @@ class BoardTest(unittest.TestCase):
             board_module.parse_result('{"stage": "design"}')
         outputs = {
             "claude": json.dumps({"type": "assistant", "message": {"content": []}}) + "\n"
-                      + json.dumps({"type": "result", "is_error": False, "result": "", "structured_output": result}),
-            "opencode": json.dumps({"type": "text", "part": {"text": text}}),
+                      + json.dumps({"type": "result", "is_error": False, "result": "", "structured_output": result,
+                                    "session_id": "claude-1"}),
+            "opencode": json.dumps({"type": "text", "sessionID": "ses_1", "part": {"text": text}}),
         }
+        sessions = {"claude": "claude-1", "opencode": "ses_1"}
         for executor, output in outputs.items():
             with patch.object(board_module, "stream", return_value=output) as stream:
-                self.assertEqual(board_module.execute(executor, "prompt", {}, Path("."), 60, Path("log")), result)
+                self.assertEqual(board_module.execute(executor, "prompt", {}, Path("."), 60, Path("log")),
+                                 (result, sessions[executor]))
                 self.assertEqual(stream.call_args.args[0][0], executor)
+                board_module.execute(executor, "prompt", {}, Path("."), 60, Path("log"), resume="old")
+                args = stream.call_args.args[0]
+                self.assertEqual(args[args.index("old") - 1], "--resume" if executor == "claude" else "--session")
+
+        def codex(args, cwd, timeout, log, stdin=None, env=None):
+            Path(args[args.index("--output-last-message") + 1]).write_text(json.dumps(result), encoding="utf-8")
+            return json.dumps({"type": "thread.started", "thread_id": "thread-1"})
+
+        with patch.object(board_module, "stream", side_effect=codex) as stream:
+            self.assertEqual(board_module.execute("codex", "prompt", {}, Path("."), 60, Path("log")),
+                             (result, "thread-1"))
+            board_module.execute("codex", "prompt", {}, Path("."), 60, Path("log"), resume="thread-1")
+            self.assertEqual(stream.call_args.args[0][3:5], ["exec", "resume"])
+            self.assertEqual(stream.call_args.args[0][-2:], ["thread-1", "-"])
+
+    def test_implementation_approval_needs_no_agent(self):
+        self.act("start")
+        self.act("approve")
+        self.board.agent = board_module.Board.agent.__get__(self.board)
+        with patch.object(board_module, "execute") as execute:
+            state = self.act("approve")
+        execute.assert_not_called()
+        self.assertEqual(state["stage"], "done", state.get("error"))
+        progress = (self.root / "docs/features/archive/example/progress.md").read_text(encoding="utf-8")
+        self.assertIn("Implementation approved on the board", progress)
+
+    def test_board_runs_each_role_in_its_own_session(self):
+        self.board.agent = board_module.Board.agent.__get__(self.board)
+        calls, script = [], []
+
+        def status(path, value):
+            entries = json.loads((path / board_module.INDEX).read_text(encoding="utf-8"))
+            entries[0]["status"] = value
+            self.write_index(entries, path)
+
+        def planner_design(path):
+            (path / "docs/features/example/feature.md").write_text(SPEC_DELTA, encoding="utf-8")
+            (path / "docs/features/example/sketch.html").write_text("<p>Boceto</p>", encoding="utf-8")
+
+        def implement(text):
+            def write(path):
+                (path / "app.txt").write_text(text, encoding="utf-8")
+                status(path, "implemented")
+            return write
+
+        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=()):
+            role = title.rsplit(" · ", 1)[1]
+            expected, outcome, write, details = script.pop(0)
+            self.assertEqual(role, expected)
+            calls.append((role, resume, prompt))
+            if write:
+                write(Path(path))
+            result = {"outcome": outcome, "summary": f"## {role}", "subject": "feat(app): add feature",
+                      "details": details}
+            return result, resume or f"{role}-{len(calls)}"
+
+        script += [("planner", "design", planner_design, "")]
+        with patch.object(board_module, "execute", side_effect=fake):
+            state = self.act("start")
+            self.assertEqual((state["stage"], state["summary"]), ("design", "## planner"))
+            script += [("planner", "planned", lambda path: status(path, "specified"), ""),
+                       ("implementer", "implemented", implement("first"), ""),
+                       ("validator", "revise", None, "Fix the label"),
+                       ("implementer", "implemented", implement("repaired"), ""),
+                       ("validator", "accept", None, "# Validation\n\n- Verdict: accept")]
+            state = self.act("approve")
+            self.assertEqual(state["stage"], "implementation", state.get("error"))
+            self.assertEqual(state["summary"], "## validator")
+            self.assertEqual((Path(state["path"]) / "app.txt").read_text(), "repaired")
+            self.assertIn("- Verdict: accept", (Path(state["path"]) / "docs/features/example/validation.md").read_text())
+            self.assertTrue(json.loads(self.board.workflow(Path(state["path"]), "revision", "example"))["confirmed"])
+            script += [("implementer", "replan", None, "The export needs a new field"),
+                       ("planner", "design", lambda path: (path / "docs/features/example/progress.md").write_text(
+                           "# Progress\n\nReplanned\n", encoding="utf-8"), "")]
+            state = self.act("revise", "Añade el campo")
+            self.assertEqual(state["stage"], "design", state.get("error"))
+        roles = [(role, resume) for role, resume, _ in calls]
+        self.assertEqual(roles, [("planner", None), ("planner", "planner-1"), ("implementer", None),
+                                 ("validator", None), ("implementer", "implementer-3"), ("validator", None),
+                                 ("implementer", "implementer-3"), ("planner", "planner-1")])
+        self.assertIn("feature-delta/SKILL.md", calls[0][2])
+        self.assertTrue(calls[1][2].startswith("Continue as the planner"))
+        self.assertIn("Fix the label", calls[4][2])
+        self.assertIn("Añade el campo", calls[6][2])
+        self.assertIn("did not implement it", calls[3][2])
+        self.assertEqual(state["sessions"]["planner"], {"id": "planner-1", "uses": 3})
 
     def test_agent_streams_become_readable_steps(self):
         roles = {}
@@ -460,31 +549,6 @@ class BoardTest(unittest.TestCase):
         self.assertEqual((view["agent"]["who"], view["agent"]["what"]), ("Implementador", "Edita Exportador.swift"))
         self.assertEqual([item["what"] for item in view["feed"]][:2],
                          ["Lanza al implementador: Implementer phase 1", "Lanza al validador: Independent validation"])
-
-
-class SessionsTest(unittest.TestCase):
-    def test_planner_and_implementer_sessions_are_kept_for_three_stages(self):
-        def launch(description, child):
-            return json.dumps({"type": "tool_use", "timestamp": 1000, "part": {"tool": "subagent", "state": {
-                "input": {"description": description}, "output": f"sessionID: {child}"}}})
-
-        with tempfile.TemporaryDirectory() as temporary:
-            log = Path(temporary) / "agent.jsonl"
-            state = {}
-            log.write_text("\n".join([launch("Planner: delta", "ses_planner000000001"),
-                                      launch("Implementer phase 1", "ses_implement0000001"),
-                                      launch("Independent validation", "ses_validator0000001")]), encoding="utf-8")
-            board_module.remember_sessions(state, log)
-            self.assertEqual(state["sessions"], {"planner": {"id": "ses_planner000000001", "stages": 1},
-                                                 "implementer": {"id": "ses_implement0000001", "stages": 1}})
-            log.write_text(launch("Implementer repair", "ses_implement0000001"), encoding="utf-8")
-            board_module.remember_sessions(state, log)
-            board_module.remember_sessions(state, log)
-            self.assertEqual(state["sessions"]["implementer"]["stages"], 3)
-            self.assertEqual(state["sessions"]["planner"]["stages"], 1)
-            log.write_text(launch("Implementer repair", "ses_implement0000002"), encoding="utf-8")
-            board_module.remember_sessions(state, log)
-            self.assertEqual(state["sessions"]["implementer"], {"id": "ses_implement0000002", "stages": 1})
 
 
 class ContextTest(unittest.TestCase):

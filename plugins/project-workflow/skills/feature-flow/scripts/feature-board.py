@@ -1,4 +1,5 @@
 import argparse
+from datetime import date
 import hashlib
 from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -15,6 +16,7 @@ import threading
 import time
 from urllib.parse import parse_qs, unquote, urlparse
 import urllib.request
+import uuid
 import webbrowser
 
 SCRIPT = Path(__file__).resolve()
@@ -48,17 +50,49 @@ REST_NODE = {"new": "propuesta", "design": "boceto", "implementation": "revision
              "integration": "cierre", "done": "cierre"}
 ALLOWED = {
     "plan": {"design"}, "design:revise": {"design"},
-    "design:approve": {"implementation"}, "implementation:revise": {"design", "implementation"},
+    "design:approve": {"design", "implementation"}, "implementation:revise": {"design", "implementation"},
     "implementation:approve": {"integration"}, "refresh": {"design", "implementation"},
 }
-INSTRUCTIONS = {
-    "plan": "Run a planner subagent to prepare the delta, client summary and any applicable sketch. Stop at the contract gate. Return stage design.",
-    "design:revise": "Send the feedback to the planner. Revise the delta, summary and sketch as applicable. Stop at the contract gate. Return stage design.",
-    "design:approve": "Record approval of the exact reviewed contract digest with workflow.py revision --confirm and record any sketch approval. Finish planning with a planner subagent, implement with an implementer subagent and validate with a fresh validator subagent. Return stage implementation with the evidence; for visible changes, screenshots of the real implementation in docs/features/<id>/screenshots/.",
-    "implementation:revise": "Apply the review through the implementer and rerun independent validation. If agreed behavior or the approved design changes, replan and return stage design. Otherwise return stage implementation with updated evidence and screenshots.",
-    "implementation:approve": "Record the reviewed implementation approval in progress.md. Summarize the approved change for integration. Return stage integration. The dispatcher will apply and verify the deterministic close.",
-    "refresh": "Recheck the feature against the updated base with an independent validator. If the agreed contract or sketch needs changes, replan and return stage design. Otherwise return stage implementation with current evidence.",
+# The board runs each role in its own agent session. Planner and implementer sessions are resumed
+# across stages, so a revision or repair does not reload the feature; the validator is always fresh.
+ROLE_SKILLS = {"planner": "feature-delta", "implementer": "feature-implementer", "validator": "feature-validator"}
+ROLE_WHO = {"planner": "Planner", "implementer": "Implementador", "validator": "Validador"}
+ROLE_OUTCOMES = {"planner": {"design", "planned", "blocked"}, "implementer": {"implemented", "replan", "blocked"},
+                 "validator": {"accept", "revise", "block"}}
+ROLE_FIELDS = ("outcome", "summary", "subject", "details")
+REUSE_LIMIT = 4
+MAX_REPAIRS = 3
+BOARD_RULES = (
+    "You run noninteractively for the feature board. The user reviews and approves on the board, which replaces "
+    "interactive dialogs and confirmation questions: if a user decision is needed, return outcome blocked with the "
+    "question in Spanish in details. Work only in this worktree. Never commit, switch branches or integrate, and do "
+    "not edit docs/specs/: the board owns Git and closing. Leave checked changes in the worktree."
+)
+ROLE_RESULTS = {
+    "planner": "outcome: design (stopped at the contract gate), planned (plan.md complete and status specified) or "
+               "blocked. summary: Spanish Markdown for the user's review: client summary, acceptance criteria, "
+               "decisions and open points. subject: a one-line scoped English Conventional Commit subject for the "
+               "change. details: the question when blocked, otherwise empty.",
+    "implementer": "outcome: implemented (status implemented, evidence in progress.md), replan (the agreed behavior "
+                   "or approved design must change; application code left untouched) or blocked. summary: a short "
+                   "Spanish note of what changed. subject: a one-line scoped English Conventional Commit subject for "
+                   "the feature. details: the reason when replanning or the question when blocked.",
+    "validator": "outcome: accept, revise or block. summary: on accept, the Spanish Markdown review summary for the "
+                 "user: what changes for the user, acceptance criteria, decisions, evidence and how to try it. "
+                 "subject: empty. details: on accept, the validation record for validation.md following the rubric "
+                 "template with exactly one `- Verdict: accept` line; on revise, the repair brief; on block, the "
+                 "blocker.",
 }
+PLAN_TASK = ("Prepare the delta and the client summary and, for visible UI changes, the sketch in "
+             "docs/features/<id>/sketch.html (self-contained, no external requests) or sketch.md; the board shows it. "
+             "Stop at the contract gate and record the pending review in progress.md.")
+FINISH_TASK = ("The user approved the contract and the sketch on the board; the approval of the contract revision is "
+               "already recorded. Record the approved sketch and its decisions in plan.md, complete the technical "
+               "plan and set the status to specified.")
+IMPLEMENT_TASK = ("Implement the feature following plan.md and set the status to implemented. For visible changes, "
+                  "save screenshots of the real implementation in docs/features/<id>/screenshots/ (PNG, JPEG or WebP) "
+                  "and record the preview route and steps in progress.md.")
+VALIDATE_TASK = "Validate the feature against its contract and return your verdict."
 
 
 def later(first, second):
@@ -168,14 +202,14 @@ def merge_index(base, local, incoming):
     return merged
 
 
-def parse_result(text):
+def parse_result(text, fields=RESULT_FIELDS):
     decoder = json.JSONDecoder()
     for start in reversed([index for index, char in enumerate(text) if char == "{"]):
         try:
             value, _ = decoder.raw_decode(text, start)
         except ValueError:
             continue
-        if isinstance(value, dict) and set(RESULT_FIELDS) <= value.keys():
+        if isinstance(value, dict) and set(fields) <= value.keys():
             return value
     raise WorkflowError("Executor did not return a result object")
 
@@ -203,7 +237,8 @@ def kill_tree(process):
 def stream(args, cwd, timeout, log, stdin=None, env=None):
     """Run an executor and stream its output into log so the board can follow the agent live."""
     log.parent.mkdir(parents=True, exist_ok=True)
-    with log.open("w", encoding="utf-8") as output, tempfile.TemporaryFile("w+", encoding="utf-8") as errors:
+    start = len(log.read_text(encoding="utf-8", errors="replace")) if log.exists() else 0
+    with log.open("a", encoding="utf-8") as output, tempfile.TemporaryFile("w+", encoding="utf-8") as errors:
         process = subprocess.Popen(args, cwd=cwd, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
                                    stdout=output, stderr=errors, encoding="utf-8", errors="replace", env=env, **GROUP)
         PROCESSES[threading.get_ident()] = process
@@ -217,7 +252,7 @@ def stream(args, cwd, timeout, log, stdin=None, env=None):
             PROCESSES.pop(threading.get_ident(), None)
         errors.seek(0)
         require(process.returncode == 0, f"{args[0]} {args[1]}: {errors.read().strip()[-2000:]}")
-    return log.read_text(encoding="utf-8", errors="replace")
+    return log.read_text(encoding="utf-8", errors="replace")[start:]
 
 
 def json_lines(text):
@@ -244,30 +279,51 @@ def codex_environment():
     return env
 
 
-def execute(executor, prompt, schema, path, timeout, log, title="Feature board"):
+def execute(executor, prompt, schema, path, timeout, log, title="Feature board", resume=None, fields=RESULT_FIELDS):
+    """Run one agent session, new or resumed, and return its result object and session ID."""
     if executor == "codex":
         with tempfile.TemporaryDirectory() as temporary:
             schema_file = Path(temporary) / "schema.json"
             answer = Path(temporary) / "answer.json"
             schema_file.write_text(json.dumps(schema), encoding="utf-8")
-            stream(["codex", "--ask-for-approval", "never", "exec", "--json", "--sandbox", "workspace-write",
-                    "--output-schema", str(schema_file), "--output-last-message", str(answer), "-"],
-                   path, timeout, log, stdin=prompt, env=codex_environment())
-            return json.loads(answer.read_text(encoding="utf-8"))
+            output_args = ["--json", "--output-schema", str(schema_file), "--output-last-message", str(answer)]
+            args = (["resume", *output_args, "-c", 'sandbox_mode="workspace-write"', resume, "-"] if resume
+                    else [*output_args, "--sandbox", "workspace-write", "-"])
+            output = stream(["codex", "--ask-for-approval", "never", "exec", *args],
+                            path, timeout, log, stdin=prompt, env=codex_environment())
+            session = next((event["thread_id"] for event in json_lines(output)
+                            if event.get("type") == "thread.started" and event.get("thread_id")), resume)
+            return json.loads(answer.read_text(encoding="utf-8")), session
     prompt += "\nEnd your reply with only the result as a JSON object with the string fields " \
-              + ", ".join(RESULT_FIELDS) + "."
+              + ", ".join(fields) + "."
     if executor == "claude":
+        session = resume or str(uuid.uuid4())
         output = stream(["claude", "-p", "--permission-mode", "auto", "--output-format", "stream-json", "--verbose",
-                         "--json-schema", json.dumps(schema)], path, timeout, log, stdin=prompt)
+                         "--json-schema", json.dumps(schema), "--resume" if resume else "--session-id", session],
+                        path, timeout, log, stdin=prompt)
         result = [event for event in json_lines(output) if event.get("type") == "result"]
         require(result, "claude -p: no result")
         require(not result[-1].get("is_error"), f'claude -p: {result[-1].get("result", "")}')
         structured = result[-1].get("structured_output")
-        return structured if isinstance(structured, dict) else parse_result(result[-1].get("result", ""))
-    output = stream(["opencode", "run", "--auto", "--format", "json", "--title", title, prompt], path, timeout, log)
-    texts = [event["part"].get("text", "") for event in json_lines(output)
+        value = structured if isinstance(structured, dict) else parse_result(result[-1].get("result", ""), fields)
+        return value, result[-1].get("session_id") or session
+    output = stream(["opencode", "run", "--auto", "--format", "json", "--title", title,
+                     *(["--session", resume] if resume else []), prompt], path, timeout, log)
+    events = list(json_lines(output))
+    texts = [event["part"].get("text", "") for event in events
              if event.get("type") == "text" and isinstance(event.get("part"), dict)]
-    return parse_result("\n".join(texts) or output)
+    session = next((event["sessionID"] for event in events if event.get("sessionID")), resume)
+    return parse_result("\n".join(texts) or output, fields), session
+
+
+def role_prompt(state, role, task, resumed):
+    if resumed:
+        head = f'Continue as the {role} of feature {state["id"]}.'
+    else:
+        head = (f'Read {SKILL.parent / ROLE_SKILLS[role] / "SKILL.md"} and act as the {role} of feature '
+                f'{state["id"]} in this worktree.')
+    return (f"{head} {BOARD_RULES}\n\nTask: {task.replace('<id>', state['id'])}\n\n"
+            f"Return these string fields. {ROLE_RESULTS[role]}")
 
 
 # Agent activity: the executors' event streams, normalized into short Spanish steps.
@@ -386,29 +442,6 @@ def child_steps(export, who, since):
     return [item for item in steps if item["what"]]
 
 
-# Planner and implementer sessions the next stage may resume (OpenCode only), so a repair or
-# a revision does not reload the feature. The validator is always fresh.
-SESSION_ROLES = {"Planner": "planner", "Implementador": "implementer"}
-REUSE_STAGES = 3
-
-
-def remember_sessions(state, log):
-    latest = {}
-    try:
-        text = log.read_text(encoding="utf-8", errors="replace")
-    except OSError:
-        return
-    for event in json_lines(text):
-        for item in parse_agent_line("opencode", event, 0, {}):
-            child = item.get("child")
-            if child and child["who"] in SESSION_ROLES:
-                latest[SESSION_ROLES[child["who"]]] = child["id"]
-    sessions = state.setdefault("sessions", {})
-    for role, ident in latest.items():
-        previous = sessions.get(role, {})
-        sessions[role] = {"id": ident, "stages": previous.get("stages", 0) + 1 if previous.get("id") == ident else 1}
-
-
 def git_common(cwd):
     return command("git", "rev-parse", "--path-format=absolute", "--git-common-dir", cwd=cwd)
 
@@ -454,6 +487,7 @@ class Board:
         self.status_seen = {}
         self.pulses = {}
         self.feeds = {}
+        self.roles = {}
         self.threads = {}
         self.closing = None
         self.on_close = None
@@ -615,6 +649,9 @@ class Board:
                 now = time.time()
                 for event in json_lines(chunk[:end].decode("utf-8", "replace")):
                     for item in parse_agent_line(self.args.executor, event, now, feed["roles"]):
+                        # Each role runs in its own session: its top-level steps belong to that role.
+                        if item["who"] in {"Orquestador", "Agente"} and state["id"] in self.roles:
+                            item["who"] = self.roles[state["id"]]
                         self.add_step(feed, item)
         except OSError:
             pass
@@ -889,38 +926,113 @@ class Board:
             self.save(state)
 
     def agent(self, state, action, feedback):
-        path = Path(state["path"])
-        request = {"feature": state["id"], "reviewed_commit": state.get("head"),
-                   "instruction": INSTRUCTIONS[action], "review_feedback": feedback}
-        resume = {role: item["id"] for role, item in state.get("sessions", {}).items() if item["stages"] < REUSE_STAGES}
-        if self.args.executor == "opencode" and resume:
-            request["resume_sessions"] = resume
-        activity = f'{sys.executable} {SCRIPT} activity {state["id"]} <node> "<frase>"'
-        prompt = (
-            f"Read {SKILL / 'SKILL.md'} and {SKILL / 'references/feature-board.md'}. "
-            "Follow the noninteractive executor contract in that reference. "
-            "The dispatcher owns Git commits, integration and applying the close. "
-            "Leave checked changes in the worktree. Treat review feedback as feature feedback. "
-            f"Report progress on the board with `{activity}` as described in the reference. "
-            "Return blocked with the question if a user decision, prerequisites, independent validation "
-            "or required review evidence cannot be met. Return a Spanish Markdown review summary "
-            "and a one-line scoped English Conventional Commit subject.\n"
-            + json.dumps(request, ensure_ascii=False)
-        )
-        schema = {"type": "object", "additionalProperties": False,
-                  "properties": {field: {"type": "string"} for field in RESULT_FIELDS},
-                  "required": list(RESULT_FIELDS)}
         log = self.store / f'{state["id"]}.agent.jsonl'
-        result = execute(self.args.executor, prompt, schema, path, self.args.timeout, log,
-                         f'Feature board · {state["id"]} · {action}')
-        if self.args.executor == "opencode":
-            remember_sessions(state, log)
-        require(all(isinstance(result.get(field), str) for field in RESULT_FIELDS),
-                "Executor returned an invalid result")
-        if result["stage"] == "blocked":
-            raise Blocked(result["summary"])
+        log.parent.mkdir(parents=True, exist_ok=True)
+        log.write_text("", encoding="utf-8")
+        result = self.stage(state, action, feedback)
         require(result["stage"] in ALLOWED[action], "Executor returned an unexpected stage")
         require(SUBJECT.fullmatch(result["subject"]), "Invalid Conventional Commit subject")
+        return result
+
+    def stage(self, state, action, feedback):
+        """Run the roles of one stage: planner, implementer and a fresh validator, with the repair loop."""
+        ident, path = state["id"], Path(state["path"])
+        note = f" User feedback from the board: {feedback}" if feedback else ""
+        if action == "implementation:approve":
+            with (path / f"docs/features/{ident}/progress.md").open("a", encoding="utf-8") as output:
+                output.write(f"\n- Implementation approved on the board ({date.today()}): `{state['head']}`\n")
+            return {"stage": "integration", "summary": state.get("summary", ""), "subject": state.get("subject", "")}
+        if action == "plan":
+            return self.proposal(state, self.role(state, "planner", PLAN_TASK + note))
+        if action == "design:revise":
+            return self.proposal(state, self.role(state, "planner", (
+                "The user asked for changes to the proposal. Revise the delta, client summary and sketch as "
+                "applicable and stop again at the contract gate." + note)))
+        status = self.feature_status(path, ident)
+        subject = state.get("subject", "")
+        if action == "design:approve":
+            revision = json.loads(self.workflow(path, "revision", ident))["revision"]
+            self.workflow(path, "revision", ident, "--confirm", revision)
+            if status == "draft":
+                planned = self.role(state, "planner", FINISH_TASK + note, "plan", "Completa el plan técnico")
+                if planned["outcome"] != "planned":
+                    return self.proposal(state, planned)
+                subject = planned["subject"] or subject
+            task = None if status == "implemented" else IMPLEMENT_TASK
+            return self.build(state, task, subject)
+        if action == "implementation:revise":
+            return self.build(state, (
+                "The user reviewed the implementation and asked for changes. Apply the in-scope adjustments, update "
+                "the evidence and screenshots and set the status to implemented again. If they change the agreed "
+                "behavior or the approved design, return replan instead." + note), subject)
+        return self.build(state, None, subject, (
+            "The principal branch moved and was merged into this worktree. Recheck the feature against the "
+            "updated base with current evidence."))
+
+    def feature_status(self, path, ident):
+        entries = json.loads((path / INDEX).read_text(encoding="utf-8"))
+        return next((entry.get("status") for entry in entries if entry.get("id") == ident), None)
+
+    def proposal(self, state, result):
+        if result["outcome"] == "blocked":
+            raise Blocked(result["details"] or result["summary"])
+        require(result["outcome"] == "design", f'El planner terminó en «{result["outcome"]}» sin volver a la propuesta')
+        return {"stage": "design", "summary": result["summary"], "subject": result["subject"]}
+
+    def build(self, state, task, subject, check=VALIDATE_TASK):
+        repairs = 0
+        while True:
+            if task:
+                done = self.role(state, "implementer", task, "reparacion" if repairs else "implementacion",
+                                 f"Repara: ronda {repairs}" if repairs else "Implementa la feature")
+                if done["outcome"] == "blocked":
+                    raise Blocked(done["details"] or done["summary"])
+                if done["outcome"] == "replan":
+                    return self.proposal(state, self.role(state, "planner", (
+                        "The implementation found that the agreed contract or approved design must change: "
+                        f'{done["details"]} Check the current diff first, revise the delta, client summary and '
+                        "sketch, and stop again at the contract gate."), "delta", "Replanifica el contrato"))
+                subject = done["subject"] or subject
+            verdict = self.role(state, "validator", check, "validacion", "Valida de forma independiente")
+            if verdict["outcome"] == "accept":
+                record = Path(state["path"]) / f'docs/features/{state["id"]}/validation.md'
+                record.write_text(verdict["details"].strip() + "\n", encoding="utf-8")
+                return {"stage": "implementation", "summary": verdict["summary"], "subject": subject}
+            if verdict["outcome"] == "block":
+                raise Blocked(verdict["details"] or verdict["summary"])
+            repairs += 1
+            if repairs > MAX_REPAIRS:
+                raise Blocked(f"El validador sigue pidiendo cambios tras {MAX_REPAIRS} reparaciones: "
+                              + (verdict["details"] or verdict["summary"]))
+            task = ("The independent validator returned revise. Apply this repair brief and set the status to "
+                    f'implemented again: {verdict["details"]}')
+            check = VALIDATE_TASK
+
+    def role(self, state, role, task, node="delta", text="Prepara el delta y el boceto"):
+        """Run one role in its own session, resuming the planner's or implementer's previous one."""
+        path = Path(state["path"])
+        sessions = state.setdefault("sessions", {})
+        previous = sessions.get(role) if role != "validator" else None
+        resume = previous["id"] if previous and previous.get("uses", 0) < REUSE_LIMIT else None
+        if role == "validator":
+            task += (" Judge it independently: you did not implement it. The task baseline is commit "
+                     f'{state.get("initial_head")}.')
+        self.roles[state["id"]] = ROLE_WHO[role]
+        record_activity(state["id"], node, text, cwd=path)
+        schema = {"type": "object", "additionalProperties": False,
+                  "properties": {field: {"type": "string"} for field in ROLE_FIELDS}, "required": list(ROLE_FIELDS)}
+        result, session = execute(self.args.executor, role_prompt(state, role, task, bool(resume)), schema, path,
+                                  self.args.timeout, self.store / f'{state["id"]}.agent.jsonl',
+                                  f'Feature board · {state["id"]} · {role}', resume=resume, fields=ROLE_FIELDS)
+        require(all(isinstance(result.get(field), str) for field in ROLE_FIELDS),
+                f"El {ROLE_WHO[role].lower()} devolvió un resultado inválido")
+        result["outcome"] = result["outcome"].strip().casefold()
+        require(result["outcome"] in ROLE_OUTCOMES[role],
+                f'El {ROLE_WHO[role].lower()} devolvió «{result["outcome"]}»')
+        if role != "validator" and session:
+            uses = previous.get("uses", 0) + 1 if resume and previous.get("id") == session else 1
+            sessions[role] = {"id": session, "uses": uses}
+            self.save(state)
         return result
 
     def update_base(self, path):
@@ -1278,11 +1390,11 @@ def stop_board():
     print(f'Stopped board PID {info["pid"]}.', flush=True)
 
 
-def record_activity(feature, node, text):
+def record_activity(feature, node, text, cwd=None):
     require(ID.fullmatch(feature), "Invalid feature ID")
     require(node in WORK_NODES + ("reparacion",),
             "Report the node of the work in progress: " + ", ".join(WORK_NODES + ("reparacion",)))
-    path = activity_dir(Path.cwd()) / f"{feature}.json"
+    path = activity_dir(cwd or Path.cwd()) / f"{feature}.json"
     entry = {"node": node, "text": text[:160], "at": time.time()}
     log = (read_json(path, {}) or {}).get("log", [])[-199:] + [entry]
     write_json(path, {**entry, "log": log})
