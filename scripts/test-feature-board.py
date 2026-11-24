@@ -75,12 +75,15 @@ class BoardTest(unittest.TestCase):
             raise board_module.Blocked("¿Google o Apple primero?")
         if action == "plan":
             (folder / "feature.md").write_text(SPEC_DELTA, encoding="utf-8")
+            (folder / "sketch.html").write_text("<p>Boceto</p>", encoding="utf-8")
         elif action == "design:revise":
             (folder / "progress.md").write_text(feedback + "\n", encoding="utf-8")
         elif action == "design:approve":
             digest = json.loads(self.board.workflow(path, "revision", "example"))["revision"]
             self.board.workflow(path, "revision", "example", "--confirm", digest)
             (path / "app.txt").write_text("initial", encoding="utf-8")
+            (folder / "screenshots").mkdir()
+            (folder / "screenshots/01-inicio.png").write_bytes(b"\x89PNG\r\n")
             (folder / "validation.md").write_text("- Verdict: accept\n", encoding="utf-8")
             entries = json.loads((path / board_module.INDEX).read_text(encoding="utf-8"))
             entries[0]["status"] = "implemented"
@@ -114,12 +117,14 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(state["branch"], "feature/example")
         self.assertEqual(self.view()["node"], "boceto")
         self.assertEqual(self.view()["status"], "approval")
+        self.assertEqual((self.view()["sketch"], self.view()["screenshots"]), (True, []))
         with self.assertRaises(board_module.WorkflowError):
             self.board.act("example", "revise", "")
         proposal = self.act("revise", "Ajusta el boceto")["head"]
         self.assertNotEqual(proposal, state["head"])
         state = self.act("approve")
         self.assertEqual((state["stage"], self.view()["node"]), ("implementation", "revision"))
+        self.assertEqual((self.view()["sketch"], self.view()["screenshots"]), (False, ["01-inicio.png"]))
         self.assertIn("app.txt", self.board.diff("example"))
         self.assertFalse(self.view()["returned"])
         state = self.act("revise", "Cambia el texto")
@@ -153,6 +158,11 @@ class BoardTest(unittest.TestCase):
                          ["feat(app): add feature", "chore(base): move base", "docs(features): add drafts"])
         self.assertEqual((self.root / "app.txt").read_text(), "revised")
         self.assertTrue((self.root / "docs/specs/example.md").is_file())
+        archived = self.root / "docs/features/archive/example"
+        self.assertTrue((archived / "validation.md").is_file())
+        self.assertFalse((archived / "sketch.html").exists() or (archived / "screenshots").exists())
+        self.assertNotIn("sketch", self.git("log", "--name-only", "--format=", "main"))
+        self.assertNotIn("screenshots", self.git("log", "--name-only", "--format=", "main"))
         self.assertFalse(Path(self.board.worktrees / "example").exists())
         self.assertEqual(self.git("branch", "--list", "feature/example"), "")
         self.assertIn("app.txt", self.board.diff("example"))

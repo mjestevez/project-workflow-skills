@@ -13,7 +13,7 @@ import sys
 import tempfile
 import threading
 import time
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, unquote, urlparse
 import urllib.request
 import webbrowser
 
@@ -25,6 +25,7 @@ ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 SUBJECT = re.compile(r"[a-z]+\([a-z0-9][a-z0-9._/-]*\): [^\r\n]+\Z")
 RESULT_FIELDS = ("stage", "summary", "subject")
 INDEX = "docs/features/feature_list.json"
+IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
 NODES = ("propuesta", "delta", "boceto", "plan", "implementacion", "validacion", "revision", "cierre")
 RUN_NODE = {
     "plan": "delta", "design:revise": "delta", "design:approve": "plan",
@@ -53,8 +54,8 @@ ALLOWED = {
 INSTRUCTIONS = {
     "plan": "Run the planner to prepare the delta, client summary and any applicable sketch. Stop at the contract gate. Return stage design.",
     "design:revise": "Send the feedback to the planner. Revise the delta, summary and sketch as applicable. Stop at the contract gate. Return stage design.",
-    "design:approve": "Record approval of the exact reviewed contract digest with workflow.py revision --confirm and record any sketch approval. Finish planning, implement and independently validate. Return stage implementation with the actual preview or evidence.",
-    "implementation:revise": "Apply the review through the implementer and rerun independent validation. If agreed behavior or the approved design changes, replan and return stage design. Otherwise return stage implementation with updated evidence.",
+    "design:approve": "Record approval of the exact reviewed contract digest with workflow.py revision --confirm and record any sketch approval. Finish planning, implement and independently validate. Return stage implementation with the evidence; for visible changes, screenshots of the real implementation in docs/features/<id>/screenshots/.",
+    "implementation:revise": "Apply the review through the implementer and rerun independent validation. If agreed behavior or the approved design changes, replan and return stage design. Otherwise return stage implementation with updated evidence and screenshots.",
     "implementation:approve": "Record the reviewed implementation approval in progress.md. Summarize the approved change for integration. Return stage integration. The dispatcher will apply and verify the deterministic close.",
     "refresh": "Recheck the feature against the updated base with an independent validator. If the agreed contract or sketch needs changes, replan and return stage design. Otherwise return stage implementation with current evidence.",
 }
@@ -467,7 +468,8 @@ class Board:
                 "id": state["id"], "title": titles.get(state["id"], state.get("title", state["id"])),
                 "node": node, "status": status, "detail": detail, "stage": state["stage"],
                 "summary": state.get("summary", ""), "branch": state["branch"],
-                "sketch": self.sketch(state) is not None, "updated": state.get("updated", 0),
+                "sketch": self.sketch(state) is not None, "screenshots": [shot.name for shot in self.screenshots(state)],
+                "updated": state.get("updated", 0),
                 "trail": self.trail(state), **self.returned(state),
                 "quiet": quiet // 60 if quiet >= QUIET_AFTER else 0, "repairs": self.repairs(state), "editing": editing,
                 **self.agent_view(state),
@@ -682,13 +684,20 @@ class Board:
         return {"returned": False, "reason": ""}
 
     def sketch(self, state):
-        candidates = [Path(state["path"]) / f'docs/features/{state["id"]}',
-                      self.root / f'docs/features/archive/{state["id"]}']
-        for folder in candidates:
-            for name in ("sketch.html", "sketch.md"):
-                if (folder / name).is_file():
-                    return folder / name
-        return None
+        # The sketch only serves the design gate; the final review shows the real result.
+        if state["stage"] not in {"new", "design"} or not state.get("path"):
+            return None
+        folder = Path(state["path"]) / f'docs/features/{state["id"]}'
+        return next((folder / name for name in ("sketch.html", "sketch.md") if (folder / name).is_file()), None)
+
+    def screenshots(self, state):
+        if state["stage"] != "implementation" or not state.get("path"):
+            return []
+        folder = Path(state["path"]) / f'docs/features/{state["id"]}/screenshots'
+        if not folder.is_dir():
+            return []
+        return sorted(shot for shot in folder.iterdir()
+                      if shot.is_file() and not shot.is_symlink() and shot.suffix.lower() in IMAGES)
 
     def diff(self, feature):
         state = self.load(feature)
@@ -1001,7 +1010,7 @@ def handler(board, token):
             data = body if isinstance(body, bytes) else (
                 json.dumps(body, ensure_ascii=False) if kind == "application/json" else body).encode("utf-8")
             self.send_response(status)
-            self.send_header("Content-Type", f"{kind}; charset=utf-8")
+            self.send_header("Content-Type", kind if kind.startswith("image/") else f"{kind}; charset=utf-8")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()
@@ -1024,6 +1033,11 @@ def handler(board, token):
                     return self.reply(200, board.snapshot())
                 if url.path == "/api/events":
                     return self.events()
+                shot = re.fullmatch(r"/api/features/([a-z0-9-]+)/screenshots/([^/]+)", url.path)
+                if shot and ID.fullmatch(shot[1]):
+                    image = next((item for item in board.screenshots(board.load(shot[1])) if item.name == unquote(shot[2])), None)
+                    require(image is not None, "No existe esa captura")
+                    return self.reply(200, image.read_bytes(), IMAGES[image.suffix.lower()])
                 match = re.fullmatch(r"/api/features/([a-z0-9-]+)/(diff|sketch)", url.path)
                 if match and ID.fullmatch(match[1]):
                     if match[2] == "diff":

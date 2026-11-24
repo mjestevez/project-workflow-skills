@@ -133,6 +133,10 @@ main { padding: 8px 24px 32px; position: relative; }
 .notice { border: 1px solid var(--amber); background: rgba(255,197,61,.08); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-size: 14px; white-space: pre-wrap; }
 .notice.err { border-color: var(--red); background: rgba(255,77,109,.08); }
 iframe { width: 100%; height: 70vh; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.shots { display: grid; gap: 16px; }
+.shots figure { margin: 0; }
+.shots img { display: block; max-width: 100%; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
+.shots figcaption { margin-top: 6px; font: 12px var(--mono); color: var(--muted); }
 .d2h-wrapper { font-size: 12px; }
 .d2h-code-linenumber { position: sticky !important; left: 0; z-index: 1; background: #10101c !important; }
 .d2h-code-line { padding: 0 1em !important; }
@@ -316,18 +320,20 @@ function renderPanel(full) {
   $("p-sub").textContent = `${f.id} · ${LABELS[f.node]} · ${BADGES[f.status] || f.status}${f.branch ? " · " + f.branch : ""}`;
   const tabs = [["summary", "Resumen"]];
   if (f.sketch) tabs.push(["sketch", "Boceto"]);
+  if (f.screenshots && f.screenshots.length) tabs.push(["shots", "Capturas"]);
   if (f.branch) tabs.push(["diff", "Diff"]);
   if (f.feed && f.feed.length) tabs.push(["agent", "Agente"]);
   if (f.trail && f.trail.length) tabs.push(["trail", "Historial"]);
   if (!tabs.some(([key]) => key === tab)) tab = "summary";
   $("tabs").innerHTML = tabs.map(([key, label]) => `<button class="tab${key === tab ? " on" : ""}" data-tab="${key}">${label}</button>`).join("");
   $("tabs").querySelectorAll(".tab").forEach((button) => button.onclick = () => { tab = button.dataset.tab; renderPanel(true); });
-  if (full || tab === "summary" || tab === "trail" || tab === "agent") renderBody(f);
+  if (full || tab === "summary" || tab === "trail" || tab === "agent" || (tab === "shots" && $("p-body").dataset.shots !== `${f.id}:${(f.screenshots || []).join("|")}`)) renderBody(f);
   renderFoot(f, full);
 }
 
 async function renderBody(f) {
   const body = $("p-body");
+  body.dataset.shots = tab === "shots" ? `${f.id}:${(f.screenshots || []).join("|")}` : "";
   let notice = "";
   if (f.status === "blocked") notice = `<div class="notice">${esc(f.detail)}</div>`;
   if (f.status === "error") notice = `<div class="notice err">${esc(f.detail)}</div>`;
@@ -349,6 +355,9 @@ async function renderBody(f) {
     const time = (at) => new Date(at * 1000).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
     body.innerHTML = notice + '<ol class="trail">' + f.trail.map((item) => `<li class="${item.event === "repair" ? "repair" : item.kind}"><time>${time(item.at)}</time>
       <b>${item.event === "repair" ? "⟳ " : item.kind === "back" ? "↺ " : ""}${esc(LABELS[item.node])}</b>${item.reason ? `<span class="why">${esc(item.reason)}</span>` : ""}</li>`).join("") + "</ol>";
+  } else if (tab === "shots") {
+    body.innerHTML = notice + '<div class="shots">' + f.screenshots.map((name) =>
+      `<figure><a href="${esc(api(`/api/features/${f.id}/screenshots/${encodeURIComponent(name)}`))}" target="_blank" rel="noopener"><img alt="${esc(name)}" src="${esc(api(`/api/features/${f.id}/screenshots/${encodeURIComponent(name)}`))}"></a><figcaption>${esc(name)}</figcaption></figure>`).join("") + "</div>";
   } else if (tab === "sketch") {
     const response = await fetch(api(`/api/features/${f.id}/sketch`));
     const text = await response.text();

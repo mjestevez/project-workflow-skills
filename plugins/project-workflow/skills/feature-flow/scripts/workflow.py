@@ -5,6 +5,7 @@ import hashlib
 import json
 import os
 import re
+import shutil
 import stat
 import subprocess
 import sys
@@ -16,6 +17,8 @@ BACKGROUND_FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 FEATURES = Path("docs/features")
 INDEX = FEATURES / "feature_list.json"
 SPECS = Path("docs/specs")
+# Review-only artifacts: the sketch and the screenshots die when the feature closes.
+REVIEW_ONLY = {"sketch.html", "sketch.md", "screenshots"}
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 REQUIREMENT = r"[A-Z][A-Z0-9]*-\d{3,}"
 STATUSES = {"draft", "specified", "in_progress", "implemented", "blocked", "done"}
@@ -510,10 +513,21 @@ def inventory(folder):
     require(folder.is_dir(), f"Missing feature folder: {folder}")
     result = {}
     for entry in folder.rglob("*"):
+        if entry.relative_to(folder).parts[0] in REVIEW_ONLY:
+            continue
         safe_path(entry)
         require(entry.is_file() or entry.is_dir(), f"Unsupported artifact: {entry}")
         result[entry.relative_to(folder).as_posix()] = path_hash(entry) if entry.is_file() else "directory"
     return result
+
+
+def discard_review_artifacts(folder):
+    for name in REVIEW_ONLY:
+        path = folder / name
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path)
+        elif path.exists() or path.is_symlink():
+            path.unlink()
 
 
 def journal_path():
@@ -600,6 +614,7 @@ def apply_close(plan):
             continue
         require(path_hash(path) == old, f"Spec changed during close: {path}")
         atomic_write(path, value.encode())
+    discard_review_artifacts(folder)
     if not moved:
         destination = feature_path(plan["id"], True)
         destination.parent.mkdir(exist_ok=True)
@@ -609,8 +624,9 @@ def apply_close(plan):
         old, value = pending[INDEX]
         require(path_hash(safe_path(INDEX)) == old, "Feature index changed during close")
         atomic_write(INDEX, value.encode())
-    _, moved, pending = inspect_close(plan)
+    folder, moved, pending = inspect_close(plan)
     require(moved and not pending, "Close is incomplete")
+    require(not any((folder / name).exists() for name in REVIEW_ONLY), "Review artifacts survived the close")
     return {"closed": plan["id"], "specs": list(plan["specs"]), "awaiting_commit": True}
 
 
