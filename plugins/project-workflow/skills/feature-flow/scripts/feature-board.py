@@ -30,6 +30,13 @@ RUN_NODE = {
     "implementation:revise": "implementacion", "refresh": "validacion",
     "implementation:approve": "cierre", "integrate": "cierre",
 }
+# Nodes an agent may report, and the furthest node each stage can reach. Gates belong to the user.
+WORK_NODES = ("delta", "plan", "implementacion", "validacion", "cierre")
+RUN_END = {
+    "plan": "delta", "design:revise": "delta", "design:approve": "validacion",
+    "implementation:revise": "validacion", "refresh": "validacion",
+    "implementation:approve": "cierre", "integrate": "cierre",
+}
 REST_NODE = {"new": "propuesta", "design": "boceto", "implementation": "revision",
              "integration": "cierre", "done": "cierre"}
 ALLOWED = {
@@ -49,6 +56,14 @@ INSTRUCTIONS = {
 
 def later(first, second):
     return first if NODES.index(first) >= NODES.index(second) else second
+
+
+def clamp(action, start, node):
+    if node not in WORK_NODES:
+        return start
+    end = RUN_END.get(action, "cierre")
+    node = later(node, start)
+    return node if NODES.index(node) <= NODES.index(end) else later(end, start)
 
 
 def entry_kind(previous, node):
@@ -262,8 +277,8 @@ class Board:
             return start, ""
         node = start
         for item in activity.get("log", []):
-            if item["at"] >= state.get("started", 0) and item.get("node") in NODES:
-                node = later(item["node"], node)
+            if item["at"] >= state.get("started", 0):
+                node = clamp(state["running"], node, item.get("node"))
         return node, activity.get("text", "")
 
     def rest_node(self, state):
@@ -274,12 +289,12 @@ class Board:
     def shown_node(self, state):
         return self.live_node(state)[0] if state.get("running") else self.rest_node(state)
 
-    def record(self, state, event, node, reason=""):
+    def record(self, state, event, node, reason="", action=None):
         history = state.setdefault("history", [])
         previous = history[-1]["node"] if history else None
         if event == "start" and history:
             previous = self.rest_node(state)
-        history.append({"at": time.time(), "event": event, "node": node,
+        history.append({"at": time.time(), "event": event, "node": node, "action": action,
                         "kind": entry_kind(previous, node), "reason": reason[:200]})
         del history[:-80]
 
@@ -298,7 +313,7 @@ class Board:
         for item in events:
             if item["event"] == "progress":
                 start = next(start for start in starts if start["at"] == item["job"])
-                node = later(item["node"], reached.get(item["job"], start["node"]))
+                node = clamp(start.get("action"), reached.get(item["job"], start["node"]), item["node"])
                 reached[item["job"]] = node
                 if trail and trail[-1]["node"] == node:
                     trail[-1]["reason"] = item["reason"] or trail[-1]["reason"]
@@ -352,7 +367,7 @@ class Board:
             node = RUN_NODE[job[0]]
             if action in {"answer", "retry"} and state.get("halt_node"):
                 node = state["halt_node"]
-            self.record(state, "start", node, reason)
+            self.record(state, "start", node, reason, job[0])
             state.update(running=job[0], started=time.time(), last=[job[0], job[1]], start_node=node)
             for key in ("error", "blocked", "halt_node"):
                 state.pop(key, None)
@@ -499,7 +514,7 @@ class Board:
                 action = "refresh"
                 state.update(running=action, started=time.time(), start_node=RUN_NODE[action])
                 self.record(state, "start", RUN_NODE[action],
-                            f"{self.base} avanzó: se revalida antes de cerrar")
+                            f"{self.base} avanzó: se revalida antes de cerrar", action)
                 self.save(state)
         agent_head = self.git("rev-parse", "HEAD", cwd=path)
         result = self.agent(state, action, feedback)
@@ -770,7 +785,7 @@ def stop_board():
 
 def record_activity(feature, node, text):
     require(ID.fullmatch(feature), "Invalid feature ID")
-    require(node in NODES, "Unknown node: " + ", ".join(NODES))
+    require(node in WORK_NODES, "Report the node of the work in progress: " + ", ".join(WORK_NODES))
     path = activity_dir(Path.cwd()) / f"{feature}.json"
     entry = {"node": node, "text": text[:160], "at": time.time()}
     log = (read_json(path, {}) or {}).get("log", [])[-199:] + [entry]

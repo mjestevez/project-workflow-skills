@@ -181,6 +181,10 @@ class BoardTest(unittest.TestCase):
         with patch.object(board_module.Path, "cwd", return_value=Path(state["path"])):
             board_module.record_activity("example", "delta", "Cerrando el plan técnico")
             self.assertEqual(self.view()["node"], "plan")
+            with self.assertRaises(board_module.WorkflowError):
+                board_module.record_activity("example", "revision", "Listo para revisar")
+            board_module.record_activity("example", "cierre", "Cerrando antes de tiempo")
+            self.assertEqual(self.view()["node"], "validacion")
             board_module.record_activity("example", "validacion", "Validando la exportación")
         self.assertEqual((self.view()["node"], self.view()["detail"]),
                          ("validacion", "Validando la exportación"))
