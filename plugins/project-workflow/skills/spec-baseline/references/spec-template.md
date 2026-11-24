@@ -1,6 +1,6 @@
 # Functional Spec Template
 
-Use this structure for every `docs/specs/<area>.md`. Write the prose in the repository's document language. Preserve the structural headings `Requirements`, `Known Defects`, and `History`, and the keys `Prefix` and `Status` for the workflow CLI.
+Use this structure for every `docs/specs/<area>.md`. Write the prose in the repository's document language. For new specs, use the structural headings and keys below. The workflow CLI also recognizes `Requisitos`, `Defectos conocidos`, `Historial`, and `Prefijo` in existing specs and preserves those labels when applying a delta.
 
 ```md
 # [Area name]
