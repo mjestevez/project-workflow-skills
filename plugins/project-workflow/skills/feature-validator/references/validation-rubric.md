@@ -105,6 +105,8 @@ The repair brief should not be vague. Prefer "change `init.sh` so it executes `p
 
 On `accept`, return this record for the orchestrator to save as `docs/features/<id>/validation.md` (it is archived with the feature):
 
+The feature board reads the verdict line. Write it exactly as `- Verdict: accept`, once, with no bold, code or trailing notes. Fill in the bracketed placeholders; keep the rest of the structure.
+
 ```md
 # Validation — [feature title]
 

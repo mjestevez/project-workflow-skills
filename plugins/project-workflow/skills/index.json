@@ -23,7 +23,7 @@
     },
     {
       "name": "feature-flow",
-      "version": "c36fb302bbea4625fa8a36b04f11ba9bd9d164ea06b3dd15d70766d01bca1e05",
+      "version": "03ee9adf75eb29b5c1567d5b589bed377f9af73b5e62c002bddf99e3943f06e4",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -55,7 +55,7 @@
     },
     {
       "name": "feature-validator",
-      "version": "69b910a110f01327f7b58a75df9abe83d8dbb9f9599d3ee2ca685b99e5b2b60c",
+      "version": "7b4ff4aa43f1b2248034bac87e38083a2c616ec065ba5cb78c2e7cc26cb7a905",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",

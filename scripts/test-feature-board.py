@@ -82,9 +82,9 @@ class BoardTest(unittest.TestCase):
             digest = json.loads(self.board.workflow(path, "revision", "example"))["revision"]
             self.board.workflow(path, "revision", "example", "--confirm", digest)
             (path / "app.txt").write_text("initial", encoding="utf-8")
-            (folder / "screenshots").mkdir()
+            (folder / "screenshots").mkdir(exist_ok=True)
             (folder / "screenshots/01-inicio.png").write_bytes(b"\x89PNG\r\n")
-            (folder / "validation.md").write_text("- Verdict: accept\n", encoding="utf-8")
+            (folder / "validation.md").write_text(getattr(self, "verdict", "- Verdict: accept\n"), encoding="utf-8")
             entries = json.loads((path / board_module.INDEX).read_text(encoding="utf-8"))
             entries[0]["status"] = "implemented"
             self.write_index(entries, path)
@@ -170,6 +170,30 @@ class BoardTest(unittest.TestCase):
         self.assertTrue(self.view("later")["depends_on"][0]["done"])
         self.board.archive("example")
         self.assertFalse(any(item["id"] == "example" for item in self.board.snapshot()["features"]))
+
+    def test_validation_verdict_tolerates_markup_and_rejects_the_rest(self):
+        accepted = ["- Verdict: accept\n", "- Verdict: **accept**\n", "- Verdict: accept   \n",
+                    "- **Verdict:** Accept\n", "* Verdict: `accept`\n", "- Veredicto: aceptado\n",
+                    "```md\n- Verdict: revise\n```\n- Verdict: accept\n"]
+        for text in accepted:
+            board_module.require_accept(text)
+        rejected = {"# Validation\n": "no tiene la línea",
+                    "- Verdict: revise\n": "línea 1: «- Verdict: revise»",
+                    "- Verdict: block\n": "«- Verdict: block»",
+                    "- Verdict: accept\n- Verdict: revise\n": "2 veredictos (líneas 1, 2)",
+                    "```md\n- Verdict: accept\n```\n": "no tiene la línea"}
+        for text, message in rejected.items():
+            with self.assertRaises(board_module.WorkflowError) as error:
+                board_module.require_accept(text)
+            self.assertIn(message, str(error.exception))
+
+    def test_missing_accept_stops_review_until_fixed(self):
+        self.verdict = "- Verdict: revise\n"
+        state = self.act("start")
+        state = self.act("approve")
+        self.assertIn("«- Verdict: revise»", state["error"])
+        self.verdict = "- Verdict: **accept**\n"
+        self.assertEqual(self.act("retry")["stage"], "implementation")
 
     def test_blocked_question_and_error_retry(self):
         self.block_next = True

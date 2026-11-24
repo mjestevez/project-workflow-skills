@@ -109,7 +109,7 @@ Against the plan's "Durable Documentation Impact":
 
 For each finding that leads to `revise` or `block`, use the finding format in the rubric. For `revise`, also include an `Implementation Repair Brief` that the implementer can execute without this chat.
 
-On `accept`, include a short validation record for the orchestrator to save as `docs/features/<id>/validation.md` (template in the rubric).
+On `accept`, include a short validation record for the orchestrator to save as `docs/features/<id>/validation.md` (template in the rubric). Its verdict line is machine-read: write it exactly as `- Verdict: accept`.
 
 ### 9. Write The Client Summary
 

@@ -115,6 +115,37 @@ def require(condition, message):
         raise WorkflowError(message)
 
 
+VERDICT = re.compile(r"(?:verdict|veredicto)\s*:\s*(.*)", re.I)
+ACCEPT = {"accept", "aceptar", "aceptado", "aceptada"}
+
+
+def validation_verdicts(text):
+    """List (line number, line, verdict) in validation.md, ignoring Markdown emphasis and fenced examples."""
+    verdicts, fence = [], None
+    for number, line in enumerate(text.splitlines(), 1):
+        marker = re.match(r" {0,3}(`{3,}|~{3,})", line)
+        if marker:
+            run = marker[1]
+            fence = run if fence is None else (None if run[0] == fence[0] and len(run) >= len(fence) else fence)
+            continue
+        item = None if fence else re.fullmatch(r"\s*[-*+]\s+(.*)", line)
+        match = item and VERDICT.fullmatch(re.sub(r"[*_`]", "", item[1]).strip())
+        if match:
+            word = re.match(r"[^\W\d_]*", match[1].strip().casefold())[0]
+            verdicts.append((number, line.strip(), "accept" if word in ACCEPT else word or match[1].strip()))
+    return verdicts
+
+
+def require_accept(text):
+    expected = "«- Verdict: accept»"
+    verdicts = validation_verdicts(text)
+    require(verdicts, f"validation.md no tiene la línea del veredicto. Esperada: {expected}")
+    require(len(verdicts) == 1, f"validation.md tiene {len(verdicts)} veredictos (líneas "
+            f"{', '.join(str(number) for number, _, _ in verdicts)}); debe haber uno solo: {expected}")
+    number, line, verdict = verdicts[0]
+    require(verdict == "accept", f"validation.md, línea {number}: «{line}»; se esperaba {expected}")
+
+
 def command(*args, cwd, stdin=None, timeout=120):
     result = subprocess.run(
         args, cwd=cwd, input=stdin, capture_output=True, encoding="utf-8",
@@ -936,10 +967,12 @@ class Board:
             delta = json.loads(self.workflow(path, "check-delta", state["id"]))
             validation = delta["revision"] if stage == "implementation" else None
         if stage == "implementation":
-            review = path / f'docs/features/{state["id"]}/validation.md'
-            require(current.get("status") == "implemented" and review.is_file()
-                    and re.search(r"^- Verdict: accept\s*$", review.read_text(encoding="utf-8"), re.M),
-                    "Implementation review requires an implemented feature and validation record")
+            require(current.get("status") == "implemented",
+                    f'La feature está en «{current.get("status")}»; la revisión de implementación requiere '
+                    f'«implemented» en {INDEX}')
+            review = f'docs/features/{state["id"]}/validation.md'
+            require((path / review).is_file(), f"Falta {review} (registro del validador)")
+            require_accept((path / review).read_text(encoding="utf-8"))
             require(json.loads(self.workflow(path, "revision", state["id"]))["confirmed"],
                     "The implementation contract has no current approval")
         self.git("add", "--all", cwd=path)
