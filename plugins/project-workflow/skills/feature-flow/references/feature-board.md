@@ -11,7 +11,7 @@ python3 /path/to/feature-flow/scripts/feature-board.py --executor claude --base 
 ```
 
 - `--base`: the principal branch resolved from the project's instructions. Without it, the board uses `develop`, then `main`, then `master`.
-- `--executor`: the agent CLI of the current host (`codex`, `claude` or `opencode`). `codex` runs `codex exec` in a workspace-write sandbox, `claude` runs `claude -p` in auto permission mode and `opencode` runs `opencode run --auto`. The CLI must be installed and authenticated.
+- `--executor`: the agent CLI of the current host (`codex`, `claude` or `opencode`). `codex` runs `codex exec` in a workspace-write sandbox, `claude` runs `claude -p` in auto permission mode and `opencode` runs `opencode run --auto`. The CLI must be installed and authenticated. On Windows, the board starts Codex in standalone mode and excludes Codex Desktop's bundled PowerShell from the executor's search path so Codex can use PowerShell installed on the system.
 - `--push`: push the principal branch after each integration. Pass it when the project's push policy pushes after final checks.
 - `--worktrees`: folder for the feature worktrees. Defaults to a sibling folder named after the checkout with a `-worktrees` suffix.
 - `--jobs` (2) and `--timeout` (3600 s) limit concurrent stages and the duration of each one.
