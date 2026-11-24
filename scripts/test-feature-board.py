@@ -1,6 +1,7 @@
 import importlib.util
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -462,7 +463,12 @@ class BoardTest(unittest.TestCase):
             calls.append((role, resume, prompt))
             if write:
                 write(Path(path))
-            result = {"outcome": outcome, "summary": f"## {role}", "subject": "feat(app): add feature",
+            summaries = {"planner": "### Decisiones del plan\n\n- Reusar el exportador",
+                         "implementer": "### Cómo probarlo\n\n- ./init.sh\n\n### Qué se ha hecho a nivel técnico"
+                                        "\n\n- Nuevo campo",
+                         "validator": "### Validación\n\n- accept\n\n### Qué cambia para el usuario\n\n- Exporta"}
+            result = {"outcome": outcome, "summary": summaries[role] if outcome in {"planned", "implemented", "accept"}
+                      else f"## {role}", "subject": "feat(app): add feature",
                       "details": details}
             return result, resume or f"{role}-{len(calls)}"
 
@@ -477,7 +483,10 @@ class BoardTest(unittest.TestCase):
                        ("validator", "accept", None, "# Validation\n\n- Verdict: accept")]
             state = self.act("approve")
             self.assertEqual(state["stage"], "implementation", state.get("error"))
-            self.assertEqual(state["summary"], "## validator")
+            self.assertEqual(re.findall(r"^### (.+)$", state["summary"], re.M),
+                             ["Qué cambia para el usuario", "Qué se ha hecho a nivel técnico", "Decisiones del plan",
+                              "Validación", "Cómo probarlo"])
+            self.assertIn("- Reusar el exportador", state["summary"])
             self.assertEqual((Path(state["path"]) / "app.txt").read_text(), "repaired")
             self.assertIn("- Verdict: accept", (Path(state["path"]) / "docs/features/example/validation.md").read_text())
             self.assertTrue(json.loads(self.board.workflow(Path(state["path"]), "revision", "example"))["confirmed"])

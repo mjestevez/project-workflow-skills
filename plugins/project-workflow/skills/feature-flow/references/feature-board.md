@@ -41,7 +41,9 @@ The board orchestrates each stage itself and runs every role in its own session 
 
 - **Planner** (`feature-delta`): writes the delta, client summary and any sketch, and stops at the proposal gate. It revises them on *Pedir cambios* and, after *Aprobar boceto*, records the approved sketch and completes the technical plan.
 - **Implementer** (`feature-implementer`): implements, saves screenshots of the real result for visible changes and sets `implemented`. It applies the validator's repair brief and the user's review.
-- **Validator** (`feature-validator`): reviews independently and returns `accept`, `revise` or `block`. The board saves the accepted record as `validation.md`, and the validator's summary is what the user reviews on the board.
+- **Validator** (`feature-validator`): reviews independently and returns `accept`, `revise` or `block`. The board saves the accepted record as `validation.md`.
+
+The final review summary joins the three roles' sections: what changes for the user and the acceptance criteria (validator), what was done technically (implementer), the decisions taken during the plan (planner) and during implementation (implementer), the validation (validator) and how to try it (implementer).
 
 The board resumes the planner's and implementer's previous sessions (`claude -p --resume`, `codex exec resume`, `opencode run --session`) so a revision or a repair does not reload the feature. It starts a fresh one after four uses. The validator always gets a new session. The board itself confirms the reviewed contract digest with `revision --confirm` on *Aprobar boceto*, records the implementation approval in `progress.md` on *Aprobar y cerrar* without running an agent, and stops a repair loop after three `revise` verdicts.
 

@@ -62,6 +62,9 @@ ROLE_OUTCOMES = {"planner": {"design", "planned", "blocked"}, "implementer": {"i
 ROLE_FIELDS = ("outcome", "summary", "subject", "details")
 REUSE_LIMIT = 4
 MAX_REPAIRS = 3
+# The final review joins the sections the validator, planner and implementer return, in this order.
+REVIEW_SECTIONS = ("Qué cambia para el usuario", "Criterios de aceptación", "Qué se ha hecho a nivel técnico",
+                   "Decisiones del plan", "Decisiones de implementación", "Validación", "Cómo probarlo")
 BOARD_RULES = (
     "You run noninteractively for the feature board. The user reviews and approves on the board, which replaces "
     "interactive dialogs and confirmation questions: if a user decision is needed, return outcome blocked with the "
@@ -70,15 +73,21 @@ BOARD_RULES = (
 )
 ROLE_RESULTS = {
     "planner": "outcome: design (stopped at the contract gate), planned (plan.md complete and status specified) or "
-               "blocked. summary: Spanish Markdown for the user's review: client summary, acceptance criteria, "
-               "decisions and open points. subject: a one-line scoped English Conventional Commit subject for the "
+               "blocked. summary: when design, Spanish Markdown for the user's review: client summary, acceptance "
+               "criteria, decisions and open points; when planned, a `### Decisiones del plan` section listing the "
+               "technical decisions taken while planning, each with its reason. subject: a one-line scoped English Conventional Commit subject for the "
                "change. details: the question when blocked, otherwise empty.",
     "implementer": "outcome: implemented (status implemented, evidence in progress.md), replan (the agreed behavior "
-                   "or approved design must change; application code left untouched) or blocked. summary: a short "
-                   "Spanish note of what changed. subject: a one-line scoped English Conventional Commit subject for "
+                   "or approved design must change; application code left untouched) or blocked. summary: Spanish "
+                   "Markdown covering the whole feature so far, not only this round, in these sections: "
+                   "`### Qué se ha hecho a nivel técnico` (components, files and approach), `### Decisiones de "
+                   "implementación` (decisions and deviations from the plan, each with its reason) and `### Cómo "
+                   "probarlo` (command, route and steps). subject: a one-line scoped English Conventional Commit subject for "
                    "the feature. details: the reason when replanning or the question when blocked.",
-    "validator": "outcome: accept, revise or block. summary: on accept, the Spanish Markdown review summary for the "
-                 "user: what changes for the user, acceptance criteria, decisions, evidence and how to try it. "
+    "validator": "outcome: accept, revise or block. summary: on accept, Spanish Markdown for the user's final "
+                 "review in these sections: `### Qué cambia para el usuario` (what was actually built, in plain words, "
+                 "and any difference from the confirmed client summary), `### Criterios de aceptación` (each "
+                 "criterion with its result) and `### Validación` (verdict, checks rerun and evidence). "
                  "subject: empty. details: on accept, the validation record for validation.md following the rubric "
                  "template with exactly one `- Verdict: accept` line; on revise, the repair brief; on block, the "
                  "blocker.",
@@ -314,6 +323,25 @@ def execute(executor, prompt, schema, path, timeout, log, title="Feature board",
              if event.get("type") == "text" and isinstance(event.get("part"), dict)]
     session = next((event["sessionID"] for event in events if event.get("sessionID")), resume)
     return parse_result("\n".join(texts) or output, fields), session
+
+
+def review_summary(*parts):
+    """Join role summaries into one review: known sections in REVIEW_SECTIONS order, the rest after them."""
+    found, extra = {}, []
+    for part in parts:
+        pieces = re.split(r"(?m)^#{2,3}[ \t]+", (part or "").strip())
+        if pieces[0].strip():
+            extra.append(pieces[0].strip())
+        for piece in pieces[1:]:
+            title, _, body = piece.partition("\n")
+            title, body = title.strip(), body.strip()
+            key = next((name for name in REVIEW_SECTIONS if name.casefold() == title.casefold()), None)
+            if key:
+                found.setdefault(key, []).append(body)
+            elif body:
+                extra.append(f"### {title}\n\n{body}")
+    known = [f"### {name}\n\n" + "\n\n".join(found[name]) for name in REVIEW_SECTIONS if name in found]
+    return "\n\n".join(known + extra)
 
 
 def role_prompt(state, role, task, resumed):
@@ -957,6 +985,7 @@ class Board:
                 planned = self.role(state, "planner", FINISH_TASK + note, "plan", "Completa el plan técnico")
                 if planned["outcome"] != "planned":
                     return self.proposal(state, planned)
+                state["plan_summary"] = planned["summary"]
                 subject = planned["subject"] or subject
             task = None if status == "implemented" else IMPLEMENT_TASK
             return self.build(state, task, subject)
@@ -993,11 +1022,14 @@ class Board:
                         f'{done["details"]} Check the current diff first, revise the delta, client summary and '
                         "sketch, and stop again at the contract gate."), "delta", "Replanifica el contrato"))
                 subject = done["subject"] or subject
+                state["build_summary"] = done["summary"]
             verdict = self.role(state, "validator", check, "validacion", "Valida de forma independiente")
             if verdict["outcome"] == "accept":
                 record = Path(state["path"]) / f'docs/features/{state["id"]}/validation.md'
                 record.write_text(verdict["details"].strip() + "\n", encoding="utf-8")
-                return {"stage": "implementation", "summary": verdict["summary"], "subject": subject}
+                summary = review_summary(verdict["summary"], state.get("plan_summary", ""),
+                                         state.get("build_summary", ""))
+                return {"stage": "implementation", "summary": summary, "subject": subject}
             if verdict["outcome"] == "block":
                 raise Blocked(verdict["details"] or verdict["summary"])
             repairs += 1
