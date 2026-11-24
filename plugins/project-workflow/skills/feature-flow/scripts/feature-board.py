@@ -169,12 +169,12 @@ def kill_tree(process):
             pass
 
 
-def stream(args, cwd, timeout, log, stdin=None):
+def stream(args, cwd, timeout, log, stdin=None, env=None):
     """Run an executor and stream its output into log so the board can follow the agent live."""
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("w", encoding="utf-8") as output, tempfile.TemporaryFile("w+", encoding="utf-8") as errors:
         process = subprocess.Popen(args, cwd=cwd, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
-                                   stdout=output, stderr=errors, encoding="utf-8", errors="replace", **GROUP)
+                                   stdout=output, stderr=errors, encoding="utf-8", errors="replace", env=env, **GROUP)
         PROCESSES[threading.get_ident()] = process
         try:
             process.communicate(stdin, timeout=timeout)
@@ -199,6 +199,20 @@ def json_lines(text):
             yield value
 
 
+def codex_environment():
+    if os.name != "nt":
+        return None
+    env = os.environ.copy()
+    # Start the standalone sandbox instead of requesting the Desktop package identity.
+    env.pop("CODEX_WINDOWS_REGISTERED_CORE", None)
+    env["PATH"] = os.pathsep.join(
+        directory for directory in env.get("PATH", "").split(os.pathsep)
+        if not re.search(r"[\\/]OpenAI\.CodexPrimaryRuntime\.[^\\/]+[\\/]dependencies[\\/]native[\\/]powershell[\\/]*$",
+                         directory.strip('"'), re.IGNORECASE)
+    )
+    return env
+
+
 def execute(executor, prompt, schema, path, timeout, log, title="Feature board"):
     if executor == "codex":
         with tempfile.TemporaryDirectory() as temporary:
@@ -207,7 +221,7 @@ def execute(executor, prompt, schema, path, timeout, log, title="Feature board")
             schema_file.write_text(json.dumps(schema), encoding="utf-8")
             stream(["codex", "--ask-for-approval", "never", "exec", "--json", "--sandbox", "workspace-write",
                     "--output-schema", str(schema_file), "--output-last-message", str(answer), "-"],
-                   path, timeout, log, stdin=prompt)
+                   path, timeout, log, stdin=prompt, env=codex_environment())
             return json.loads(answer.read_text(encoding="utf-8"))
     prompt += "\nEnd your reply with only the result as a JSON object with the string fields " \
               + ", ".join(RESULT_FIELDS) + "."

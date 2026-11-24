@@ -190,9 +190,10 @@ def sections(text, level):
             for index, (title, start, body) in enumerate(headings)]
 
 
-def heading_section(text, title):
-    matches = [section for section in sections(text, 2) if section[0].casefold() == title.casefold()]
-    require(len(matches) == 1, f"Expected one section: {title}")
+def heading_section(text, *titles):
+    accepted = {title.casefold() for title in titles}
+    matches = [section for section in sections(text, 2) if section[0].casefold() in accepted]
+    require(len(matches) == 1, f"Expected one section: {' or '.join(titles)}")
     return matches[0]
 
 
@@ -257,7 +258,7 @@ def parse_delta(text):
 
 
 def spec_requirements(text):
-    _, _, begin, end = heading_section(text, "Requirements")
+    _, _, begin, end = heading_section(text, "Requirements", "Requisitos")
     body = text[begin:end]
     parts = sections(body, 3)
     requirements = {}
@@ -291,6 +292,10 @@ def read_text(path):
     return content.decode("utf-8").replace("\r\n", "\n") if content is not None else None
 
 
+def spec_prefix(text):
+    return re.search(r"^[-*]\s+(?:Prefix|Prefijo):\s*`?([A-Z][A-Z0-9]*)`?\s*$", text, re.M)
+
+
 def review_delta(ident):
     folder = feature_path(ident)
     contract = safe_path(folder / "feature.md")
@@ -299,7 +304,7 @@ def review_delta(ident):
     reserved = reserved_ids(contract)
     existing_prefixes = {}
     for path in SPECS.glob("*.md"):
-        prefix = re.search(r"^[-*]\s+Prefix:\s*`?([A-Z][A-Z0-9]*)`?\s*$", read_text(safe_path(path)), re.M)
+        prefix = spec_prefix(read_text(safe_path(path)))
         if prefix:
             existing_prefixes[prefix[1]] = path.as_posix()
     added = set()
@@ -314,7 +319,7 @@ def review_delta(ident):
         else:
             require(before is not None, f"Missing spec: {name}")
             _, _, _, requirements = spec_requirements(before)
-            match = re.search(r"^[-*]\s+Prefix:\s*`?([A-Z][A-Z0-9]*)`?\s*$", before, re.M)
+            match = spec_prefix(before)
             require(match, f"Missing prefix: {name}")
             prefix = match[1]
         for req, (operation, _) in changes.items():
@@ -483,7 +488,7 @@ def render_spec(name, before, prefix, purpose, changes, ident, tests, fixed, tod
     if requirements:
         result = re.sub(r"^(- Status:) no requirements implemented yet[ \t]*$", r"\1 active", result, flags=re.M)
     if fixed:
-        _, _, start, end = heading_section(result, "Known Defects")
+        _, _, start, end = heading_section(result, "Known Defects", "Defectos conocidos")
         lines = result[start:end].splitlines(keepends=True)
         for defect in fixed:
             require(isinstance(defect, str) and defect.startswith(("- ", "* ")) and len(defect.splitlines()) == 1,
@@ -495,7 +500,7 @@ def render_spec(name, before, prefix, purpose, changes, ident, tests, fixed, tod
                     f"Multiline defect needs manual review in {name}")
             del lines[index]
         result = result[:start] + "".join(lines) + result[end:]
-    _, _, start, end = heading_section(result, "History")
+    _, _, start, end = heading_section(result, "History", "Historial")
     history = result[start:end].strip()
     require(history.startswith("|") and re.search(r"^\|\s*:?-+", history, re.M), f"Unsupported History table in {name}")
     require(not re.search(rf"^\|[^|]+\|\s*{re.escape(ident)}\s*\|", history, re.M),
