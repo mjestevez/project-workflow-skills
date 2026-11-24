@@ -7,7 +7,7 @@ The board is a local web page where the user follows features through the workfl
 Run [feature-board.py](../scripts/feature-board.py) from the target checkout:
 
 ```sh
-python3 /path/to/feature-flow/scripts/feature-board.py --executor claude --base develop open first-feature second-feature
+python3 /path/to/feature-flow/scripts/feature-board.py --executor claude --base develop open
 ```
 
 - `--base`: the principal branch resolved from the project's instructions. Without it, the board uses `develop`, then `main`, then `master`.
@@ -17,11 +17,11 @@ python3 /path/to/feature-flow/scripts/feature-board.py --executor claude --base 
 - `--jobs` (2) and `--timeout` (3600 s) limit concurrent stages and the duration of each one.
 - `--browser`: also open the board in the system browser.
 
-`open` starts the server in the background when needed, adds the listed features to the board and prints JSON with the URL and its access token, the PID, the log path and any feature that could not be added. Show the URL in the host's built-in browser when there is one, such as the Claude desktop browser pane. Otherwise pass `--browser`. Running `open` again on a running board adds more features. A running board keeps its startup settings; run `stop` and `open` again to change them. State lives under `project-workflow-board/` in the repository's common Git directory.
+`open` starts the server in the background when needed and prints JSON with the URL and its access token, the PID and the log path. Show the URL in the host's built-in browser when there is one, such as the Claude desktop browser pane. Otherwise pass `--browser`. A running board keeps its startup settings; run `stop` and `open` again to change them. State lives under `project-workflow-board/` in the repository's common Git directory.
 
 ## Flow
 
-The board shows only the features added with `open`. Each must be a draft registered on the principal branch, and its unfinished dependencies must be on the board too. A feature starts as soon as it is added: the board creates the worktree and the `feature/<id>` branch from the principal branch and runs the planner. A feature with unfinished dependencies waits in the proposal node and starts on its own once they are integrated.
+The board shows drafts registered on the principal branch in the proposal node. The user starts the ones without unfinished dependencies with *Iniciar*; the others wait there until their dependencies are integrated. Starting a feature creates the worktree and the `feature/<id>` branch from the principal branch.
 
 1. **Delta and sketch.** The planner writes the delta, client summary and any sketch. The feature waits at the sketch approval with a warning.
 2. **Sketch approval.** The user reads the summary, sketch and diff. *Pedir cambios* sends the feedback to the planner. *Aprobar boceto* confirms the contract and starts implementation.

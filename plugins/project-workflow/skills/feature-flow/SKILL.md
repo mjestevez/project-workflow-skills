@@ -29,7 +29,7 @@ All paths are relative to the repository root.
 
 ## Feature board
 
-By default, run features through the board described in [feature-board.md](references/feature-board.md). Resolve the features to run: the IDs the user names, or the next ready feature from `select flow`. Register any feature idea with `feature-propose` first. Open the board from the target checkout with those IDs, the project's principal branch, the agent CLI of the current host as executor and `--push` when the project's push policy pushes after final checks. The features start at once. Show the board in the host's built-in browser when available, such as the Claude desktop browser pane; otherwise pass `--browser`. Give the user the URL and end the turn: the board dispatches each stage, and the user approves on the web.
+By default, run features through the board described in [feature-board.md](references/feature-board.md). Open it from the target checkout with the project's principal branch, the agent CLI of the current host as executor and `--push` when the project's push policy pushes after final checks. Show the board in the host's built-in browser when available, such as the Claude desktop browser pane; otherwise pass `--browser`. Give the user the URL and end the turn: the user starts features on the board, the board dispatches each stage, and the user approves on the web.
 
 Orchestrate in this session only when the user asks to run a feature here, for a single step, dry run or preview, or when no executor CLI is available. When the board's executor invokes this skill, follow the noninteractive executor contract in that reference. It governs the approval channel, the progress reports and who commits.
 

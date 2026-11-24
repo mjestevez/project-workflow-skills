@@ -66,11 +66,13 @@ main { padding: 8px 24px 32px; position: relative; }
 .chip.approval, .chip.blocked { border-color: var(--amber); background: rgba(255,197,61,.08); animation: warn 1.4s ease-in-out infinite; }
 .chip.error { border-color: var(--red); background: rgba(255,77,109,.08); box-shadow: 0 0 14px rgba(255,77,109,.3); }
 .chip.done { border-color: rgba(61,255,158,.5); }
+.chip.ready { border-color: rgba(46,242,255,.45); }
 .chip.waiting { opacity: .55; }
 .badge { font: 10px var(--mono); text-transform: uppercase; letter-spacing: .08em; padding: 2px 6px; border-radius: 6px; margin-top: 7px; display: inline-block; }
 .approval .badge, .blocked .badge { color: #1a1200; background: var(--amber); }
 .error .badge { color: #fff; background: var(--red); }
 .done .badge { color: #00180c; background: var(--green); }
+.ready .badge { color: #001417; background: var(--cyan); }
 .working .badge { color: #fff; background: var(--magenta); }
 .waiting .badge { color: var(--muted); border: 1px solid var(--line); }
 .feed { margin-top: 18px; border: 1px solid var(--line); border-radius: 14px; background: rgba(14,14,24,.7); padding: 12px 16px; font: 13px var(--mono); }
@@ -101,6 +103,8 @@ main { padding: 8px 24px 32px; position: relative; }
 .notice.err { border-color: var(--red); background: rgba(255,77,109,.08); }
 iframe { width: 100%; height: 70vh; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 .d2h-wrapper { font-size: 12px; }
+.d2h-code-linenumber { position: sticky !important; left: 0; z-index: 1; background: #10101c !important; }
+.d2h-code-line { padding: 0 1em !important; }
 .foot { border-top: 1px solid var(--line); padding: 12px 20px 18px; display: flex; flex-direction: column; gap: 10px; }
 textarea { width: 100%; min-height: 80px; resize: vertical; background: var(--panel-2); color: var(--text); border: 1px solid var(--line);
   border-radius: 10px; padding: 10px; font: 14px var(--font); }
@@ -163,7 +167,7 @@ const ICONS = {
   revision: '<circle cx="12" cy="12" r="3"/><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/>',
   cierre: '<path d="M6 3v12M18 9a3 3 0 1 0 0-.01M6 21a3 3 0 1 0 0-.01M18 12c0 4-6 3-12 6"/>',
 };
-const BADGES = { working: "trabajando", approval: "aprobación", blocked: "pregunta", error: "error", done: "cerrada", waiting: "en cola", idle: "pendiente" };
+const BADGES = { working: "trabajando", approval: "aprobación", blocked: "pregunta", error: "error", done: "cerrada", ready: "lista", waiting: "en espera", idle: "pendiente" };
 let state = { features: [], nodes: Object.keys(LABELS) };
 let selected = null, tab = "summary";
 const $ = (id) => document.getElementById(id);
@@ -240,7 +244,7 @@ async function renderBody(f) {
   if (f.status === "blocked") notice = `<div class="notice">${esc(f.detail)}</div>`;
   if (f.status === "error") notice = `<div class="notice err">${esc(f.detail)}</div>`;
   if (tab === "summary") {
-    const summary = f.summary ? DOMPurify.sanitize(marked.parse(f.summary)) : `<p style="color:var(--muted)">${f.status === "waiting" ? `${esc(f.detail)}. Empezará sola en cuanto se cumplan sus dependencias.` : "Todavía no hay resumen."}</p>`;
+    const summary = f.summary ? DOMPurify.sanitize(marked.parse(f.summary)) : `<p style="color:var(--muted)">${f.status === "ready" ? "Lista para empezar. El agente preparará el delta y el boceto." : "Todavía no hay resumen."}</p>`;
     body.innerHTML = notice + `<div class="md">${summary}</div>`;
   } else if (tab === "sketch") {
     const response = await fetch(api(`/api/features/${f.id}/sketch`));
@@ -268,7 +272,7 @@ function renderFoot(f, full) {
   $("p-foot").dataset.key = key;
   const draft = $("feedback")?.value || "";
   let html = "", buttons = "";
-  if (f.status === "waiting") buttons = `<button class="btn" data-act="archive">Quitar de la cola</button>`;
+  if (f.status === "ready") buttons = `<button class="btn hot" data-act="start">Iniciar</button>`;
   if (f.status === "approval") {
     html = `<textarea id="feedback" placeholder="Qué cambiarías (obligatorio para pedir cambios)"></textarea>`;
     buttons = `<button class="btn" data-act="revise">Pedir cambios</button><button class="btn go" data-act="approve">${f.stage === "design" ? "Aprobar boceto" : "Aprobar y cerrar"}</button>`;
@@ -300,6 +304,7 @@ async function act(f, action, button) {
     if (!response.ok) throw new Error(data.error || "No se pudo completar la acción");
     if ($("feedback")) $("feedback").value = "";
     update(data, true);
+    $("p-close").click();
   } catch (error) {
     toast(error.message);
     button.disabled = false;

@@ -93,10 +93,7 @@ class BoardTest(unittest.TestCase):
         return dict(stage=stage, summary=f"## Resumen\n\n{action}", subject="feat(app): add feature")
 
     def act(self, action, feedback="", feature="example"):
-        if action == "start":
-            self.board.enqueue([feature])
-        else:
-            self.board.act(feature, action, feedback)
+        self.board.act(feature, action, feedback)
         self.board.jobs[feature].result()
         return self.board.load(feature)
 
@@ -104,14 +101,9 @@ class BoardTest(unittest.TestCase):
         return next(item for item in self.board.snapshot()["features"] if item["id"] == feature)
 
     def test_feature_goes_through_the_board_and_integrates_linearly(self):
-        self.assertEqual(self.board.snapshot()["features"], [])
-        with self.assertRaises(board_module.WorkflowError):
-            self.board.enqueue(["later"])
-        self.assertEqual(self.board.enqueue(["later", "example"]), ["later", "example"])
-        self.board.jobs["example"].result()
-        state = self.board.load("example")
-        self.assertEqual((self.view("later")["status"], self.view("later")["detail"]), ("waiting", "Espera a example"))
-        self.assertNotIn("other", [item["id"] for item in self.board.snapshot()["features"]])
+        self.assertEqual(self.view()["status"], "ready")
+        self.assertEqual(self.view("later")["status"], "waiting")
+        state = self.act("start")
         self.assertEqual(state["stage"], "design")
         self.assertEqual(state["branch"], "feature/example")
         self.assertEqual(self.view()["node"], "boceto")
@@ -146,9 +138,7 @@ class BoardTest(unittest.TestCase):
         self.assertFalse(Path(self.board.worktrees / "example").exists())
         self.assertEqual(self.git("branch", "--list", "feature/example"), "")
         self.assertIn("app.txt", self.board.diff("example"))
-        self.board.schedule()
-        self.assertEqual(self.board.load("later")["branch"], "feature/later")
-        self.board.jobs["later"].result()
+        self.assertEqual(self.view("later")["status"], "ready")
         self.board.archive("example")
         self.assertFalse(any(item["id"] == "example" for item in self.board.snapshot()["features"]))
 
@@ -169,7 +159,6 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(state["stage"], "implementation")
 
     def test_activity_moves_working_feature(self):
-        self.board.save({"id": "example", "stage": "queued", "base": "main"})
         self.board.register("example")
         state = self.board.load("example")
         state.update(running="design:approve", started=0)
