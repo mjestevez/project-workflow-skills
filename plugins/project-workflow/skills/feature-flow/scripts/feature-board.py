@@ -14,6 +14,7 @@ import tempfile
 import threading
 import time
 from urllib.parse import parse_qs, urlparse
+import urllib.error
 import urllib.request
 import webbrowser
 
@@ -158,6 +159,7 @@ class Board:
         self.locks = {}
         self.jobs = {}
         self.guard = threading.Lock()
+        self.scheduling = threading.Lock()
         self.pool = ThreadPoolExecutor(max_workers=args.jobs)
 
     def git(self, *args, cwd=None):
@@ -198,17 +200,8 @@ class Board:
 
     def snapshot(self):
         states = {state["id"]: state for state in self.states()}
-        entries = self.index()
-        done = {entry["id"] for entry in entries if entry.get("status") == "done"}
+        entries = {entry["id"]: entry for entry in self.index()}
         features = []
-        for entry in entries:
-            if entry["id"] in states or entry.get("status") != "draft":
-                continue
-            missing = [dep for dep in entry.get("depends_on", []) if dep not in done]
-            features.append({"id": entry["id"], "title": entry.get("title", entry["id"]),
-                             "node": "propuesta", "status": "waiting" if missing else "ready",
-                             "detail": "Depende de " + ", ".join(missing) if missing else ""})
-        titles = {entry["id"]: entry.get("title", entry["id"]) for entry in entries}
         for state in states.values():
             activity = read_json(self.activity / f'{state["id"]}.json', {})
             running = state.get("running")
@@ -217,6 +210,12 @@ class Board:
                 if activity.get("at", 0) >= state.get("started", 0) and activity.get("node") in NODES:
                     node = activity["node"]
                 status, detail = "working", activity.get("text", "") if activity.get("at", 0) >= state.get("started", 0) else ""
+            elif state["stage"] == "queued":
+                missing = [dep for dep in entries.get(state["id"], {}).get("depends_on", [])
+                           if entries.get(dep, {}).get("status") != "done"]
+                node = "propuesta"
+                status = "error" if state.get("error") else "waiting"
+                detail = state.get("error") or ("Espera a " + ", ".join(missing) if missing else "En cola")
             else:
                 node = REST_NODE[state["stage"]]
                 if state.get("error"):
@@ -230,10 +229,10 @@ class Board:
                 else:
                     status, detail = "idle", ""
             features.append({
-                "id": state["id"], "title": titles.get(state["id"], state.get("title", state["id"])),
+                "id": state["id"], "title": entries.get(state["id"], {}).get("title", state.get("title", state["id"])),
                 "node": node, "status": status, "detail": detail, "stage": state["stage"],
-                "summary": state.get("summary", ""), "branch": state["branch"],
-                "sketch": self.sketch(state) is not None, "updated": state.get("updated", 0),
+                "summary": state.get("summary", ""), "branch": state.get("branch"),
+                "sketch": "path" in state and self.sketch(state) is not None, "updated": state.get("updated", 0),
             })
         return {"base": self.base, "executor": self.args.executor, "nodes": NODES, "features": features}
 
@@ -255,11 +254,51 @@ class Board:
 
     # Actions
 
+    def enqueue(self, features):
+        index = {entry["id"]: entry for entry in self.index()}
+        added = []
+        with self.guard:
+            active = {state["id"] for state in self.states() if state["stage"] != "done"}
+            for feature in features:
+                require(ID.fullmatch(feature), f"Invalid feature ID: {feature}")
+                if feature in active:
+                    continue
+                entry = index.get(feature)
+                require(entry and entry["status"] == "draft",
+                        f"{feature}: registra la feature como draft en {self.base} antes de iniciarla")
+                pending = [dep for dep in entry["depends_on"] if index.get(dep, {}).get("status") != "done"]
+                outside = [dep for dep in pending if dep not in active and dep not in features]
+                require(not outside, f'{feature}: depende de {", ".join(outside)}, que no está terminada ni en el tablero')
+                self.save({"id": feature, "title": entry.get("title", feature), "stage": "queued",
+                           "base": self.base, "queued": time.time()})
+                active.add(feature)
+                added.append(feature)
+        self.schedule()
+        return added
+
+    def schedule(self):
+        with self.scheduling:
+            self.start_ready()
+
+    def start_ready(self):
+        index = {entry["id"]: entry for entry in self.index()}
+        for state in sorted(self.states(), key=lambda item: item.get("queued", 0)):
+            if state["stage"] != "queued" or state.get("running") or state.get("error"):
+                continue
+            if all(index.get(dep, {}).get("status") == "done"
+                   for dep in index.get(state["id"], {}).get("depends_on", [])):
+                try:
+                    self.act(state["id"], "start")
+                except (WorkflowError, OSError) as error:
+                    state = self.load(state["id"])
+                    state["error"] = str(error)
+                    self.save(state)
+
     def act(self, feature, action, feedback=""):
         with self.guard:
             task = self.jobs.get(feature)
             require(task is None or task.done(), "La feature ya está trabajando")
-            if action == "start":
+            if action == "start" or (action == "retry" and self.load(feature)["stage"] == "queued"):
                 self.register(feature)
                 job = ("plan", "", False)
             else:
@@ -292,7 +331,7 @@ class Board:
 
     def register(self, feature):
         require(ID.fullmatch(feature), "Invalid feature ID")
-        require(not self.state_path(feature).exists(), "La feature ya está en el tablero")
+        require(self.load(feature)["stage"] == "queued", "La feature ya está en marcha")
         index = {entry["id"]: entry for entry in self.index()}
         require(feature in index and index[feature]["status"] == "draft",
                 f"Registra la feature como draft en {self.base} antes de iniciarla")
@@ -303,8 +342,9 @@ class Board:
         path.parent.mkdir(parents=True, exist_ok=True)
         self.git("worktree", "add", "-b", branch, str(path), self.base)
         head = self.git("rev-parse", "HEAD", cwd=path)
-        self.save({"id": feature, "title": index[feature].get("title", feature), "path": str(path),
-                   "branch": branch, "stage": "new", "base": self.base, "initial_head": head, "head": head})
+        state = self.load(feature)
+        state.update(path=str(path), branch=branch, stage="new", initial_head=head, head=head)
+        self.save(state)
 
     def run(self, feature, action, feedback, resume):
         lock = self.locks.setdefault(feature, threading.Lock())
@@ -495,7 +535,8 @@ class Board:
 
     def archive(self, feature):
         state = self.load(feature)
-        require(state["stage"] == "done", "Solo se pueden quitar features cerradas")
+        require(state["stage"] in {"done", "queued"} and not state.get("running"),
+                "Solo se pueden quitar features cerradas o en cola")
         self.state_path(feature).unlink()
         (self.activity / f"{feature}.json").unlink(missing_ok=True)
 
@@ -556,6 +597,8 @@ def handler(board, token):
                 payload = json.loads(self.rfile.read(length) or b"{}") if length else {}
                 if match[2] == "archive":
                     board.archive(match[1])
+                elif match[2] == "start":
+                    board.enqueue([match[1]])
                 else:
                     board.act(match[1], match[2], str(payload.get("feedback", "")))
                 return self.reply(200, board.snapshot())
@@ -612,6 +655,15 @@ def serve(args):
             "base": board.base, "executor": args.executor, "root": str(board.root)}
     write_json(info_path, info)
     signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown).start())
+
+    def scheduler():
+        while True:
+            time.sleep(3)
+            try:
+                board.schedule()
+            except (WorkflowError, OSError, subprocess.SubprocessError, ValueError) as error:
+                print(f"scheduler: {error}", file=sys.stderr, flush=True)
+    threading.Thread(target=scheduler, daemon=True).start()
     print(f"Board at {board_url(info)}", flush=True)
     try:
         server.serve_forever()
@@ -654,9 +706,20 @@ def open_board(args):
             require(time.monotonic() < deadline, f"The board did not start. Log: {log}")
             time.sleep(0.1)
     url = board_url(info)
-    if not args.no_browser:
+    errors = []
+    for feature in args.feature:
+        request = urllib.request.Request(
+            f'http://127.0.0.1:{info["port"]}/api/features/{feature}/start', data=b"{}", method="POST",
+            headers={"X-Board-Token": info["token"], "Content-Type": "application/json"})
+        try:
+            urllib.request.urlopen(request, timeout=30).close()
+        except urllib.error.HTTPError as error:
+            errors.append(json.loads(error.read() or b"{}").get("error", str(error)))
+    if args.browser:
         webbrowser.open(url)
-    print(json.dumps({"url": url, "pid": info["pid"], "log": str(store / "board.log")}), flush=True)
+    print(json.dumps({"url": url, "pid": info["pid"], "log": str(store / "board.log"), "errors": errors},
+                     ensure_ascii=False), flush=True)
+    require(not errors, "Some features could not be added to the board")
 
 
 def stop_board():
@@ -691,9 +754,9 @@ def main():
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--timeout", type=int, default=3600)
     parser.add_argument("--port", type=int, default=0)
-    parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--browser", action="store_true", help="Also open the board in the system browser")
     actions = parser.add_subparsers(dest="action", required=True)
-    actions.add_parser("open")
+    actions.add_parser("open").add_argument("feature", nargs="*", help="Features to run")
     actions.add_parser("serve")
     actions.add_parser("stop")
     activity = actions.add_parser("activity")
