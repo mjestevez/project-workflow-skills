@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "project-workflow",
-  "version": "0.5.1",
+  "version": "0.5.2",
   "description": "Guide project discovery, prepare a minimal harness, and plan, implement and independently validate one feature at a time.",
   "author": { "name": "mjestevez" },
   "repository": "https://github.com/mjestevez/project-workflow-skills",
