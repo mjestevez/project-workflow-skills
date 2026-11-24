@@ -148,19 +148,41 @@ def parse_result(text):
     raise WorkflowError("Executor did not return a result object")
 
 
+# Executor processes by the thread that runs them, so the board can stop them when it closes.
+PROCESSES = {}
+GROUP = ({"creationflags": BACKGROUND_FLAGS | subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt"
+         else {"start_new_session": True})
+
+
+def kill_tree(process):
+    """Stop an executor and everything it started (OpenCode also stops its subagents)."""
+    if process.poll() is not None:
+        return
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True,
+                       creationflags=BACKGROUND_FLAGS)
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+
+
 def stream(args, cwd, timeout, log, stdin=None):
     """Run an executor and stream its output into log so the board can follow the agent live."""
     log.parent.mkdir(parents=True, exist_ok=True)
     with log.open("w", encoding="utf-8") as output, tempfile.TemporaryFile("w+", encoding="utf-8") as errors:
         process = subprocess.Popen(args, cwd=cwd, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
-                                   stdout=output, stderr=errors, encoding="utf-8", errors="replace",
-                                   creationflags=BACKGROUND_FLAGS)
+                                   stdout=output, stderr=errors, encoding="utf-8", errors="replace", **GROUP)
+        PROCESSES[threading.get_ident()] = process
         try:
             process.communicate(stdin, timeout=timeout)
         except subprocess.TimeoutExpired:
-            process.kill()
+            kill_tree(process)
             process.wait()
             raise WorkflowError(f"{args[0]}: la etapa superó {timeout} s")
+        finally:
+            PROCESSES.pop(threading.get_ident(), None)
         errors.seek(0)
         require(process.returncode == 0, f"{args[0]} {args[1]}: {errors.read().strip()[-2000:]}")
     return log.read_text(encoding="utf-8", errors="replace")
@@ -363,6 +385,9 @@ class Board:
         self.status_seen = {}
         self.pulses = {}
         self.feeds = {}
+        self.threads = {}
+        self.closing = None
+        self.on_close = None
         self.pool = ThreadPoolExecutor(max_workers=args.jobs)
 
     def git(self, *args, cwd=None):
@@ -454,7 +479,8 @@ class Board:
                 for dep in by_id.get(feature["id"], {}).get("depends_on", [])]
             feature["blocks"] = [entry["id"] for entry in entries
                                  if feature["id"] in entry.get("depends_on", []) and entry.get("status") != "done"]
-        return {"base": self.base, "executor": self.args.executor, "nodes": NODES, "features": features}
+        return {"base": self.base, "executor": self.args.executor, "nodes": NODES, "features": features,
+                "closing": self.closing}
 
     def activity_of(self, feature):
         return read_json(self.activity / f"{feature}.json", {})
@@ -673,7 +699,30 @@ class Board:
 
     # Actions
 
+    def busy(self):
+        return any(not task.done() for task in self.jobs.values())
+
+    def close(self, mode):
+        """Close the board after the running stages finish, or now by stopping their agents."""
+        require(mode in {"idle", "now", "cancel"}, "Modo de cierre desconocido")
+        if mode == "cancel":
+            self.closing = None
+            return
+        self.closing = mode
+        if mode == "now":
+            for feature, ident in list(self.threads.items()):
+                if ident in PROCESSES:
+                    kill_tree(PROCESSES[ident])
+        threading.Thread(target=self.finish_closing, daemon=True).start()
+
+    def finish_closing(self):
+        while self.closing and self.busy():
+            time.sleep(0.3)
+        if self.closing and self.on_close:
+            self.on_close()
+
     def act(self, feature, action, feedback=""):
+        require(not self.closing, "El tablero se está cerrando")
         with self.guard:
             task = self.jobs.get(feature)
             require(task is None or task.done(), "La feature ya está trabajando")
@@ -732,6 +781,7 @@ class Board:
 
     def run(self, feature, action, feedback, resume):
         lock = self.locks.setdefault(feature, threading.Lock())
+        self.threads[feature] = threading.get_ident()
         with lock:
             state = self.load(feature)
             try:
@@ -750,6 +800,9 @@ class Board:
                 state["halt_node"] = self.live_node(state)[0]
             except (WorkflowError, OSError, subprocess.SubprocessError, ValueError) as error:
                 state["error"] = str(error)
+                if self.closing == "now":
+                    state["error"] = ("Detenida al cerrar el tablero. Su trabajo sigue en el worktree: "
+                                      "Reintentar lo continúa.")
                 state["halt_node"] = self.live_node(state)[0]
                 print(f"{feature}: {error}", file=sys.stderr, flush=True)
             self.observe_status(state)
@@ -988,12 +1041,14 @@ def handler(board, token):
             if not self.authorized(url):
                 return self.reply(403, {"error": "Token no válido"})
             match = re.fullmatch(r"/api/features/([a-z0-9-]+)/(start|approve|revise|answer|retry|archive)", url.path)
-            if not match or not ID.fullmatch(match[1]):
+            if url.path != "/api/close" and (not match or not ID.fullmatch(match[1])):
                 return self.reply(404, {"error": "No encontrado"})
             try:
                 length = int(self.headers.get("Content-Length") or 0)
                 payload = json.loads(self.rfile.read(length) or b"{}") if length else {}
-                if match[2] == "archive":
+                if url.path == "/api/close":
+                    board.close(str(payload.get("mode", "idle")))
+                elif match[2] == "archive":
                     board.archive(match[1])
                 else:
                     board.act(match[1], match[2], str(payload.get("feedback", "")))
@@ -1050,7 +1105,8 @@ def serve(args):
     info = {"pid": os.getpid(), "port": server.server_address[1], "token": token,
             "base": board.base, "executor": args.executor, "root": str(board.root)}
     write_json(info_path, info)
-    signal.signal(signal.SIGTERM, lambda *_: threading.Thread(target=server.shutdown).start())
+    board.on_close = lambda: threading.Thread(target=server.shutdown).start()
+    signal.signal(signal.SIGTERM, lambda *_: board.close("now"))
 
     def watch_agents():
         while True:
@@ -1114,7 +1170,21 @@ def stop_board():
     if not alive(info):
         print("The board is not running.", flush=True)
         return
-    os.kill(info["pid"], signal.SIGTERM)
+    request = urllib.request.Request(
+        f'http://127.0.0.1:{info["port"]}/api/close', data=json.dumps({"mode": "now"}).encode(), method="POST",
+        headers={"X-Board-Token": info["token"], "Content-Type": "application/json"})
+    try:
+        urllib.request.urlopen(request, timeout=10).close()
+    except OSError:
+        # The board may close before it finishes answering; only force it if it is still up.
+        if alive(info):
+            try:
+                os.kill(info["pid"], signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+    deadline = time.monotonic() + 15
+    while alive(info) and time.monotonic() < deadline:
+        time.sleep(0.2)
     print(f'Stopped board PID {info["pid"]}.', flush=True)
 
 

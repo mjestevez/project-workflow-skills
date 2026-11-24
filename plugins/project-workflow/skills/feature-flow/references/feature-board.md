@@ -17,7 +17,9 @@ python3 /path/to/feature-flow/scripts/feature-board.py --executor claude --base 
 - `--jobs` (2) and `--timeout` (3600 s) limit concurrent stages and the duration of each one.
 - `--browser`: also open the board in the system browser.
 
-`open` starts the server in the background when needed and prints JSON with the URL and its access token, the PID and the log path. Show the URL in the host's built-in browser when there is one, such as the Claude desktop browser pane. Otherwise pass `--browser`. A running board keeps its startup settings; run `stop` and `open` again to change them. State lives under `project-workflow-board/` in the repository's common Git directory.
+`open` starts the server in the background when needed and prints JSON with the URL and its access token, the PID and the log path. Show the URL in the host's built-in browser when there is one, such as the Claude desktop browser pane. Otherwise pass `--browser`. A running board keeps its startup settings; run `stop` and `open` again to change them.
+
+Close the board with *Cerrar tablero* or `stop`. With no agent working it closes at once. Otherwise *Esperar y cerrar* blocks new stages and closes when the running ones finish, and can be cancelled meanwhile. *Detener ahora*, which `stop` also uses, stops the running executors with their subagents and closes. Those features keep their worktree and show an error, and *Reintentar* resumes them when the board is opened again. State lives under `project-workflow-board/` in the repository's common Git directory.
 
 ## Flow
 

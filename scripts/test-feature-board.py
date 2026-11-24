@@ -3,6 +3,7 @@ import json
 import os
 from pathlib import Path
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -254,6 +255,49 @@ class BoardTest(unittest.TestCase):
         self.board.save(state)
         self.assertEqual(self.board.resume_node(state, "design:approve", "plan"), "implementacion")
         self.assertEqual(self.board.resume_node(state, "plan", "delta"), "delta")
+
+    def test_close_waits_for_agents_or_stops_them(self):
+        closed, release = threading.Event(), threading.Event()
+        self.board.on_close = closed.set
+
+        def slow_agent(state, action, feedback):
+            release.wait(10)
+            return self.agent(state, action, feedback)
+
+        self.board.agent = slow_agent
+        self.board.act("example", "start")
+        self.board.close("idle")
+        self.assertEqual(self.board.snapshot()["closing"], "idle")
+        with self.assertRaises(board_module.WorkflowError):
+            self.board.act("other", "start")
+        self.assertFalse(closed.wait(0.5))
+        self.board.close("cancel")
+        self.assertIsNone(self.board.snapshot()["closing"])
+        self.board.close("idle")
+        release.set()
+        self.assertTrue(closed.wait(5))
+        self.assertEqual(self.board.load("example")["stage"], "design")
+
+        closed.clear()
+        self.board.closing = None
+
+        def stuck_agent(state, action, feedback):
+            board_module.stream([sys.executable, "-c", "import time; time.sleep(30)"], Path(state["path"]), 60,
+                                self.board.store / "other.agent.jsonl")
+
+        self.board.agent = stuck_agent
+        self.board.act("other", "start")
+        for _ in range(50):
+            if self.board.threads.get("other") in board_module.PROCESSES:
+                break
+            time.sleep(0.1)
+        started = time.time()
+        self.board.close("now")
+        self.assertTrue(closed.wait(5))
+        self.assertLess(time.time() - started, 5)
+        state = self.board.load("other")
+        self.assertIn("Detenida al cerrar el tablero", state["error"])
+        self.assertEqual(self.board.rest_node(state), "delta")
 
     def test_http_requires_token(self):
         token = "secret"

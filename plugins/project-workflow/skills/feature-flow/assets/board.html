@@ -148,6 +148,25 @@ textarea:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 1px
 .btn.go:hover { background: rgba(61,255,158,.1); }
 .btn.hot { border-color: var(--cyan); color: var(--cyan); box-shadow: 0 0 12px rgba(46,242,255,.25); }
 .btn[disabled] { opacity: .5; cursor: progress; }
+.power { margin-left: 4px; padding: 6px 12px; font-size: 13px; border-color: rgba(255,77,109,.5); color: var(--red); }
+.power:hover { border-color: var(--red); box-shadow: 0 0 12px rgba(255,77,109,.35); }
+.banner { position: fixed; top: 0; left: 0; right: 0; z-index: 15; display: none; align-items: center; justify-content: center; gap: 12px;
+  padding: 8px 16px; background: rgba(255,197,61,.12); border-bottom: 1px solid var(--amber); color: var(--amber); font-size: 14px; flex-wrap: wrap; }
+.banner.on { display: flex; }
+.modal { position: fixed; inset: 0; z-index: 30; display: none; place-items: center; background: rgba(4,4,10,.7); padding: 16px; }
+.modal.on { display: grid; }
+.dialog { width: min(520px, 100%); background: var(--panel); border: 1px solid var(--violet); border-radius: 16px; padding: 20px;
+  box-shadow: 0 0 40px rgba(139,92,255,.3); }
+.dialog h2 { margin: 0 0 8px; font-size: 18px; }
+.dialog p { color: var(--muted); font-size: 14px; line-height: 1.55; margin: 0 0 10px; }
+.dialog ul { margin: 0 0 12px; padding-left: 18px; font-size: 14px; }
+.dialog li b { color: var(--magenta); font-weight: 500; }
+.btn.danger { border-color: var(--red); color: var(--red); }
+.btn.danger:hover { background: rgba(255,77,109,.1); }
+.closed { position: fixed; inset: 0; z-index: 40; display: none; place-items: center; text-align: center; background: rgba(7,7,13,.92); padding: 16px; }
+.closed.on { display: grid; }
+.closed h2 { font-size: 24px; color: var(--cyan); text-shadow: 0 0 14px rgba(46,242,255,.6); margin: 0 0 8px; }
+.closed p { color: var(--muted); }
 .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--red);
   color: var(--text); padding: 10px 16px; border-radius: 10px; font-size: 14px; display: none; z-index: 20; max-width: 90vw; }
 @keyframes dash { to { background-position: 32px 0; } }
@@ -166,6 +185,7 @@ textarea:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 1px
   <span class="pill">rama <b id="base">…</b></span>
   <span class="pill">ejecutor <b id="executor">…</b></span>
   <div class="live" id="live"><i></i><span>conectando</span></div>
+  <button class="btn power" id="close-board" title="Cerrar el tablero">⏻ Cerrar tablero</button>
 </header>
 <main>
   <div class="track-wrap"><div class="track" id="track"></div></div>
@@ -181,6 +201,9 @@ textarea:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 1px
   <div class="foot" id="p-foot"></div>
 </aside>
 <div class="toast" id="toast"></div>
+<div class="banner" id="banner"></div>
+<div class="modal" id="modal" role="dialog" aria-modal="true"><div class="dialog" id="dialog"></div></div>
+<div class="closed" id="closed"><div><h2>Tablero cerrado</h2><p>Vuelve a abrirlo con <code>feature-flow</code>. Las features siguen donde las dejaste.</p></div></div>
 <script src="https://cdn.jsdelivr.net/npm/marked@12.0.2/marked.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/diff2html@3.4.48/bundles/js/diff2html.min.js"></script>
@@ -402,6 +425,7 @@ function update(data, full) {
   const previous = feature();
   state = data;
   renderBoard();
+  renderClosing();
   if (!selected) return;
   const current = feature();
   const changed = !previous || !current || previous.status !== current.status || previous.summary !== current.summary || previous.updated !== current.updated
@@ -411,14 +435,78 @@ function update(data, full) {
   renderPanel(full || changed);
 }
 
+let closeRequested = false;
+
+function renderClosing() {
+  const banner = $("banner");
+  if (state.closing === "idle") {
+    const working = state.features.filter((f) => f.status === "working").map((f) => f.id);
+    banner.innerHTML = `Se cerrará cuando terminen los agentes en curso${working.length ? ` (${working.map(esc).join(", ")})` : ""}.
+      <button class="btn" id="cancel-close">No cerrar</button>`;
+    banner.classList.add("on");
+    $("cancel-close").onclick = () => closeBoard("cancel");
+  } else if (state.closing === "now") {
+    banner.textContent = "Deteniendo los agentes y cerrando el tablero…";
+    banner.classList.add("on");
+  } else {
+    banner.classList.remove("on");
+  }
+}
+
+function openClose() {
+  const working = state.features.filter((f) => f.status === "working");
+  const list = working.map((f) => `<li><b>${esc(f.id)}</b> · ${esc(LABELS[f.node])}</li>`).join("");
+  $("dialog").innerHTML = working.length ? `<h2>Hay ${working.length === 1 ? "un agente trabajando" : `${working.length} agentes trabajando`}</h2>
+      <ul>${list}</ul>
+      <p><b>Esperar</b>: no se inicia nada más y el tablero se cierra cuando terminen. Puedes cancelarlo mientras tanto.</p>
+      <p><b>Detener ahora</b>: corta a esos agentes y a sus subagentes. Lo que ya hayan hecho queda en su worktree, y <i>Reintentar</i> lo continúa cuando vuelvas a abrir el tablero.</p>
+      <div class="actions"><button class="btn" data-close="dismiss">Cancelar</button><button class="btn hot" data-close="idle">Esperar y cerrar</button><button class="btn danger" data-close="now">Detener ahora</button></div>`
+    : `<h2>¿Cerrar el tablero?</h2><p>No hay agentes trabajando. Las features que esperan tu aprobación seguirán igual cuando lo vuelvas a abrir.</p>
+      <div class="actions"><button class="btn" data-close="dismiss">Cancelar</button><button class="btn danger" data-close="idle">Cerrar</button></div>`;
+  $("modal").classList.add("on");
+  $("dialog").querySelectorAll("[data-close]").forEach((button) => button.onclick = () => {
+    $("modal").classList.remove("on");
+    if (button.dataset.close !== "dismiss") closeBoard(button.dataset.close);
+  });
+}
+
+async function closeBoard(mode) {
+  closeRequested = mode !== "cancel";
+  try {
+    const response = await fetch(api("/api/close"), {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN }, body: JSON.stringify({ mode }) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "No se pudo cerrar el tablero");
+    update(data, false);
+  } catch (error) {
+    if (!closeRequested) toast(error.message);
+  }
+}
+
+$("close-board").onclick = openClose;
+$("modal").onclick = (event) => { if (event.target === $("modal")) $("modal").classList.remove("on"); };
+
 $("p-close").onclick = () => { $("panel").classList.remove("open"); selected = null; renderBoard(); };
-document.addEventListener("keydown", (event) => { if (event.key === "Escape") $("p-close").click(); });
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  if ($("modal").classList.contains("on")) $("modal").classList.remove("on");
+  else $("p-close").click();
+});
 
 function connect() {
   const source = new EventSource(api("/api/events"));
   source.onopen = () => { $("live").className = "live on"; $("live").querySelector("span").textContent = "en directo"; };
   source.onmessage = (event) => update(JSON.parse(event.data), false);
-  source.onerror = () => { $("live").className = "live"; $("live").querySelector("span").textContent = "reconectando"; };
+  source.onerror = () => {
+    $("live").className = "live";
+    $("live").querySelector("span").textContent = "reconectando";
+    if (closeRequested) {
+      source.close();
+      $("banner").classList.remove("on");
+      $("modal").classList.remove("on");
+      $("closed").classList.add("on");
+    }
+  };
 }
 fetch(api("/api/state")).then((r) => r.json()).then((data) => update(data, true)).catch(() => toast("No se pudo cargar el tablero"));
 connect();
