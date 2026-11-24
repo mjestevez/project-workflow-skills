@@ -211,6 +211,7 @@ class Board:
         self.jobs = {}
         self.guard = threading.Lock()
         self.status_seen = {}
+        self.pulses = {}
         self.pool = ThreadPoolExecutor(max_workers=args.jobs)
 
     def git(self, *args, cwd=None):
@@ -265,11 +266,15 @@ class Board:
         titles = {entry["id"]: entry.get("title", entry["id"]) for entry in entries}
         for state in states.values():
             running = state.get("running")
-            quiet = 0
+            quiet, editing = 0, None
             if running:
                 node, detail = self.live_node(state)
                 status = "working"
                 quiet = int(time.time() - self.last_news(state))
+                touched = [item for item in self.pulse(state) if item[1] >= state.get("started", 0)]
+                if touched:
+                    latest = max(touched, key=lambda item: item[1])
+                    editing = {"file": Path(latest[0]).name, "at": latest[1], "changed": len(self.pulse(state))}
             else:
                 node = self.rest_node(state)
                 if state.get("error"):
@@ -288,7 +293,7 @@ class Board:
                 "summary": state.get("summary", ""), "branch": state["branch"],
                 "sketch": self.sketch(state) is not None, "updated": state.get("updated", 0),
                 "trail": self.trail(state), **self.returned(state),
-                "quiet": quiet // 60 if quiet >= QUIET_AFTER else 0, "repairs": self.repairs(state),
+                "quiet": quiet // 60 if quiet >= QUIET_AFTER else 0, "repairs": self.repairs(state), "editing": editing,
             })
         by_id = {entry["id"]: entry for entry in entries}
         for feature in features:
@@ -330,7 +335,35 @@ class Board:
         statuses = state.get("status_log", []) + self.status_seen.get(state["id"], [])
         activity = self.activity_of(state["id"]).get("log", [])
         events = [dict(item) for item in statuses + activity if start <= item["at"] < end]
+        if state.get("running") and end == float("inf"):
+            # Code edits during the running stage mean implementation has started.
+            code = [mtime for path, mtime in self.pulse(state) if not path.startswith("docs/") and mtime >= start]
+            if code:
+                events.append({"at": min(code), "node": "implementacion", "text": ""})
         return sorted(events, key=lambda item: item["at"])
+
+    def pulse(self, state):
+        """Changed files in the feature worktree with their modification times, cached briefly."""
+        cached = self.pulses.get(state["id"])
+        if cached and time.time() - cached[0] < 3:
+            return cached[1]
+        files = []
+        root = Path(state.get("path", ""))
+        try:
+            entries = iter(self.git("status", "--porcelain", "-uall", "-z", cwd=root).split("\0"))
+        except (WorkflowError, OSError):
+            entries = iter(())
+        for item in entries:
+            if len(item) < 4:
+                continue
+            if item[0] in "RC":
+                next(entries, None)
+            try:
+                files.append((item[3:], (root / item[3:]).stat().st_mtime))
+            except OSError:
+                pass
+        self.pulses[state["id"]] = (time.time(), files)
+        return files
 
     def worktree_status(self, state):
         index = Path(state.get("path", "")) / INDEX
@@ -341,10 +374,19 @@ class Board:
         except (OSError, ValueError):
             return None
 
+    def resume_node(self, state, action, node):
+        # A resumed stage starts where the worktree already is, not where the stage began.
+        status = self.worktree_status(state)
+        if status and status[0] in STATUS_NODE:
+            node = clamp(action, node, STATUS_NODE[status[0]])
+        if any(not path.startswith("docs/") for path, _ in self.pulse(state)):
+            node = clamp(action, node, "implementacion")
+        return node
+
     def last_news(self, state):
-        # Latest sign of life of a running stage: reported activity or edits to the feature's files.
+        # Latest sign of life of a running stage: reported activity or edits in the worktree.
         started = state.get("started", 0)
-        times = [started, self.activity_of(state["id"]).get("at", 0)]
+        times = [started, self.activity_of(state["id"]).get("at", 0), *(mtime for _, mtime in self.pulse(state))]
         root = Path(state.get("path", ""))
         for path in [root / INDEX, *(root / f'docs/features/{state["id"]}').glob("*")]:
             try:
@@ -434,8 +476,8 @@ class Board:
             reason = {"approve": "", "start": "", "retry": "Reintento", "revise": "Cambios pedidos: " + feedback,
                       "answer": "Respuesta: " + feedback}.get(action, "")
             node = RUN_NODE[job[0]]
-            if action in {"answer", "retry"} and state.get("halt_node"):
-                node = state["halt_node"]
+            if action in {"answer", "retry"}:
+                node = self.resume_node(state, job[0], state.get("halt_node") or node)
             self.record(state, "start", node, reason, job[0])
             state.update(running=job[0], started=time.time(), last=[job[0], job[1]], start_node=node)
             for key in ("error", "blocked", "halt_node"):

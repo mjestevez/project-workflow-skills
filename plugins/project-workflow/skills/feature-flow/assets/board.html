@@ -69,6 +69,8 @@ main { padding: 8px 24px 32px; position: relative; }
 .chip.ready { border-color: rgba(46,242,255,.45); }
 .chip.waiting { opacity: .7; }
 .quiet { font: 11px var(--mono); color: var(--amber); margin-top: 6px; }
+.edit { display: block; font: 11px var(--mono); color: var(--cyan); margin-top: 6px; word-break: break-all; }
+.feed .q2 { color: var(--cyan); }
 .feed .q { color: var(--amber); }
 .deps { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 7px; }
 .dep { font: 10px var(--mono); color: var(--muted); border: 1px dashed var(--line); border-radius: 6px; padding: 1px 5px; }
@@ -228,9 +230,24 @@ function renderBoard() {
   });
   const active = state.features.filter((f) => f.status === "working");
   $("feed").innerHTML = "<h2>Actividad</h2>" + (active.length
-    ? active.map((f) => `<div><b>${esc(f.id)}</b> · ${esc(LABELS[f.node])} — ${esc(f.detail || "en marcha")}…${f.quiet ? ` <span class="q">(sin novedades hace ${f.quiet} min)</span>` : ""}</div>`).join("")
+    ? active.map((f) => `<div><b>${esc(f.id)}</b> · ${esc(LABELS[f.node])} — ${esc(f.detail || "en marcha")}…${editing(f, "q2")}${f.quiet ? ` <span class="q">(sin novedades hace ${f.quiet} min)</span>` : ""}</div>`).join("")
     : '<div class="empty">Sin agentes trabajando.</div>');
 }
+
+function editing(f, cls) {
+  if (!f.editing) return "";
+  const files = f.editing.changed === 1 ? "1 fichero cambiado" : `${f.editing.changed} ficheros cambiados`;
+  return ` <span class="${cls}" data-at="${f.editing.at}">✎ ${esc(f.editing.file)} · <span class="ago">${ago(f.editing.at)}</span> · ${files}</span>`;
+}
+
+function ago(at) {
+  const seconds = Math.max(0, Math.round(Date.now() / 1000 - at));
+  return seconds < 60 ? `hace ${seconds} s` : `hace ${Math.round(seconds / 60)} min`;
+}
+
+setInterval(() => document.querySelectorAll("[data-at] .ago").forEach((element) => {
+  element.textContent = ago(Number(element.parentElement.dataset.at));
+}), 5000);
 
 function relate(id, on) {
   const f = state.features.find((x) => x.id === id);
@@ -246,7 +263,7 @@ function chip(f) {
     `<span class="dep${d.done ? " ok" : ""}" title="${d.done ? "Integrada" : "Sin terminar"}">${d.done ? "✔" : "⛓"} ${esc(d.id)}</span>`).join("")}</div>` : "";
   return `<button class="chip ${f.status}${selected === f.id ? " sel" : ""}" data-id="${esc(f.id)}">
     <div class="t">${icon}${esc(f.title)}</div><div class="id">${esc(f.id)}</div>
-    ${detail ? `<div class="d">${esc(detail)}</div>` : ""}${f.quiet ? `<div class="quiet">Sin novedades hace ${f.quiet} min</div>` : ""}${deps}<span class="badge">${BADGES[f.status] || f.status}</span>${f.returned ? `<span class="back" title="${esc(f.reason)}">↺ cambios</span>` : ""}${f.repairs ? `<span class="back repair" title="El validador pidió cambios ${f.repairs} ${f.repairs === 1 ? "vez" : "veces"}">⟳ reparación ${f.repairs}</span>` : ""}</button>`;
+    ${detail ? `<div class="d">${esc(detail)}</div>` : ""}${editing(f, "edit")}${f.quiet ? `<div class="quiet">Sin novedades hace ${f.quiet} min</div>` : ""}${deps}<span class="badge">${BADGES[f.status] || f.status}</span>${f.returned ? `<span class="back" title="${esc(f.reason)}">↺ cambios</span>` : ""}${f.repairs ? `<span class="back repair" title="El validador pidió cambios ${f.repairs} ${f.repairs === 1 ? "vez" : "veces"}">⟳ reparación ${f.repairs}</span>` : ""}</button>`;
 }
 
 function feature() { return state.features.find((f) => f.id === selected); }

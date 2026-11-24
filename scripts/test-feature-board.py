@@ -238,6 +238,22 @@ class BoardTest(unittest.TestCase):
                          ["Reparación 1: el validador pidió cambios",
                           "Reparación 2: el validador pidió cambios · Corrigiendo el contador"])
 
+    def test_code_edits_and_resumes_follow_the_worktree(self):
+        self.board.register("example")
+        state = self.board.load("example")
+        state.update(running="design:approve", started=time.time() - 5, start_node="plan")
+        self.board.save(state)
+        self.assertEqual((self.view()["node"], self.view()["editing"]), ("plan", None))
+        (Path(state["path"]) / "app.txt").write_text("code", encoding="utf-8")
+        self.board.pulses.clear()
+        view = self.view()
+        self.assertEqual(view["node"], "implementacion")
+        self.assertEqual((view["editing"]["file"], view["editing"]["changed"]), ("app.txt", 1))
+        state.pop("running")
+        self.board.save(state)
+        self.assertEqual(self.board.resume_node(state, "design:approve", "plan"), "implementacion")
+        self.assertEqual(self.board.resume_node(state, "plan", "delta"), "delta")
+
     def test_http_requires_token(self):
         token = "secret"
         server = board_module.ThreadingHTTPServer(("127.0.0.1", 0), board_module.handler(self.board, token))
