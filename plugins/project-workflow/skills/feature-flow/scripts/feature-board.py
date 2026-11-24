@@ -386,6 +386,29 @@ def child_steps(export, who, since):
     return [item for item in steps if item["what"]]
 
 
+# Planner and implementer sessions the next stage may resume (OpenCode only), so a repair or
+# a revision does not reload the feature. The validator is always fresh.
+SESSION_ROLES = {"Planner": "planner", "Implementador": "implementer"}
+REUSE_STAGES = 3
+
+
+def remember_sessions(state, log):
+    latest = {}
+    try:
+        text = log.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return
+    for event in json_lines(text):
+        for item in parse_agent_line("opencode", event, 0, {}):
+            child = item.get("child")
+            if child and child["who"] in SESSION_ROLES:
+                latest[SESSION_ROLES[child["who"]]] = child["id"]
+    sessions = state.setdefault("sessions", {})
+    for role, ident in latest.items():
+        previous = sessions.get(role, {})
+        sessions[role] = {"id": ident, "stages": previous.get("stages", 0) + 1 if previous.get("id") == ident else 1}
+
+
 def git_common(cwd):
     return command("git", "rev-parse", "--path-format=absolute", "--git-common-dir", cwd=cwd)
 
@@ -869,6 +892,9 @@ class Board:
         path = Path(state["path"])
         request = {"feature": state["id"], "reviewed_commit": state.get("head"),
                    "instruction": INSTRUCTIONS[action], "review_feedback": feedback}
+        resume = {role: item["id"] for role, item in state.get("sessions", {}).items() if item["stages"] < REUSE_STAGES}
+        if self.args.executor == "opencode" and resume:
+            request["resume_sessions"] = resume
         activity = f'{sys.executable} {SCRIPT} activity {state["id"]} <node> "<frase>"'
         prompt = (
             f"Read {SKILL / 'SKILL.md'} and {SKILL / 'references/feature-board.md'}. "
@@ -884,8 +910,11 @@ class Board:
         schema = {"type": "object", "additionalProperties": False,
                   "properties": {field: {"type": "string"} for field in RESULT_FIELDS},
                   "required": list(RESULT_FIELDS)}
-        result = execute(self.args.executor, prompt, schema, path, self.args.timeout,
-                         self.store / f'{state["id"]}.agent.jsonl', f'Feature board · {state["id"]} · {action}')
+        log = self.store / f'{state["id"]}.agent.jsonl'
+        result = execute(self.args.executor, prompt, schema, path, self.args.timeout, log,
+                         f'Feature board · {state["id"]} · {action}')
+        if self.args.executor == "opencode":
+            remember_sessions(state, log)
         require(all(isinstance(result.get(field), str) for field in RESULT_FIELDS),
                 "Executor returned an invalid result")
         if result["stage"] == "blocked":

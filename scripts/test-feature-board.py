@@ -462,6 +462,31 @@ class BoardTest(unittest.TestCase):
                          ["Lanza al implementador: Implementer phase 1", "Lanza al validador: Independent validation"])
 
 
+class SessionsTest(unittest.TestCase):
+    def test_planner_and_implementer_sessions_are_kept_for_three_stages(self):
+        def launch(description, child):
+            return json.dumps({"type": "tool_use", "timestamp": 1000, "part": {"tool": "subagent", "state": {
+                "input": {"description": description}, "output": f"sessionID: {child}"}}})
+
+        with tempfile.TemporaryDirectory() as temporary:
+            log = Path(temporary) / "agent.jsonl"
+            state = {}
+            log.write_text("\n".join([launch("Planner: delta", "ses_planner000000001"),
+                                      launch("Implementer phase 1", "ses_implement0000001"),
+                                      launch("Independent validation", "ses_validator0000001")]), encoding="utf-8")
+            board_module.remember_sessions(state, log)
+            self.assertEqual(state["sessions"], {"planner": {"id": "ses_planner000000001", "stages": 1},
+                                                 "implementer": {"id": "ses_implement0000001", "stages": 1}})
+            log.write_text(launch("Implementer repair", "ses_implement0000001"), encoding="utf-8")
+            board_module.remember_sessions(state, log)
+            board_module.remember_sessions(state, log)
+            self.assertEqual(state["sessions"]["implementer"]["stages"], 3)
+            self.assertEqual(state["sessions"]["planner"]["stages"], 1)
+            log.write_text(launch("Implementer repair", "ses_implement0000002"), encoding="utf-8")
+            board_module.remember_sessions(state, log)
+            self.assertEqual(state["sessions"]["implementer"], {"id": "ses_implement0000002", "stages": 1})
+
+
 class ContextTest(unittest.TestCase):
     def test_context_keeps_what_each_role_needs(self):
         workflow = SCRIPT.with_name("workflow.py")
