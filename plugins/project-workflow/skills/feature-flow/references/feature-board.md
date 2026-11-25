@@ -56,4 +56,5 @@ Each role's prompt points to its skill and adds the board rules:
 - Every role returns `outcome`, `summary`, `subject` and `details`:
   - The planner returns `design`, `planned`, `amended` or `blocked`.
   - The implementer returns `implemented`, `replan` or `blocked`. It never edits `feature.md`: `replan` hands any needed delta change to the planner. The planner amends the delta itself when the change keeps the agreed behavior, recording it with `revision --amend` and listing it in the plan decisions, and the implementer continues. When the change alters that behavior or needs a user decision, the planner stops at the proposal gate for a new approval. The board stops a stage after three amendments.
+- `subject` must be `type(scope): summary` with a functional scope. An invalid subject never replaces the last valid one from the same stage; when the stage ends without a valid one, the board resumes the role that wrote it once to correct it, and only then stops with an error that quotes the rejected subject.
 - A visible feature without screenshots of the real result stays blocked. The board requires exactly one `- Verdict: accept` line in `validation.md`.

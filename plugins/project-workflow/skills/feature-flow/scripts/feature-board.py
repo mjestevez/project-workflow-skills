@@ -79,21 +79,23 @@ BOARD_RULES = (
     "branches or integrate, and do not edit docs/specs/: the board owns Git and closing. Leave checked changes in "
     "the worktree."
 )
+SUBJECT_RULE = ("a one-line English Conventional Commit subject with a required functional scope, "
+                "`type(scope): summary` with lowercase type and scope, for example "
+                "`feat(history): show saved games per profile`; the scope names the affected functionality, not the "
+                "feature ID")
 ROLE_RESULTS = {
     "planner": "outcome: design (stopped at the contract gate), planned (plan.md complete and status specified), "
                "amended (delta adjusted without changing the agreed behavior and recorded with revision --amend) or "
                "blocked. summary: when design, Spanish Markdown for the user's review: client summary, acceptance "
                "criteria, decisions and open points; when planned or amended, a `### Decisiones del plan` section "
-               "listing the decisions taken, each with its reason. subject: a one-line scoped English Conventional Commit subject for the "
-               "change. details: the question when blocked, otherwise empty.",
+               "listing the decisions taken, each with its reason. subject: " + SUBJECT_RULE + ". details: the question when blocked, otherwise empty.",
     "implementer": "outcome: implemented (status implemented, evidence in progress.md), replan (the delta must change: "
                    "you never edit feature.md; details has the proposed change, its reason and the options, and "
                    "application code is left as it is for it) or blocked. summary: Spanish "
                    "Markdown covering the whole feature so far, not only this round, in these sections: "
                    "`### Qué se ha hecho a nivel técnico` (components, files and approach), `### Decisiones de "
                    "implementación` (decisions and deviations from the plan, each with its reason) and `### Cómo "
-                   "probarlo` (command, route and steps). subject: a one-line scoped English Conventional Commit subject for "
-                   "the feature. details: the reason when replanning or the question when blocked.",
+                   "probarlo` (command, route and steps). subject: " + SUBJECT_RULE + ". details: the reason when replanning or the question when blocked.",
     "validator": "outcome: accept, revise or block. summary: on accept, Spanish Markdown for the user's final "
                  "review in these sections: `### Qué cambia para el usuario` (what was actually built, in plain words, "
                  "and any difference from the confirmed client summary), `### Criterios de aceptación` (each "
@@ -413,6 +415,12 @@ def review_summary(*parts):
                 extra.append(f"### {title}\n\n{body}")
     known = [f"### {name}\n\n" + "\n\n".join(found[name]) for name in REVIEW_SECTIONS if name in found]
     return "\n\n".join(known + extra)
+
+
+def clean_subject(value):
+    """The subject without surrounding quotes or backticks, or empty when it is not a valid one."""
+    value = (value or "").strip().strip("`'\"").strip()
+    return value if SUBJECT.fullmatch(value) else ""
 
 
 def role_prompt(state, role, task, resumed):
@@ -1048,8 +1056,32 @@ class Board:
         log.write_text("", encoding="utf-8")
         result = self.stage(state, action, feedback)
         require(result["stage"] in ALLOWED[action], "Executor returned an unexpected stage")
-        require(SUBJECT.fullmatch(result["subject"]), "Invalid Conventional Commit subject")
+        if not SUBJECT.fullmatch(result["subject"]):
+            result["subject"] = self.fix_subject(state)
+        state.pop("rejected_subject", None)
         return result
+
+    def fix_subject(self, state):
+        """Ask the role that wrote the stage's commit subject, once, to correct it."""
+        rejected = state.get("rejected_subject") or {}
+        sessions = state.get("sessions", {})
+        role = rejected.get("role") or ("implementer" if "implementer" in sessions else "planner")
+        bad = rejected.get("subject", "")
+        message = f"Asunto de commit no válido: «{bad}»" if bad else "El agente no devolvió asunto de commit"
+        require(role in sessions, message)
+        prompt = (f"The board rejected the commit subject {bad!r}" if bad else "You returned no commit subject") + \
+            f". Return only the corrected subject: {SUBJECT_RULE}. Do not change any file."
+        schema = {"type": "object", "additionalProperties": False,
+                  "properties": {"subject": {"type": "string"}}, "required": ["subject"]}
+        try:
+            result, _ = execute(self.args.executor, prompt, schema, Path(state["path"]), self.args.timeout,
+                                self.store / f'{state["id"]}.agent.jsonl', f'Feature board · {state["id"]} · {role}',
+                                resume=sessions[role]["id"], fields=("subject",), protect=self.root)
+        except (WorkflowError, OSError, subprocess.SubprocessError, ValueError) as error:
+            raise WorkflowError(f"{message}. No se pudo pedir la corrección: {error}") from error
+        subject = clean_subject(result.get("subject") if isinstance(result, dict) else "")
+        require(subject, f'{message}; la corrección tampoco es válida: «{(result or {}).get("subject", "")}»')
+        return subject
 
     def stage(self, state, action, feedback):
         """Run the roles of one stage: planner, implementer and a fresh validator, with the repair loop."""
@@ -1161,6 +1193,11 @@ class Board:
         require(all(isinstance(result.get(field), str) for field in ROLE_FIELDS),
                 f"El {ROLE_WHO[role].lower()} devolvió un resultado inválido")
         result["outcome"] = result["outcome"].strip().casefold()
+        raw = result["subject"].strip()
+        result["subject"] = clean_subject(raw)
+        if raw and not result["subject"]:
+            # A later valid subject or one correction request replaces it; it never replaces a valid one.
+            state["rejected_subject"] = {"role": role, "subject": raw}
         require(result["outcome"] in ROLE_OUTCOMES[role],
                 f'El {ROLE_WHO[role].lower()} devolvió «{result["outcome"]}»')
         if role not in FRESH_ROLES and session:
