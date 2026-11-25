@@ -56,9 +56,14 @@ ALLOWED = {
 # The board runs each role in its own agent session. Planner and implementer sessions are resumed
 # across stages, so a revision or repair does not reload the feature; the validator is always fresh.
 ROLE_SKILLS = {"planner": "feature-delta", "implementer": "feature-implementer", "validator": "feature-validator"}
-ROLE_WHO = {"planner": "Planner", "implementer": "Implementador", "validator": "Validador"}
+ROLE_WHO = {"planner": "Planner", "implementer": "Implementador", "validator": "Validador",
+            "diagnostician": "Diagnóstico"}
 ROLE_OUTCOMES = {"planner": {"design", "planned", "amended", "blocked"}, "implementer": {"implemented", "replan", "blocked"},
-                 "validator": {"accept", "revise", "block"}}
+                 "validator": {"accept", "revise", "block"}, "diagnostician": {"fixed", "blocked"}}
+# Roles that always start a fresh session: they judge or investigate without the previous context.
+FRESH_ROLES = {"validator", "diagnostician"}
+# Diagnoses in a row for one feature before the user has to look at the error.
+MAX_DIAGNOSES = 2
 ROLE_FIELDS = ("outcome", "summary", "subject", "details")
 REUSE_LIMIT = 4
 MAX_REPAIRS = 3
@@ -96,7 +101,22 @@ ROLE_RESULTS = {
                  "subject: empty. details: on accept, the validation record for validation.md following the rubric "
                  "template with exactly one `- Verdict: accept` line; on revise, the repair brief; on block, the "
                  "blocker.",
+    "diagnostician": "outcome: fixed (the cause is solved in this worktree and the stage can run again) or blocked "
+                     "(the cause is outside your reach). summary: Spanish Markdown with the cause, the evidence and "
+                     "what you changed. subject: empty. details: when blocked, in Spanish, what the user has to do.",
 }
+DIAGNOSE_TASK = (
+    "The board's last stage of this feature failed and the user asked you to investigate and fix it before the board "
+    "runs the stage again. Find the root cause from the error, the recent agent steps, the feature documents and the "
+    "worktree, and fix it here when it is in the feature's code, documents or the worktree's state: leave the worktree "
+    "ready for the failed stage to run again, with checked changes and nothing half done. Do not do the stage's work "
+    "itself. When the cause is outside this worktree (the executor CLI, its authentication, the network, the "
+    "board itself or the main checkout), change nothing and return blocked with what the user has to do.")
+DIAGNOSE_CONFLICT = (
+    " The error is a conflict updating the feature with the principal branch: the board has started that merge again "
+    "and left it in progress. Resolve every conflicted file keeping both sides' intent, check the result and stage "
+    "the files with git add; this is the only Git command you may run that changes the repository. The board "
+    "commits the merge.")
 PLAN_TASK = ("Prepare the delta and the client summary and, for visible UI changes, the sketch in "
              "docs/features/<id>/sketch.html (self-contained, no external requests) or sketch.md; the board shows it. "
              "Stop at the contract gate and record the pending review in progress.md.")
@@ -156,6 +176,10 @@ class WorkflowError(Exception):
 
 class Blocked(WorkflowError):
     pass
+
+
+class Conflict(WorkflowError):
+    """Updating the feature branch with the principal branch conflicts beyond the feature index."""
 
 
 def require(condition, message):
@@ -395,8 +419,8 @@ def role_prompt(state, role, task, resumed):
     if resumed:
         head = f'Continue as the {role} of feature {state["id"]}.'
     else:
-        head = (f'Read {SKILL.parent / ROLE_SKILLS[role] / "SKILL.md"} and act as the {role} of feature '
-                f'{state["id"]} in this worktree.')
+        head = (f'Read {SKILL.parent / ROLE_SKILLS[role] / "SKILL.md"} and act' if role in ROLE_SKILLS else "Act") \
+            + f' as the {role} of feature {state["id"]} in this worktree.'
     head += f' The worktree is {state["path"]}, on branch {state["branch"]}.'
     return (f"{head} {BOARD_RULES}\n\nTask: {task.replace('<id>', state['id'])}\n\n"
             f"Return these string fields. {ROLE_RESULTS[role]}")
@@ -404,7 +428,7 @@ def role_prompt(state, role, task, resumed):
 
 # Agent activity: the executors' event streams, normalized into short Spanish steps.
 
-ROLES = (("valid", "Validador", "validacion"), ("implement", "Implementador", "implementacion"),
+ROLES = (("diagnos", "Diagnóstico", None), ("valid", "Validador", "validacion"), ("implement", "Implementador", "implementacion"),
          ("planner", "Planner", "delta"), ("feature-delta", "Planner", "delta"), ("plan", "Planner", "delta"))
 CHILD = re.compile(r"(ses_[A-Za-z0-9]{12,})")
 
@@ -646,6 +670,7 @@ class Board:
                 "id": state["id"], "title": titles.get(state["id"], state.get("title", state["id"])),
                 "node": node, "status": status, "detail": detail, "stage": state["stage"],
                 "summary": state.get("summary", ""), "branch": state["branch"],
+                "diagnosis": state.get("diagnosis", ""), "diagnoses_left": MAX_DIAGNOSES - state.get("diagnoses", 0),
                 "sketch": self.sketch(state) is not None, "screenshots": [shot.name for shot in self.screenshots(state)],
                 "updated": state.get("updated", 0),
                 "trail": self.trail(state), **self.returned(state),
@@ -919,19 +944,31 @@ class Board:
             if action == "start":
                 self.register(feature)
                 job = ("plan", "", False)
+            elif action == "diagnose":
+                state = self.load(feature)
+                require(state.get("error") and state.get("last"), "No hay ningún error que diagnosticar")
+                require(state.get("diagnoses", 0) < MAX_DIAGNOSES,
+                        "Ya se ha diagnosticado este error varias veces: revísalo en el worktree")
+                steps = [f'{item["who"]}: {item["what"]}' for item in self.feed(state)["steps"][-30:]]
+                job = (*self.next_job(state, "retry", ""), {"error": state["error"], "steps": steps,
+                                                            "conflict": bool(state.get("conflict"))})
+                state["diagnoses"] = state.get("diagnoses", 0) + 1
+                self.save(state)
             else:
                 state = self.load(feature)
                 job = self.next_job(state, action, feedback)
             state = self.load(feature)
-            reason = {"approve": "", "start": "", "retry": "Reintento", "revise": "Cambios pedidos: " + feedback,
+            reason = {"approve": "", "start": "", "retry": "Reintento", "diagnose": "Diagnóstico del error", "revise": "Cambios pedidos: " + feedback,
                       "answer": "Respuesta: " + feedback}.get(action, "")
             node = RUN_NODE[job[0]]
-            if action in {"answer", "retry"}:
+            if action in {"answer", "retry", "diagnose"}:
                 node = self.resume_node(state, job[0], state.get("halt_node") or node)
             self.record(state, "start", node, reason, job[0])
             state.update(running=job[0], started=time.time(), last=[job[0], job[1]], start_node=node)
-            for key in ("error", "blocked", "halt_node"):
+            for key in ("error", "blocked", "halt_node", "conflict"):
                 state.pop(key, None)
+            if action not in {"retry", "diagnose"}:
+                state.pop("diagnosis", None)
             self.save(state)
             self.jobs[feature] = self.pool.submit(self.run, feature, *job)
 
@@ -969,12 +1006,14 @@ class Board:
         self.save({"id": feature, "title": index[feature].get("title", feature), "path": str(path),
                    "branch": branch, "stage": "new", "base": self.base, "initial_head": head, "head": head})
 
-    def run(self, feature, action, feedback, resume):
+    def run(self, feature, action, feedback, resume, diagnosis=None):
         lock = self.locks.setdefault(feature, threading.Lock())
         self.threads[feature] = threading.get_ident()
         with lock:
             state = self.load(feature)
             try:
+                if diagnosis:
+                    self.diagnose(state, diagnosis)
                 if action == "integrate":
                     self.integrate(state)
                 else:
@@ -985,11 +1024,13 @@ class Board:
                 state.setdefault("history", []).append({
                     "at": time.time(), "event": "finish", "node": node, "kind": entry_kind(previous, node),
                     "reason": "Vuelve a planificar: cambia el comportamiento acordado" if replanned else ""})
+                state.pop("diagnoses", None)
             except Blocked as question:
                 state["blocked"] = str(question)
                 state["halt_node"] = self.live_node(state)[0]
             except (WorkflowError, OSError, subprocess.SubprocessError, ValueError) as error:
                 state["error"] = str(error)
+                state["conflict"] = isinstance(error, Conflict)
                 if self.closing == "now":
                     state["error"] = ("Detenida al cerrar el tablero. Su trabajo sigue en el worktree: "
                                       "Reintentar lo continúa.")
@@ -1104,7 +1145,7 @@ class Board:
         """Run one role in its own session, resuming the planner's or implementer's previous one."""
         path = Path(state["path"])
         sessions = state.setdefault("sessions", {})
-        previous = sessions.get(role) if role != "validator" else None
+        previous = sessions.get(role) if role not in FRESH_ROLES else None
         resume = previous["id"] if previous and previous.get("uses", 0) < REUSE_LIMIT else None
         if role == "validator":
             task += (" Judge it independently: you did not implement it. The task baseline is commit "
@@ -1122,11 +1163,48 @@ class Board:
         result["outcome"] = result["outcome"].strip().casefold()
         require(result["outcome"] in ROLE_OUTCOMES[role],
                 f'El {ROLE_WHO[role].lower()} devolvió «{result["outcome"]}»')
-        if role != "validator" and session:
+        if role not in FRESH_ROLES and session:
             uses = previous.get("uses", 0) + 1 if resume and previous.get("id") == session else 1
             sessions[role] = {"id": session, "uses": uses}
             self.save(state)
         return result
+
+    def diagnose(self, state, diagnosis):
+        """Investigate and fix the last error in the worktree; the failed stage then runs again."""
+        path = Path(state["path"])
+        conflict = diagnosis["conflict"]
+        if conflict:
+            try:
+                self.git("merge", "--no-edit", self.base, cwd=path)
+                conflict = False
+            except WorkflowError:
+                pass
+        steps = "\n".join(f"- {step}" for step in diagnosis["steps"]) or "- (none recorded)"
+        task = (f'{DIAGNOSE_TASK}{DIAGNOSE_CONFLICT if conflict else ""}\n\nFailed stage: {state["stage"]} '
+                f'({state["last"][0]}).\nError: {diagnosis["error"]}\nRecent agent steps:\n{steps}\n'
+                f'Full agent event log, read only: {self.store / (state["id"] + ".agent.jsonl")}')
+        # A failed diagnosis of a conflict stays a conflict, so the next one starts the merge again.
+        failure = Conflict if diagnosis["conflict"] else WorkflowError
+        try:
+            result = self.role(state, "diagnostician", task, state.get("start_node") or "delta",
+                               "Investiga el error")
+        except WorkflowError as error:
+            if conflict:
+                self.git("merge", "--abort", cwd=path)
+            raise failure(str(error)) from error
+        state["diagnosis"] = result["summary"].strip()
+        if result["outcome"] != "fixed":
+            if conflict:
+                self.git("merge", "--abort", cwd=path)
+            raise failure("Diagnóstico: " + (result["details"].strip() or state["diagnosis"]))
+        if conflict:
+            require(not self.git("diff", "--name-only", "--diff-filter=U", cwd=path),
+                    "El diagnóstico dejó conflictos sin resolver")
+            self.git("commit", "--no-edit", cwd=path)
+        head = self.git("rev-parse", "HEAD", cwd=path)
+        require(conflict or head == state["head"], "El diagnóstico hizo commits en la rama de la feature")
+        state["head"] = head
+        self.save(state)
 
     def update_base(self, path):
         try:
@@ -1140,7 +1218,8 @@ class Board:
             conflicts = self.git("diff", "--name-only", "--diff-filter=U", cwd=path).splitlines()
             if conflicts != [INDEX]:
                 self.git("merge", "--abort", cwd=path)
-                raise WorkflowError("Conflicto al actualizar con la rama base. Resuélvelo en el worktree y reintenta.")
+                raise Conflict("Conflicto al actualizar con la rama base. Resuélvelo en el worktree y reintenta, "
+                               "o pide el diagnóstico.")
             versions = [json.loads(self.git("show", f":{stage}:{INDEX}", cwd=path)) for stage in (1, 2, 3)]
             (path / INDEX).write_text(json.dumps(merge_index(*versions), ensure_ascii=False, indent=2) + "\n",
                                       encoding="utf-8")
@@ -1335,7 +1414,7 @@ def handler(board, token):
             url = urlparse(self.path)
             if not self.authorized(url):
                 return self.reply(403, {"error": "Token no válido"})
-            match = re.fullmatch(r"/api/features/([a-z0-9-]+)/(start|approve|revise|answer|retry|archive)", url.path)
+            match = re.fullmatch(r"/api/features/([a-z0-9-]+)/(start|approve|revise|answer|retry|diagnose|archive)", url.path)
             if url.path != "/api/close" and (not match or not ID.fullmatch(match[1])):
                 return self.reply(404, {"error": "No encontrado"})
             try:

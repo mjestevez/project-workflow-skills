@@ -132,6 +132,8 @@ main { padding: 8px 24px 32px; position: relative; }
 .md img { max-width: 100%; border-radius: 8px; border: 1px solid var(--line); }
 .notice { border: 1px solid var(--amber); background: rgba(255,197,61,.08); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-size: 14px; white-space: pre-wrap; }
 .notice.err { border-color: var(--red); background: rgba(255,77,109,.08); }
+.notice.diag { white-space: normal; border-color: var(--line); background: transparent; }
+.notice.diag p { margin: 4px 0 0; }
 iframe { width: 100%; height: 70vh; border: 1px solid var(--line); border-radius: 10px; background: #fff; }
 .shots { display: grid; gap: 16px; }
 .shots figure { margin: 0; }
@@ -338,6 +340,7 @@ async function renderBody(f) {
   if (f.status === "blocked") notice = `<div class="notice">${esc(f.detail)}</div>`;
   if (f.status === "error") notice = `<div class="notice err">${esc(f.detail)}</div>`;
   if (f.returned && f.reason) notice += `<div class="notice">↺ ${esc(f.reason)}</div>`;
+  if (f.diagnosis) notice += `<div class="notice diag"><b>Diagnóstico</b>${DOMPurify.sanitize(marked.parse(f.diagnosis))}</div>`;
   if (tab === "summary") {
     const summary = f.summary ? DOMPurify.sanitize(marked.parse(f.summary)) : `<p style="color:var(--muted)">${f.status === "ready" ? "Lista para empezar. El agente preparará el delta y el boceto." : f.status === "waiting" ? "Podrás iniciarla cuando se integren sus dependencias." : "Todavía no hay resumen."}</p>`;
     const link = (id, done) => `<a data-go="${esc(id)}" class="${done ? "ok" : ""}">${done ? "✔" : "⛓"} ${esc(id)}</a>`;
@@ -393,7 +396,8 @@ function renderFoot(f, full) {
     html = `<textarea id="feedback" placeholder="Tu respuesta para el agente"></textarea>`;
     buttons = `<button class="btn go" data-act="answer">Responder</button>`;
   }
-  if (f.status === "error") buttons = `<button class="btn hot" data-act="retry">Reintentar</button>`;
+  if (f.status === "error") buttons = (f.diagnoses_left > 0 ? `<button class="btn" data-act="diagnose" title="Un agente investiga el error en el worktree, lo arregla y reintenta la etapa">Diagnosticar y arreglar</button>` : "")
+    + `<button class="btn hot" data-act="retry">Reintentar</button>`;
   if (f.status === "done") buttons = `<button class="btn" data-act="archive">Quitar del tablero</button>`;
   $("p-foot").style.display = html || buttons ? "" : "none";
   $("p-foot").innerHTML = html + `<div class="actions"><span class="msg" id="msg"></span>${buttons}</div>`;

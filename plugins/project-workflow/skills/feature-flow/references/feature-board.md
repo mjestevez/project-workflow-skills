@@ -35,6 +35,8 @@ Within a stage the board only moves a feature forward and ignores earlier nodes 
 
 Stage commits stay on the feature branch and are rebased before integration. If updating the branch conflicts, the board falls back to a merge and resolves concurrent edits to different entries of the feature index. Any other conflict pauses the feature with an error: resolve it in the worktree and press *Reintentar*. A stage that fails or is interrupted keeps its worktree. *Reintentar* resumes the same stage on top of the changes already in the worktree, so review them first.
 
+*Diagnosticar y arreglar* hands the error to a diagnostician instead: a fresh agent session of the same executor in the feature's worktree, given the error, the recent agent steps and the path of the agent log. It finds the root cause and fixes it when it lies in the feature's code, documents or worktree, without doing the stage's work, and the board then retries the failed stage on its own. For a conflict with the principal branch the board starts the merge again and leaves it in progress; the diagnostician resolves and stages the files, and the board commits the merge. When the cause is outside the worktree (executor CLI, authentication, network, the board or the main checkout) the diagnostician changes nothing and the card shows what the user has to do. The card keeps the latest diagnosis until the feature moves on. After two diagnoses in a row without a successful stage only *Reintentar* remains.
+
 ## Role sessions
 
 The board orchestrates each stage itself and runs every role in its own session of the executor CLI. No agent orchestrates, so no context accumulates between roles:
