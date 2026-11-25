@@ -252,6 +252,8 @@ def stream(args, cwd, timeout, log, stdin=None, env=None):
     """Run an executor and stream its output into log so the board can follow the agent live."""
     log.parent.mkdir(parents=True, exist_ok=True)
     start = len(log.read_text(encoding="utf-8", errors="replace")) if log.exists() else 0
+    # Some executors (OpenCode) take their directory from PWD, which Popen's cwd leaves pointing at the board.
+    env = {**(env if env is not None else os.environ), "PWD": str(Path(cwd).resolve())}
     with log.open("a", encoding="utf-8") as output, tempfile.TemporaryFile("w+", encoding="utf-8") as errors:
         process = subprocess.Popen(args, cwd=cwd, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
                                    stdout=output, stderr=errors, encoding="utf-8", errors="replace", env=env, **GROUP)
@@ -301,11 +303,33 @@ def edit_rule(folder):
     return f"Edit(/{posix.rstrip('/')}/**)"
 
 
+def opencode_environment(protect):
+    """Deny the main checkout to OpenCode: it counts as an external directory of the worktree session."""
+    if not protect:
+        return None
+    env = os.environ.copy()
+    try:
+        config = json.loads(env.get("OPENCODE_CONFIG_CONTENT") or "{}")
+    except ValueError:
+        config = {}
+    if not isinstance(config, dict):
+        config = {}
+    permission = config.get("permission")
+    permission = permission if isinstance(permission, dict) else {"*": permission} if permission else {}
+    external = permission.get("external_directory")
+    external = external if isinstance(external, dict) else {"*": external} if external else {}
+    external[os.path.join(str(Path(protect).resolve()), "*")] = "deny"
+    config["permission"] = {**permission, "external_directory": external}
+    env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config)
+    return env
+
+
 def execute(executor, prompt, schema, path, timeout, log, title="Feature board", resume=None, fields=RESULT_FIELDS,
             protect=None):
     """Run one agent session, new or resumed, and return its result object and session ID.
 
-    protect: the main checkout, which a Claude session may not edit; Codex is already confined to its worktree."""
+    protect: the main checkout, kept out of reach of the session. The Codex sandbox only lets it write in its
+    worktree and the temporary directory; Claude and OpenCode get permission rules that deny the main checkout."""
     if executor == "codex":
         with tempfile.TemporaryDirectory() as temporary:
             schema_file = Path(temporary) / "schema.json"
@@ -323,7 +347,10 @@ def execute(executor, prompt, schema, path, timeout, log, title="Feature board",
               + ", ".join(fields) + "."
     if executor == "claude":
         session = resume or str(uuid.uuid4())
-        guard = ["--settings", json.dumps({"permissions": {"deny": [edit_rule(protect)]}})] if protect else []
+        # A deny rule on the main checkout would also block a worktree nested inside it.
+        nested = protect and Path(path).resolve().is_relative_to(Path(protect).resolve())
+        guard = (["--settings", json.dumps({"permissions": {"deny": [edit_rule(protect)]}})]
+                 if protect and not nested else [])
         output = stream(["claude", "-p", "--permission-mode", "auto", *guard, "--output-format", "stream-json",
                          "--verbose",
                          "--json-schema", json.dumps(schema), "--resume" if resume else "--session-id", session],
@@ -334,8 +361,10 @@ def execute(executor, prompt, schema, path, timeout, log, title="Feature board",
         structured = result[-1].get("structured_output")
         value = structured if isinstance(structured, dict) else parse_result(result[-1].get("result", ""), fields)
         return value, result[-1].get("session_id") or session
-    output = stream(["opencode", "run", "--auto", "--format", "json", "--title", title,
-                     *(["--session", resume] if resume else []), prompt], path, timeout, log)
+    # A standalone server, because the shared background service ignores this process's configuration.
+    output = stream(["opencode", "run", "--standalone", "--auto", "--format", "json", "--title", title,
+                     *(["--session", resume] if resume else []), prompt], path, timeout, log,
+                    env=opencode_environment(protect))
     events = list(json_lines(output))
     texts = [event["part"].get("text", "") for event in events
              if event.get("type") == "text" and isinstance(event.get("part"), dict)]
@@ -539,10 +568,6 @@ class Board:
         self.closing = None
         self.on_close = None
         self.pool = ThreadPoolExecutor(max_workers=args.jobs)
-
-    def protected(self, worktree):
-        """The main checkout, unless the worktree lives inside it and a deny rule would block the worktree too."""
-        return None if worktree.resolve().is_relative_to(self.root.resolve()) else self.root
 
     def git(self, *args, cwd=None):
         return command("git", *args, cwd=cwd or self.root)
@@ -1091,7 +1116,7 @@ class Board:
         result, session = execute(self.args.executor, role_prompt(state, role, task, bool(resume)), schema, path,
                                   self.args.timeout, self.store / f'{state["id"]}.agent.jsonl',
                                   f'Feature board · {state["id"]} · {role}', resume=resume, fields=ROLE_FIELDS,
-                                  protect=self.protected(path))
+                                  protect=self.root)
         require(all(isinstance(result.get(field), str) for field in ROLE_FIELDS),
                 f"El {ROLE_WHO[role].lower()} devolvió un resultado inválido")
         result["outcome"] = result["outcome"].strip().casefold()
