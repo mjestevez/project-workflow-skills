@@ -50,6 +50,7 @@ The board resumes the planner's and implementer's previous sessions (`claude -p 
 Each role's prompt points to its skill and adds the board rules:
 - The user reviews and approves on the board, which replaces interactive dialogs. A role that needs a user decision returns `blocked` with the question in Spanish; the board shows it, and the answer arrives with the same stage.
 - Roles never commit, switch branches, integrate or edit `docs/specs/`. They leave checked changes in the worktree.
+- Roles work only in their feature's worktree, whose path and branch the board gives them, and never in the main checkout. With the Claude executor the board also denies file edits in the main checkout, unless the worktrees folder is inside it; Codex is confined to the worktree by its sandbox.
 - Every role returns `outcome`, `summary`, `subject` and `details`:
   - The planner returns `design`, `planned`, `amended` or `blocked`.
   - The implementer returns `implemented`, `replan` or `blocked`. It never edits `feature.md`: `replan` hands any needed delta change to the planner. The planner amends the delta itself when the change keeps the agreed behavior, recording it with `revision --amend` and listing it in the plan decisions, and the implementer continues. When the change alters that behavior or needs a user decision, the planner stops at the proposal gate for a new approval. The board stops a stage after three amendments.

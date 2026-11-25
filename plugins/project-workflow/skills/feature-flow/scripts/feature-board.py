@@ -69,8 +69,10 @@ REVIEW_SECTIONS = ("Qué cambia para el usuario", "Criterios de aceptación", "Q
 BOARD_RULES = (
     "You run noninteractively for the feature board. The user reviews and approves on the board, which replaces "
     "interactive dialogs and confirmation questions: if a user decision is needed, return outcome blocked with the "
-    "question in Spanish in details. Work only in this worktree. Never commit, switch branches or integrate, and do "
-    "not edit docs/specs/: the board owns Git and closing. Leave checked changes in the worktree."
+    "question in Spanish in details. Work only in this worktree, on its feature branch: it is where the feature "
+    "belongs, not a wrong branch, and the main checkout and other worktrees are off limits. Never commit, switch "
+    "branches or integrate, and do not edit docs/specs/: the board owns Git and closing. Leave checked changes in "
+    "the worktree."
 )
 ROLE_RESULTS = {
     "planner": "outcome: design (stopped at the contract gate), planned (plan.md complete and status specified), "
@@ -291,8 +293,19 @@ def codex_environment():
     return env
 
 
-def execute(executor, prompt, schema, path, timeout, log, title="Feature board", resume=None, fields=RESULT_FIELDS):
-    """Run one agent session, new or resumed, and return its result object and session ID."""
+def edit_rule(folder):
+    """Claude Code permission rule matching every file under an absolute folder."""
+    posix = Path(folder).as_posix()
+    if re.match(r"^[A-Za-z]:", posix):
+        posix = f"/{posix[0].lower()}{posix[2:]}"
+    return f"Edit(/{posix.rstrip('/')}/**)"
+
+
+def execute(executor, prompt, schema, path, timeout, log, title="Feature board", resume=None, fields=RESULT_FIELDS,
+            protect=None):
+    """Run one agent session, new or resumed, and return its result object and session ID.
+
+    protect: the main checkout, which a Claude session may not edit; Codex is already confined to its worktree."""
     if executor == "codex":
         with tempfile.TemporaryDirectory() as temporary:
             schema_file = Path(temporary) / "schema.json"
@@ -310,7 +323,9 @@ def execute(executor, prompt, schema, path, timeout, log, title="Feature board",
               + ", ".join(fields) + "."
     if executor == "claude":
         session = resume or str(uuid.uuid4())
-        output = stream(["claude", "-p", "--permission-mode", "auto", "--output-format", "stream-json", "--verbose",
+        guard = ["--settings", json.dumps({"permissions": {"deny": [edit_rule(protect)]}})] if protect else []
+        output = stream(["claude", "-p", "--permission-mode", "auto", *guard, "--output-format", "stream-json",
+                         "--verbose",
                          "--json-schema", json.dumps(schema), "--resume" if resume else "--session-id", session],
                         path, timeout, log, stdin=prompt)
         result = [event for event in json_lines(output) if event.get("type") == "result"]
@@ -353,6 +368,7 @@ def role_prompt(state, role, task, resumed):
     else:
         head = (f'Read {SKILL.parent / ROLE_SKILLS[role] / "SKILL.md"} and act as the {role} of feature '
                 f'{state["id"]} in this worktree.')
+    head += f' The worktree is {state["path"]}, on branch {state["branch"]}.'
     return (f"{head} {BOARD_RULES}\n\nTask: {task.replace('<id>', state['id'])}\n\n"
             f"Return these string fields. {ROLE_RESULTS[role]}")
 
@@ -523,6 +539,10 @@ class Board:
         self.closing = None
         self.on_close = None
         self.pool = ThreadPoolExecutor(max_workers=args.jobs)
+
+    def protected(self, worktree):
+        """The main checkout, unless the worktree lives inside it and a deny rule would block the worktree too."""
+        return None if worktree.resolve().is_relative_to(self.root.resolve()) else self.root
 
     def git(self, *args, cwd=None):
         return command("git", *args, cwd=cwd or self.root)
@@ -1070,7 +1090,8 @@ class Board:
                   "properties": {field: {"type": "string"} for field in ROLE_FIELDS}, "required": list(ROLE_FIELDS)}
         result, session = execute(self.args.executor, role_prompt(state, role, task, bool(resume)), schema, path,
                                   self.args.timeout, self.store / f'{state["id"]}.agent.jsonl',
-                                  f'Feature board · {state["id"]} · {role}', resume=resume, fields=ROLE_FIELDS)
+                                  f'Feature board · {state["id"]} · {role}', resume=resume, fields=ROLE_FIELDS,
+                                  protect=self.protected(path))
         require(all(isinstance(result.get(field), str) for field in ROLE_FIELDS),
                 f"El {ROLE_WHO[role].lower()} devolvió un resultado inválido")
         result["outcome"] = result["outcome"].strip().casefold()

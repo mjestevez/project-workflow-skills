@@ -2,9 +2,10 @@
 
 ## Feature board delivery
 
-Apply this mode to features run on the `feature-flow` board. Project-specific exceptions take precedence. The remaining sections describe the default delivery mode.
+Apply this mode to features run on the `feature-flow` board. Project-specific exceptions take precedence. The remaining sections describe the default delivery mode; their branch, commit and push rules do not apply on the board.
 
 - The board creates one worktree and one `feature/<id>` branch per feature from the local principal branch (`develop` under these standards). Respect dependencies before starting work.
+- Agents work only in the feature's worktree, on its `feature/<id>` branch. Being there is expected: do not switch to `develop` or the principal branch, and never edit files or run commands that write in the main checkout or any other worktree.
 - The board owns commits on the feature branch. Agents leave checked changes in the worktree. Keep the scoped English Conventional Commit format.
 - When the principal branch moves before the final review, the board rebases the feature branch, falling back to a merge when the rebase conflicts. After the final approval and the close, it rebases onto the principal branch, squashes the feature into one commit and fast-forwards the principal branch. It pushes only when the project's push policy is passed to it.
 
@@ -12,7 +13,7 @@ Apply this mode to features run on the `feature-flow` board. Project-specific ex
 
 Inspect the worktree, current branch, recent history and configured remote before changing the repository. Start each task with a clean worktree. On resume or delegated handoff within the same task, inspect the diff against the recorded task baseline: expected changes belonging to that task do not require another clean start. If changes are unrelated or ownership is uncertain, ask the user what to do before implementation. Do not discard, stash or commit them on your own.
 
-Work directly on `develop`. If it does not exist locally, check for the corresponding remote branch and track it if present. If there is no develop branch, create it from the project's principal branch. Do not create a per-feature branch. If the principal branch or target remote cannot be determined, ask rather than guessing.
+Outside the feature board, work directly on `develop`. If it does not exist locally, check for the corresponding remote branch and track it if present. If there is no develop branch, create it from the project's principal branch. Do not create a per-feature branch. If the principal branch or target remote cannot be determined, ask rather than guessing.
 
 When resuming, identify and verify the task's existing local commit using the task context, history and diff. Continue amending it only if it belongs to this task and has not been published. A clean worktree alone does not establish ownership of the tip commit. If ownership is unclear, ask before rewriting it.
 
