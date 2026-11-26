@@ -21,6 +21,7 @@ spec = importlib.util.spec_from_file_location("feature_board", SCRIPT)
 board_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(board_module)
 MATCHERS = board_module.Flow(FLOW).matchers
+INDEX = "docs/features/feature_list.json"
 
 SPEC_DELTA = (
     "# Example\n\n## Delta\n\n### New spec: `docs/specs/example.md`\n\n"
@@ -66,7 +67,7 @@ class BoardTest(unittest.TestCase):
         return board_module.command("git", *args, cwd=cwd or self.root)
 
     def write_index(self, entries, root=None):
-        (Path(root or self.root) / board_module.INDEX).write_text(json.dumps(entries), encoding="utf-8")
+        (Path(root or self.root) / INDEX).write_text(json.dumps(entries), encoding="utf-8")
 
     def agent(self, state, action, feedback):
         self.calls.append((action, feedback))
@@ -88,7 +89,7 @@ class BoardTest(unittest.TestCase):
             (folder / "screenshots").mkdir(exist_ok=True)
             (folder / "screenshots/01-inicio.png").write_bytes(b"\x89PNG\r\n")
             (folder / "validation.md").write_text(getattr(self, "verdict", "- Verdict: accept\n"), encoding="utf-8")
-            entries = json.loads((path / board_module.INDEX).read_text(encoding="utf-8"))
+            entries = json.loads((path / INDEX).read_text(encoding="utf-8"))
             entries[0]["status"] = "implemented"
             self.write_index(entries, path)
             stage = "implementation"
@@ -239,12 +240,12 @@ class BoardTest(unittest.TestCase):
         self.board.save(state)
         path = Path(state["path"])
         old = time.time() - 900
-        for item in [path / board_module.INDEX, *(path / "docs/features/example").glob("*")]:
+        for item in [path / INDEX, *(path / "docs/features/example").glob("*")]:
             os.utime(item, (old, old))
         self.assertEqual(self.view()["node"], "plan")
         self.assertGreaterEqual(self.view()["quiet"], 10)
         for status, node in (("in_progress", "implementacion"), ("implemented", "validacion")):
-            entries = json.loads((path / board_module.INDEX).read_text(encoding="utf-8"))
+            entries = json.loads((path / INDEX).read_text(encoding="utf-8"))
             entries[0]["status"] = status
             self.write_index(entries, path)
             self.assertEqual((self.view()["node"], self.view()["quiet"]), (node, 0))
@@ -258,7 +259,7 @@ class BoardTest(unittest.TestCase):
         path = Path(state["path"])
 
         def status(value):
-            entries = json.loads((path / board_module.INDEX).read_text(encoding="utf-8"))
+            entries = json.loads((path / INDEX).read_text(encoding="utf-8"))
             entries[0]["status"] = value
             self.write_index(entries, path)
             return self.view()
@@ -351,7 +352,7 @@ class BoardTest(unittest.TestCase):
         with urllib.request.urlopen(base + f"/api/state?t={token}") as response:
             self.assertEqual(json.load(response)["base"], "main")
         with urllib.request.urlopen(base + f"/?t={token}") as response:
-            self.assertIn(b"Feature", response.read())
+            self.assertIn(b'<h1 id="title">', response.read())
         request = urllib.request.Request(base + "/api/features/example/archive", data=b"{}", method="POST")
         with self.assertRaises(urllib.error.HTTPError) as denied:
             urllib.request.urlopen(request)
@@ -444,7 +445,7 @@ class BoardTest(unittest.TestCase):
         calls, script = [], []
 
         def status(path, value):
-            entries = json.loads((path / board_module.INDEX).read_text(encoding="utf-8"))
+            entries = json.loads((path / INDEX).read_text(encoding="utf-8"))
             entries[0]["status"] = value
             self.write_index(entries, path)
 
@@ -549,7 +550,7 @@ class BoardTest(unittest.TestCase):
         self.board.register("example")
         state = self.board.load("example")
         path = Path(state["path"])
-        entries = json.loads((path / board_module.INDEX).read_text(encoding="utf-8"))
+        entries = json.loads((path / INDEX).read_text(encoding="utf-8"))
         entries[0]["status"] = "implemented"
         self.write_index(entries, path)
         (path / "docs/features/example/feature.md").write_text(SPEC_DELTA, encoding="utf-8")
@@ -709,6 +710,136 @@ class ContextTest(unittest.TestCase):
             self.assertNotIn("How.", validator)
             self.assertIn("Plain.", validator)
             self.assertIn("Check.", validator)
+
+
+DOC_CLI = """import json, sys
+from pathlib import Path
+command, ident = sys.argv[1], sys.argv[2]
+index = Path("reviews/index.json")
+entries = json.loads(index.read_text(encoding="utf-8"))
+entry = next(item for item in entries if item["slug"] == ident)
+if command == "check":
+    print(json.dumps({"words": len(Path(f"reviews/{ident}/draft.md").read_text(encoding="utf-8").split())}))
+elif command == "publish":
+    Path("published").mkdir(exist_ok=True)
+    Path(f"published/{ident}.md").write_text(Path(f"reviews/{ident}/draft.md").read_text(encoding="utf-8"),
+                                             encoding="utf-8")
+    entry["state"] = "published"
+    index.write_text(json.dumps(entries), encoding="utf-8")
+    print(json.dumps({"published": ident}))
+"""
+
+DOC_MANIFEST = {
+    "contract": 3,
+    "ui": {"title": "Doc review", "item": "documento", "ready": "Listo para redactar."},
+    "items": {"index": "reviews/index.json", "folder": "reviews/{id}",
+              "fields": {"id": "slug", "title": "name", "status": "state", "depends_on": "after"},
+              "ready": ["todo"], "done": ["published"]},
+    "cli": {"script": "scripts/docs.py", "commands": {"check": ["check", "{id}"], "publish": ["publish", "{id}"]}},
+    "git": {"branch": "doc/{id}", "squash": True, "integrate": True},
+    "protected": ["published/"],
+    "close": {"record": {"file": "{folder}/log.md", "line": "- Aprobado ({date})"}, "run": ["publish"],
+              "paths": ["{folder}/", "{index}", "published/"], "status": "published"},
+    "nodes": [
+        {"id": "cola", "label": "Cola", "kind": "rest", "icon": "<path/>", "stages": ["new"]},
+        {"id": "redaccion", "label": "Redacción", "kind": "work", "icon": "<path/>", "statuses": ["drafting"]},
+        {"id": "lectura", "label": "Lectura", "kind": "gate", "icon": "<path/>", "stages": ["reading"],
+         "approve": "Publicar"},
+        {"id": "publicado", "label": "Publicado", "kind": "rest", "icon": "<path/>",
+         "stages": ["integration", "done"]}],
+    "roles": {"writer": {"skill": "doc-writer", "label": "Redactor", "result": "outcome: written or blocked."}},
+    "actions": {
+        "plan": {"start": [{"step": "write"}]},
+        "reading:revise": {"start": [{"step": "write", "task": "Rewrite {id} with the reader's notes."}]},
+        "reading:approve": {"close": True}},
+    "steps": {"write": {"role": "writer", "node": "redaccion", "text": "Redacta", "task": "Write {folder}/draft.md.",
+                        "on": {"written": {"subject": True, "end": "reading"}, "blocked": {"block": True}}}},
+    "checks": {"reading": [{"type": "command", "run": "check", "record": {"words": "words"}},
+                           {"type": "status", "status": "written"},
+                           {"type": "only-paths", "paths": ["{folder}/", "{index}"]}]},
+}
+
+
+class OtherFlowTest(unittest.TestCase):
+    """A flow unrelated to features runs on the board with only its own manifest, CLI and skills."""
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        temporary = Path(self.temporary.name)
+        flow = temporary / "skills/doc-flow"
+        (flow / "scripts").mkdir(parents=True)
+        (flow / "assets").mkdir()
+        (flow / "scripts/docs.py").write_text(DOC_CLI, encoding="utf-8")
+        (flow / "assets/workflow.json").write_text(json.dumps(DOC_MANIFEST), encoding="utf-8")
+        self.root = root = temporary / "project"
+        (root / "reviews/intro").mkdir(parents=True)
+        (root / "reviews/intro/log.md").write_text("# Log\n", encoding="utf-8")
+        (root / "reviews/index.json").write_text(json.dumps([{"slug": "intro", "name": "Intro", "state": "todo",
+                                                              "after": []}]), encoding="utf-8")
+        for args in (("init", "--initial-branch=main"), ("config", "user.name", "Test"),
+                     ("config", "user.email", "test@example.invalid"), ("add", "."),
+                     ("commit", "-m", "Add the review queue")):
+            board_module.command("git", *args, cwd=root)
+        opts = SimpleNamespace(base="main", worktrees=temporary / "worktrees", executor="claude", workflow=flow,
+                               push=False, jobs=1, timeout=60)
+        with patch.object(board_module.Path, "cwd", return_value=root):
+            self.board = board_module.Board(opts)
+        self.addCleanup(self.board.pool.shutdown)
+
+    def act(self, action, feedback=""):
+        self.board.act("intro", action, feedback)
+        self.board.jobs["intro"].result()
+        return self.board.load("intro")
+
+    def test_a_document_review_goes_through_the_board(self):
+        snapshot = self.board.snapshot()
+        self.assertEqual([node["id"] for node in snapshot["nodes"]], ["cola", "redaccion", "lectura", "publicado"])
+        self.assertEqual(snapshot["ui"]["title"], "Doc review")
+        self.assertEqual([(item["id"], item["title"], item["node"], item["status"]) for item in snapshot["features"]],
+                         [("intro", "Intro", "cola", "ready")])
+        prompts = []
+
+        def write(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None):
+            prompts.append(prompt)
+            path = Path(path)
+            text = "Hello there, reader\n" if len(prompts) == 1 else "Hello, reader\n"
+            (path / "reviews/intro/draft.md").write_text(text, encoding="utf-8")
+            entries = json.loads((path / "reviews/index.json").read_text(encoding="utf-8"))
+            entries[0]["state"] = "written"
+            (path / "reviews/index.json").write_text(json.dumps(entries), encoding="utf-8")
+            return {"outcome": "written", "summary": "Borrador listo", "subject": "Write the intro",
+                    "details": ""}, "writer-1"
+
+        with patch.object(board_module, "execute", side_effect=write):
+            state = self.act("start")
+            self.assertEqual((state.get("error"), state["stage"], state["branch"]), (None, "reading", "doc/intro"))
+            self.assertEqual(state["records"], {"words": 3})
+            self.assertEqual(self.board.snapshot()["features"][0]["node"], "lectura")
+            state = self.act("revise", "Más corto")
+            self.assertEqual((state.get("error"), state["records"]), (None, {"words": 2}))
+        self.assertIn("doc-writer/SKILL.md", prompts[0])
+        self.assertIn("Write reviews/intro/draft.md.", prompts[0])
+        self.assertIn("Do not edit published/", prompts[0])
+        self.assertIn("Rewrite intro with the reader's notes. User feedback from the board: Más corto", prompts[1])
+        state = self.act("approve")
+        self.assertEqual(state["stage"], "done", state.get("error"))
+        log = board_module.command("git", "log", "--format=%s", "main", cwd=self.root).splitlines()
+        self.assertEqual(log, ["Write the intro", "Add the review queue"])
+        self.assertEqual((self.root / "published/intro.md").read_text(encoding="utf-8"), "Hello, reader\n")
+        self.assertIn("- Aprobado", (self.root / "reviews/intro/log.md").read_text(encoding="utf-8"))
+        self.assertEqual(board_module.command("git", "branch", "--list", "doc/intro", cwd=self.root), "")
+
+    def test_only_the_close_may_change_protected_paths(self):
+        def write(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None):
+            path = Path(path)
+            (path / "published").mkdir()
+            (path / "published/intro.md").write_text("Too soon\n", encoding="utf-8")
+            return {"outcome": "written", "summary": "", "subject": "Write the intro", "details": ""}, None
+
+        with patch.object(board_module, "execute", side_effect=write):
+            state = self.act("start")
+        self.assertIn("Only closing may change published/", state["error"])
 
 
 if __name__ == "__main__":

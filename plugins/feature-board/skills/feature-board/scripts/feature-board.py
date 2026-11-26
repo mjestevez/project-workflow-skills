@@ -24,16 +24,14 @@ SKILL = SCRIPT.parents[1]
 PAGE = SKILL / "assets/board.html"
 # The board runs the flow that Project Workflow's feature-flow skill publishes in this manifest.
 MANIFEST = "assets/workflow.json"
-CONTRACT = 2
+CONTRACT = 3
 NODE_KINDS = {"rest", "work", "gate"}
 # Stages the board owns; the manifest's gates add the review stages between them.
 BOARD_STAGES = ("new", "integration", "done")
-CHECKS = {"check-delta", "only-paths", "status", "accepted", "contract-confirmed"}
+CHECKS = {"command", "only-paths", "status", "accepted"}
 BACKGROUND_FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
-SUBJECT = re.compile(r"[a-z]+\([a-z0-9][a-z0-9._/-]*\): [^\r\n]+\Z")
 RESULT_FIELDS = ("stage", "summary", "subject")
-INDEX = "docs/features/feature_list.json"
 IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
 QUIET_AFTER = 300
 CHILD_POLL = 8
@@ -44,17 +42,13 @@ ROLE_FIELDS = ("outcome", "summary", "subject", "details")
 # previous session, up to this many uses, so a revision or repair does not reload the feature.
 REUSE_LIMIT = 4
 BOARD_RULES = (
-    "You run noninteractively for the feature board. The user reviews and approves on the board, which replaces "
-    "interactive dialogs and confirmation questions: if a user decision is needed, return outcome blocked with the "
-    "question in Spanish in details. Work only in this worktree, on its feature branch: it is where the feature "
-    "belongs, not a wrong branch, and the main checkout and other worktrees are off limits. Never commit, switch "
-    "branches or integrate, and do not edit docs/specs/: the board owns Git and closing. Leave checked changes in "
-    "the worktree."
+    "You run noninteractively for the board. The user reviews and approves on the board, which replaces "
+    "interactive dialogs and confirmation questions. Work only in this worktree, on its branch: it is where this "
+    "work belongs, not a wrong branch, and the main checkout and other worktrees are off limits. Never commit, "
+    "switch branches or integrate: the board owns Git and closing. Leave checked changes in the worktree."
 )
-SUBJECT_RULE = ("a one-line English Conventional Commit subject with a required functional scope, "
-                "`type(scope): summary` with lowercase type and scope, for example "
-                "`feat(history): show saved games per profile`; the scope names the affected functionality, not the "
-                "feature ID")
+# Without a subject rule in the manifest, any one-line subject is valid.
+SUBJECT_RULE = "a one-line commit subject that summarizes the change"
 DIAGNOSTICIAN = {
     "label": "Diagnóstico", "fresh": True, "match": ["diagnos"], "outcomes": {"fixed", "blocked"},
     "result": "outcome: fixed (the cause is solved in this worktree and the stage can run again) or blocked "
@@ -132,13 +126,13 @@ def command(*args, cwd, stdin=None, timeout=120):
     return result.stdout.rstrip("\r\n")
 
 
-def merge_index(base, local, incoming):
-    maps = [{entry["id"]: entry for entry in version} for version in (base, local, incoming)]
+def merge_index(base, local, incoming, key="id"):
+    maps = [{entry[key]: entry for entry in version} for version in (base, local, incoming)]
     merged = []
     for ident in dict.fromkeys(ident for version in maps for ident in version):
         ancestor, ours, theirs = (version.get(ident) for version in maps)
         require(ours == ancestor or theirs == ancestor or ours == theirs,
-                f"Concurrent changes to feature index entry {ident}")
+                f"Concurrent changes to index entry {ident}")
         entry = theirs if ours == ancestor else ours
         if entry is not None:
             merged.append(entry)
@@ -320,10 +314,11 @@ def review_summary(sections, *parts):
     return "\n\n".join(known + extra)
 
 
-def clean_subject(value):
+def clean_subject(value, pattern=None):
     """The subject without surrounding quotes or backticks, or empty when it is not a valid one."""
     value = (value or "").strip().strip("`'\"").strip()
-    return value if SUBJECT.fullmatch(value) else ""
+    valid = re.fullmatch(pattern, value) if pattern else value and "\n" not in value
+    return value if valid else ""
 
 
 def fill(template, **values):
@@ -340,23 +335,26 @@ class Flow:
 
     def __init__(self, folder):
         self.folder = Path(folder).resolve()
-        require((self.folder / "scripts/workflow.py").is_file(),
-                f"{self.folder} is not the feature-flow skill: missing scripts/workflow.py")
         path = self.folder / MANIFEST
-        require(path.is_file(), f"Missing {path}: update the Project Workflow plugin")
+        require(path.is_file(), f"{self.folder} publishes no board manifest: missing {MANIFEST}")
         data = json.loads(path.read_text(encoding="utf-8"))
         require(data.get("contract") == CONTRACT,
                 f'{path} uses contract {data.get("contract")} and this board supports {CONTRACT}: update both plugins')
         self.nodes, self.roles, self.steps = data.get("nodes"), data.get("roles"), data.get("steps")
         self.actions, self.checks = data.get("actions"), data.get("checks", {})
         self.review, self.repair, self.artifacts = data.get("review", []), data.get("repair"), data.get("artifacts", {})
+        self.ui, self.items, self.cli, self.git = data.get("ui", {}), data.get("items"), data.get("cli"), data.get("git")
+        self.close, self.rules = data.get("close"), data.get("rules", "")
+        self.protected, self.edits = data.get("protected", []), data.get("edits", {})
         self.check_manifest(path)
         self.order = tuple(node["id"] for node in self.nodes)
         self.work = tuple(node["id"] for node in self.nodes if node["kind"] == "work")
         self.gates = {stage: node for node in self.nodes if node["kind"] == "gate" for stage in node["stages"]}
         self.rest = {stage: node["id"] for node in self.nodes for stage in node.get("stages", [])}
         self.status_node = {status: node["id"] for node in self.nodes for status in node.get("statuses", [])}
-        self.edits_node = next((node["id"] for node in self.nodes if node.get("edits")), None)
+        self.edits_node = self.edits.get("node")
+        self.fields = self.items["fields"]
+        self.subject = self.git.get("subject") or {}
         self.reportable = self.work + ((self.repair["node"],) if self.repair else ())
         for role in self.roles.values():
             role["outcomes"] = set()
@@ -411,15 +409,35 @@ class Flow:
         for stage in gates:
             need({f"{stage}:approve", f"{stage}:revise"} <= set(self.actions), f"gate {stage} needs approve and revise actions")
         for name, action in self.actions.items():
-            if action.get("close"):
-                need(isinstance(action.get("progress"), str), f"action {name} needs the progress line it records")
-            else:
+            if not action.get("close"):
                 need(action.get("start") and all(item.get("step") in self.steps for item in action["start"]),
                      f"action {name} needs start steps")
             need("revalidate" not in action or action["revalidate"] in self.actions, f"action {name}: unknown revalidate")
+        need(isinstance(self.items, dict) and isinstance(self.items.get("index"), str)
+             and isinstance(self.items.get("folder"), str) and self.items.get("ready") and self.items.get("done")
+             and {"id", "title", "status", "depends_on"} <= set(self.items.get("fields", {})),
+             "items needs index, folder, ready and done statuses and the id, title, status and depends_on fields")
+        need(isinstance(self.cli, dict) and isinstance(self.cli.get("script"), str)
+             and (self.folder / self.cli["script"]).is_file() and isinstance(self.cli.get("commands"), dict),
+             "cli needs an existing script and its commands")
+        commands = set(self.cli["commands"])
+        need(isinstance(self.git, dict) and isinstance(self.git.get("branch"), str) and "{id}" in self.git["branch"],
+             "git needs a branch pattern with {id}")
+        need(isinstance(self.close, dict) and isinstance(self.close.get("record"), dict)
+             and isinstance(self.close["record"].get("file"), str)
+             and isinstance(self.close["record"].get("line"), str) and isinstance(self.close.get("status"), str),
+             "close needs the record file and line and the final status")
+        need(not self.edits or self.edits.get("node") in reportable, "edits.node must be a work node")
         need(isinstance(self.checks, dict) and set(self.checks) <= set(gates)
              and all(item.get("type") in CHECKS for items in self.checks.values() for item in items),
              f"checks are per gate stage and of type {sorted(CHECKS)}")
+        runs = [item["run"] for items in self.checks.values() for item in items if item.get("type") == "command"]
+        runs += [item["run"] for action in self.actions.values() for item in action.get("before", [])]
+        runs += [move["require"]["run"] for step in self.steps.values() for move in step["on"].values()
+                 if move.get("require", {}).get("type") == "command"]
+        runs += self.close.get("run", []) + self.close.get("finish", [])
+        runs += [self.close["verify"]["run"]] if "verify" in self.close else []
+        need(set(runs) <= commands, f"unknown cli commands: {', '.join(sorted(set(runs) - commands))}")
 
     def reachable(self, action):
         pending = [item["step"] for item in self.actions.get(action, {}).get("start", [])]
@@ -463,6 +481,13 @@ class Flow:
             if status in item.get("status", [status]) and status not in item.get("not_status", []):
                 return item["step"], item.get("task")
         raise WorkflowError(f"La acción {action} no tiene un paso para una feature en «{status}»")
+
+    def values(self, ident, **extra):
+        """The placeholders every template of the manifest can use for one item."""
+        return {"id": ident, "folder": fill(self.items["folder"], id=ident), "index": self.items["index"], **extra}
+
+    def command(self, name, values):
+        return [fill(part, **values) for part in self.cli["commands"][name]]
 
     def label(self, role):
         return DIAGNOSTICIAN["label"] if role == "diagnostician" else self.roles[role]["label"]
@@ -517,8 +542,10 @@ def role_prompt(state, role, task, resumed, flow):
         head = (f'Read {flow.folder.parent / spec["skill"] / "SKILL.md"} and act' if "skill" in spec else "Act") \
             + f' as the {role} of feature {state["id"]} in this worktree.'
     head += f' The worktree is {state["path"]}, on branch {state["branch"]}.'
-    return (f"{head} {BOARD_RULES}\n\nTask: {task.replace('<id>', state['id'])}\n\n"
-            f"Return these string fields. {fill(spec['result'], subject_rule=SUBJECT_RULE)}")
+    rules = " ".join(filter(None, [BOARD_RULES, flow.rules, f'Do not edit {", ".join(flow.protected)}: only closing '
+                                                             "changes it." if flow.protected else ""]))
+    return (f"{head} {rules}\n\nTask: {task.replace('<id>', state['id'])}\n\n"
+            f"Return these string fields. {fill(spec['result'], subject_rule=flow.subject.get('rule', SUBJECT_RULE))}")
 
 
 # Agent activity: the executors' event streams, normalized into short Spanish steps.
@@ -691,7 +718,18 @@ class Board:
         return command("git", *args, cwd=cwd or self.root)
 
     def workflow(self, path, *args):
-        return command(sys.executable, str(self.flow.folder / "scripts/workflow.py"), *args, cwd=path)
+        return command(sys.executable, str(self.flow.folder / self.flow.cli["script"]), *args, cwd=path)
+
+    def cli(self, path, name, values):
+        """Run one command the manifest declares and return its JSON output, or its text when it is not JSON."""
+        output = self.workflow(path, *self.flow.command(name, values))
+        try:
+            return json.loads(output)
+        except ValueError:
+            return output
+
+    def entries(self, text):
+        return json.loads(text) if text.strip() else []
 
     def state_path(self, feature):
         return self.store / f"{feature}.json"
@@ -710,7 +748,7 @@ class Board:
 
     def index(self):
         try:
-            return json.loads(self.git("show", f"{self.base}:{INDEX}"))
+            return self.entries(self.git("show", f'{self.base}:{self.flow.items["index"]}'))
         except (WorkflowError, ValueError):
             return []
 
@@ -726,17 +764,17 @@ class Board:
 
     def snapshot(self):
         states = {state["id"]: state for state in self.states()}
-        entries = self.index()
-        done = {entry["id"] for entry in entries if entry.get("status") == "done"}
+        entries = [self.item(entry) for entry in self.index()]
+        done = {entry["id"] for entry in entries if entry["status"] in self.flow.items["done"]}
         features = []
         for entry in entries:
-            if entry["id"] in states or entry.get("status") != "draft":
+            if entry["id"] in states or entry["status"] not in self.flow.items["ready"]:
                 continue
-            missing = [dep for dep in entry.get("depends_on", []) if dep not in done]
-            features.append({"id": entry["id"], "title": entry.get("title", entry["id"]),
+            missing = [dep for dep in entry["depends_on"] if dep not in done]
+            features.append({"id": entry["id"], "title": entry["title"],
                              "node": self.flow.rest["new"], "status": "waiting" if missing else "ready",
                              "detail": "Depende de " + ", ".join(missing) if missing else ""})
-        titles = {entry["id"]: entry.get("title", entry["id"]) for entry in entries}
+        titles = {entry["id"]: entry["title"] for entry in entries}
         for state in states.values():
             running = state.get("running")
             quiet, editing = 0, None
@@ -777,9 +815,20 @@ class Board:
                 {"id": dep, "title": by_id.get(dep, {}).get("title", dep), "done": dep in done}
                 for dep in by_id.get(feature["id"], {}).get("depends_on", [])]
             feature["blocks"] = [entry["id"] for entry in entries
-                                 if feature["id"] in entry.get("depends_on", []) and entry.get("status") != "done"]
-        return {"base": self.base, "executor": self.args.executor, "nodes": self.flow.nodes, "features": features,
-                "closing": self.closing}
+                                 if feature["id"] in entry["depends_on"] and entry["status"] not in self.flow.items["done"]]
+        return {"base": self.base, "executor": self.args.executor, "nodes": self.flow.nodes, "ui": self.flow.ui,
+                "features": features, "closing": self.closing}
+
+    def item(self, entry):
+        """An index entry with the board's field names."""
+        fields = self.flow.fields
+        ident = entry.get(fields["id"])
+        return {"id": ident, "title": entry.get(fields["title"]) or ident, "status": entry.get(fields["status"]),
+                "depends_on": entry.get(fields["depends_on"]) or []}
+
+    def item_status(self, path, ident):
+        entries = self.entries((path / self.flow.items["index"]).read_text(encoding="utf-8"))
+        return next((item["status"] for item in map(self.item, entries) if item["id"] == ident), None)
 
     def activity_of(self, feature):
         return read_json(self.activity / f"{feature}.json", {})
@@ -816,7 +865,7 @@ class Board:
             events += [{"at": item["at"], "node": item["node"], "text": item["what"]}
                        for item in self.feed(state)["steps"] if item["node"] and item["at"] >= start]
             # Code edits during the running stage mean implementation has started.
-            code = [mtime for path, mtime in self.pulse(state) if not path.startswith("docs/") and mtime >= start]
+            code = [mtime for path, mtime in self.pulse(state) if self.is_code(path) and mtime >= start]
             if code and self.flow.edits_node:
                 events.append({"at": min(code), "node": self.flow.edits_node, "text": ""})
         return sorted(events, key=lambda item: item["at"])
@@ -904,13 +953,14 @@ class Board:
         self.pulses[state["id"]] = (time.time(), files)
         return files
 
+    def is_code(self, path):
+        return not path.startswith(tuple(self.flow.edits.get("ignore", [])))
+
     def worktree_status(self, state):
-        index = Path(state.get("path", "")) / INDEX
+        index = Path(state.get("path", "")) / self.flow.items["index"]
         try:
-            entries = json.loads(index.read_text(encoding="utf-8"))
-            entry = next((item for item in entries if item.get("id") == state["id"]), {})
-            return entry.get("status"), index.stat().st_mtime
-        except (OSError, ValueError):
+            return self.item_status(Path(state["path"]), state["id"]), index.stat().st_mtime
+        except (OSError, ValueError, KeyError):
             return None
 
     def resume_node(self, state, action, node):
@@ -918,7 +968,7 @@ class Board:
         status = self.worktree_status(state)
         if status and status[0] in self.flow.status_node:
             node = self.flow.clamp(action, node, self.flow.status_node[status[0]])
-        if self.flow.edits_node and any(not path.startswith("docs/") for path, _ in self.pulse(state)):
+        if self.flow.edits_node and any(self.is_code(path) for path, _ in self.pulse(state)):
             node = self.flow.clamp(action, node, self.flow.edits_node)
         return node
 
@@ -928,7 +978,8 @@ class Board:
         times = [started, self.activity_of(state["id"]).get("at", 0), *(mtime for _, mtime in self.pulse(state)),
                  *(item["at"] for item in self.feed(state)["steps"][-1:])]
         root = Path(state.get("path", ""))
-        for path in [root / INDEX, *(root / f'docs/features/{state["id"]}').glob("*")]:
+        values = self.flow.values(state["id"])
+        for path in [root / values["index"], *(root / values["folder"]).glob("*")]:
             try:
                 times.append(path.stat().st_mtime)
             except OSError:
@@ -990,14 +1041,14 @@ class Board:
         if state["stage"] not in spec.get("stages", []) or not state.get("path"):
             return None
         root = Path(state["path"])
-        return next((root / name for name in (fill(item, id=state["id"]) for item in spec["files"])
+        return next((root / name for name in (fill(item, **self.flow.values(state["id"])) for item in spec["files"])
                      if (root / name).is_file()), None)
 
     def screenshots(self, state):
         spec = self.flow.artifacts.get("screenshots", {})
         if state["stage"] not in spec.get("stages", []) or not state.get("path"):
             return []
-        folder = Path(state["path"]) / fill(spec["folder"], id=state["id"])
+        folder = Path(state["path"]) / fill(spec["folder"], **self.flow.values(state["id"]))
         if not folder.is_dir():
             return []
         return sorted(shot for shot in folder.iterdir()
@@ -1091,17 +1142,19 @@ class Board:
     def register(self, feature):
         require(ID.fullmatch(feature), "Invalid feature ID")
         require(not self.state_path(feature).exists(), "La feature ya está en el tablero")
-        index = {entry["id"]: entry for entry in self.index()}
-        require(feature in index and index[feature]["status"] == "draft",
-                f"Registra la feature como draft en {self.base} antes de iniciarla")
-        require(all(index.get(dep, {}).get("status") == "done" for dep in index[feature]["depends_on"]),
-                "La feature tiene dependencias sin terminar")
-        branch = f"feature/{feature}"
+        index = {entry["id"]: entry for entry in map(self.item, self.index())}
+        items = self.flow.items
+        require(feature in index and index[feature]["status"] in items["ready"],
+                f'Registra la {self.flow.ui.get("item", "feature")} como {" o ".join(items["ready"])} en {self.base} '
+                "antes de iniciarla")
+        require(all(index.get(dep, {}).get("status") in items["done"] for dep in index[feature]["depends_on"]),
+                "Tiene dependencias sin terminar")
+        branch = fill(self.flow.git["branch"], id=feature)
         path = self.worktrees / feature
         path.parent.mkdir(parents=True, exist_ok=True)
         self.git("worktree", "add", "-b", branch, str(path), self.base)
         head = self.git("rev-parse", "HEAD", cwd=path)
-        self.save({"id": feature, "title": index[feature].get("title", feature), "path": str(path),
+        self.save({"id": feature, "title": index[feature]["title"], "path": str(path),
                    "branch": branch, "stage": "new", "base": self.base, "initial_head": head, "head": head})
 
     def run(self, feature, action, feedback, resume, diagnosis=None):
@@ -1145,7 +1198,7 @@ class Board:
         log.write_text("", encoding="utf-8")
         result = self.stage(state, action, feedback)
         require(result["stage"] in self.flow.allowed(action), "Executor returned an unexpected stage")
-        if not SUBJECT.fullmatch(result["subject"]):
+        if not clean_subject(result["subject"], self.flow.subject.get("pattern")):
             result["subject"] = self.fix_subject(state)
         state.pop("rejected_subject", None)
         return result
@@ -1159,7 +1212,7 @@ class Board:
         message = f"Asunto de commit no válido: «{bad}»" if bad else "El agente no devolvió asunto de commit"
         require(role in sessions, message)
         prompt = (f"The board rejected the commit subject {bad!r}" if bad else "You returned no commit subject") + \
-            f". Return only the corrected subject: {SUBJECT_RULE}. Do not change any file."
+            f'. Return only the corrected subject: {self.flow.subject.get("rule", SUBJECT_RULE)}. Do not change any file.'
         schema = {"type": "object", "additionalProperties": False,
                   "properties": {"subject": {"type": "string"}}, "required": ["subject"]}
         try:
@@ -1168,7 +1221,7 @@ class Board:
                                 resume=sessions[role]["id"], fields=("subject",), protect=self.root)
         except (WorkflowError, OSError, subprocess.SubprocessError, ValueError) as error:
             raise WorkflowError(f"{message}. No se pudo pedir la corrección: {error}") from error
-        subject = clean_subject(result.get("subject") if isinstance(result, dict) else "")
+        subject = clean_subject(result.get("subject") if isinstance(result, dict) else "", self.flow.subject.get("pattern"))
         require(subject, f'{message}; la corrección tampoco es válida: «{(result or {}).get("subject", "")}»')
         return subject
 
@@ -1176,16 +1229,17 @@ class Board:
         """Run one action: the steps the manifest declares, following the transition of each role's outcome."""
         ident, path = state["id"], Path(state["path"])
         spec = self.flow.actions[action]
+        values = self.flow.values(ident, details="", summary="")
         if spec.get("close"):
-            with (path / f"docs/features/{ident}/progress.md").open("a", encoding="utf-8") as output:
-                output.write("\n" + fill(spec["progress"], date=date.today(), head=state["head"]) + "\n")
+            record = self.flow.close["record"]
+            with (path / fill(record["file"], **values)).open("a", encoding="utf-8") as output:
+                output.write("\n" + fill(record["line"], date=date.today(), head=state["head"], **values) + "\n")
             return {"stage": "integration", "summary": state.get("summary", ""), "subject": state.get("subject", "")}
-        if spec.get("confirm_contract"):
-            revision = json.loads(self.workflow(path, "revision", ident))["revision"]
-            self.workflow(path, "revision", ident, "--confirm", revision)
-        name, task = self.flow.opening(action, self.feature_status(path, ident))
+        for item in spec.get("before", []):
+            output = self.cli(path, item["run"], values)
+            values.update({name: output[field] for name, field in item.get("save", {}).items()})
+        name, task = self.flow.opening(action, self.item_status(path, ident))
         note = f" User feedback from the board: {feedback}" if feedback else ""
-        values = {"id": ident, "details": "", "summary": ""}
         counts, subject = {}, state.get("subject", "")
         while True:
             step = self.flow.steps[name]
@@ -1214,7 +1268,7 @@ class Board:
                 key = f'{move["append"]}_summary'
                 state[key] = review_summary(self.flow.review, state.get(key, ""), result["summary"])
             if "write" in move:
-                (path / fill(move["write"], id=ident)).write_text(result["details"].strip() + "\n", encoding="utf-8")
+                (path / fill(move["write"], **values)).write_text(result["details"].strip() + "\n", encoding="utf-8")
             if "end" in move:
                 parts = [result["summary"] if part == "result" else state.get(f"{part}_summary", "")
                          for part in move.get("summary", ["result"])]
@@ -1224,31 +1278,35 @@ class Board:
             name, task = move["next"], None
 
     def check(self, state, path, item, files=()):
-        """Run one check the manifest declares for a stage; return the contract revision for check-delta."""
-        ident, kind = state["id"], item["type"]
-        if kind == "check-delta":
-            return json.loads(self.workflow(path, "check-delta", ident))["revision"]
-        if kind == "contract-confirmed":
-            require(json.loads(self.workflow(path, "revision", ident))["confirmed"],
-                    item.get("message", "The contract has no current approval"))
-        elif kind == "status":
-            current = self.feature_status(path, ident)
-            require(current == item["status"], fill(item.get("message", "La feature está en «{current}»; esta "
-                                                                       "revisión requiere «{status}» en {index}"),
-                                                    current=current, status=item["status"], index=INDEX))
+        """Run one check the manifest declares; return the values it records, if any."""
+        values, kind = self.flow.values(state["id"]), item["type"]
+        if kind == "command":
+            output = self.cli(path, item["run"], values)
+            for field, expected in item.get("expect", {}).items():
+                require(isinstance(output, dict) and output.get(field) == expected,
+                        item.get("message", f'{item["run"]}: se esperaba {field} = {expected!r}'))
+            return {name: output[field] for name, field in item.get("record", {}).items()}
+        if kind == "status":
+            current = self.item_status(path, state["id"])
+            require(current == item["status"], fill(item.get("message", "Está en «{current}»; esta revisión "
+                                                                       "requiere «{status}» en {index}"),
+                                                    current=current, status=item["status"], **values))
         elif kind == "accepted":
-            record = fill(item["file"], id=ident)
+            record = fill(item["file"], **values)
             require((path / record).is_file(), f"Falta {record} (registro del validador)")
             require_accept((path / record).read_text(encoding="utf-8"))
         elif kind == "only-paths":
-            prefixes = tuple(fill(prefix, id=ident) for prefix in item["paths"])
-            require(all(any(name == prefix or name.startswith(prefix) for prefix in prefixes) for name in files),
+            require(self.within(files, item["paths"], values),
                     item.get("message", "The stage changed files outside its allowed paths"))
-        return None
+        return {}
 
-    def feature_status(self, path, ident):
-        entries = json.loads((path / INDEX).read_text(encoding="utf-8"))
-        return next((entry.get("status") for entry in entries if entry.get("id") == ident), None)
+    def within(self, files, paths, values):
+        prefixes = tuple(fill(prefix, **values) for prefix in paths)
+        return all(any(name == prefix or name.startswith(prefix) for prefix in prefixes) for name in files)
+
+    def records(self, state):
+        # Boards started before contract 3 kept the validated revision under "validation".
+        return state.get("records") or ({"validation": state["validation"]} if state.get("validation") else {})
 
     def role(self, state, role, task, node, text):
         """Run one role in its own session, resuming its previous one unless the role is fresh."""
@@ -1271,7 +1329,7 @@ class Board:
                 f'El {spec["label"].lower()} devolvió un resultado inválido')
         result["outcome"] = result["outcome"].strip().casefold()
         raw = result["subject"].strip()
-        result["subject"] = clean_subject(raw)
+        result["subject"] = clean_subject(raw, self.flow.subject.get("pattern"))
         if raw and not result["subject"]:
             # A later valid subject or one correction request replaces it; it never replaces a valid one.
             state["rejected_subject"] = {"role": role, "subject": raw}
@@ -1328,15 +1386,16 @@ class Board:
         try:
             self.git("merge", "--no-edit", self.base, cwd=path)
         except WorkflowError:
+            index = self.flow.items["index"]
             conflicts = self.git("diff", "--name-only", "--diff-filter=U", cwd=path).splitlines()
-            if conflicts != [INDEX]:
+            if conflicts != [index]:
                 self.git("merge", "--abort", cwd=path)
                 raise Conflict("Conflicto al actualizar con la rama base. Resuélvelo en el worktree y reintenta, "
                                "o pide el diagnóstico.")
-            versions = [json.loads(self.git("show", f":{stage}:{INDEX}", cwd=path)) for stage in (1, 2, 3)]
-            (path / INDEX).write_text(json.dumps(merge_index(*versions), ensure_ascii=False, indent=2) + "\n",
-                                      encoding="utf-8")
-            self.git("add", "--", INDEX, cwd=path)
+            versions = [self.entries(self.git("show", f":{stage}:{index}", cwd=path)) for stage in (1, 2, 3)]
+            merged = merge_index(*versions, key=self.flow.fields["id"])
+            (path / index).write_text(json.dumps(merged, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+            self.git("add", "--", index, cwd=path)
             self.git("commit", "--no-edit", cwd=path)
 
     def behind(self, path):
@@ -1344,20 +1403,24 @@ class Board:
         return self.git("merge-base", "HEAD", base, cwd=path) != base
 
     def apply_close(self, state, path):
-        ident = state["id"]
-        folder = f"docs/features/{ident}"
+        """Run the close the manifest declares, after checking that only the approval record changed."""
+        close, values = self.flow.close, self.flow.values(state["id"], **self.records(state))
+        record = fill(close["record"]["file"], **values)
         changes = self.git("status", "--porcelain", "--untracked-files=all", cwd=path).splitlines()
-        require(changes in ([f" M {folder}/progress.md"], [f"M  {folder}/progress.md"]),
-                "Record the approval in the review log before closing")
-        revision = json.loads(self.workflow(path, "check-delta", ident))["revision"]
-        require(revision == state["validation"], "Contract or specs changed since validation")
-        validation = (path / folder / "validation.md").read_text(encoding="utf-8")
+        require(changes in ([f" M {record}"], [f"M  {record}"]), "Record the approval in the review log before closing")
+        if "verify" in close:
+            verify = close["verify"]
+            output = self.cli(path, verify["run"], values)
+            require(output[verify["field"]] == values.get(verify["equals"]),
+                    verify.get("message", "The item changed since it was validated"))
+            values[verify["field"]] = output[verify["field"]]
         with tempfile.TemporaryDirectory() as temporary:
             data = Path(temporary) / "close.json"
-            data.write_text(json.dumps({"validation": validation}), encoding="utf-8")
-            options = ("--approved-revision", revision, "--input", str(data))
-            self.workflow(path, "close", ident, "--check", *options)
-            self.workflow(path, "close", ident, "--apply", *options)
+            data.write_text(json.dumps({name: (path / fill(file, **values)).read_text(encoding="utf-8")
+                                        for name, file in close.get("input", {}).items()}), encoding="utf-8")
+            values["input"] = str(data)
+            for name in close.get("run", []):
+                self.cli(path, name, values)
 
     def advance(self, state, action, feedback, resume=False):
         path = Path(state["path"])
@@ -1382,39 +1445,42 @@ class Board:
         stage = result["stage"]
         if stage == "integration":
             self.apply_close(state, path)
-        entries = json.loads((path / INDEX).read_text(encoding="utf-8"))
-        current = next((entry for entry in entries if entry["id"] == state["id"]), {})
-        previous_entries = json.loads(self.git("show", f"{agent_head}:{INDEX}", cwd=path))
-        require([entry for entry in entries if entry["id"] != state["id"]]
-                == [entry for entry in previous_entries if entry["id"] != state["id"]],
-                "Executor changed unrelated feature entries")
+        values = self.flow.values(state["id"])
+        key = self.flow.fields["id"]
+        entries = self.entries((path / values["index"]).read_text(encoding="utf-8"))
+        previous_entries = self.entries(self.git("show", f'{agent_head}:{values["index"]}', cwd=path))
+        require([entry for entry in entries if entry.get(key) != state["id"]]
+                == [entry for entry in previous_entries if entry.get(key) != state["id"]],
+                "Executor changed unrelated index entries")
         self.git("add", "--all", cwd=path)
         files = self.git("diff", "--cached", "--no-renames", "--name-only", cwd=path).splitlines()
-        validation = state.get("validation")
+        if stage != "integration":
+            require(not any(name.startswith(tuple(self.flow.protected)) for name in files),
+                    "Only closing may change " + ", ".join(self.flow.protected))
+        records = self.records(state)
         if stage in self.flow.gates:
-            # The manifest's checks for the review stage; one of them may record the validated revision.
-            validation = None
+            # The manifest's checks for the review stage; they may record values the close needs.
+            records = {}
             for item in self.flow.checks.get(stage, []):
-                revision = self.check(state, path, item, files)
-                if item.get("record") == "validation":
-                    validation = revision
+                records.update(self.check(state, path, item, files))
+        close = self.flow.close
         if stage == "integration":
-            prefixes = (f'docs/features/{state["id"]}/', f'docs/features/archive/{state["id"]}/', "docs/specs/")
-            require(all(name == INDEX or name.startswith(prefixes) for name in files),
-                    "Closing changed files outside the feature and specs")
-            require(current.get("status") == "done" and files
-                    and not (path / f'docs/features/{state["id"]}').exists(),
-                    "Closing did not archive the feature")
-        else:
-            require(not any(name.startswith("docs/specs/") for name in files), "Only closing may update specs")
+            require(not close.get("paths") or self.within(files, close["paths"], values),
+                    "Closing changed files outside its allowed paths")
+            require(self.item_status(path, state["id"]) == close["status"] and files
+                    and not ("removes" in close and (path / fill(close["removes"], **values)).exists()),
+                    "Closing did not leave the item closed")
+
         subject = state.get("subject", result["subject"]) if stage == "integration" else result["subject"]
         if files:
             self.git("commit", "-m", subject, cwd=path)
         if stage == "integration":
-            self.workflow(path, "close", state["id"], "--finish")
+            for name in close.get("finish", []):
+                self.cli(path, name, values)
         head = self.git("rev-parse", "HEAD", cwd=path)
         require(head != previous, "Executor did not produce a new candidate")
-        state.update(head=head, stage=stage, subject=subject, validation=validation,
+        state.pop("validation", None)
+        state.update(head=head, stage=stage, subject=subject, records=records,
                      summary=result["summary"] if stage != "integration" else state.get("summary", ""))
         self.save(state)
         if stage == "integration":
@@ -1428,24 +1494,29 @@ class Board:
         if self.behind(path):
             self.update_base(path)
         merged_from = self.git("rev-parse", self.base)
-        # One commit per feature: squash the stage commits onto the updated base.
-        self.git("reset", "--soft", merged_from, cwd=path)
-        self.git("commit", "-m", state["subject"], cwd=path)
-        state["head"] = self.git("rev-parse", "HEAD", cwd=path)
-        self.save(state)
-        checked_out = {line.split(" ", 1)[1]: Path(worktree)
-                       for worktree, line in self.worktree_branches()}
-        target = checked_out.get(f"refs/heads/{self.base}")
-        if target is None:
-            self.git("fetch", ".", f'refs/heads/{state["branch"]}:refs/heads/{self.base}')
-        else:
-            require(self.git("status", "--porcelain", "--untracked-files=no", cwd=target) == "",
-                    f"El checkout de {self.base} tiene cambios sin commit")
-            self.git("merge", "--ff-only", state["branch"], cwd=target)
-        if self.args.push:
-            self.git("push", "origin", self.base)
+        git = self.flow.git
+        if git.get("squash", True):
+            # One commit per item: squash the stage commits onto the updated base.
+            self.git("reset", "--soft", merged_from, cwd=path)
+            self.git("commit", "-m", state["subject"], cwd=path)
+            state["head"] = self.git("rev-parse", "HEAD", cwd=path)
+            self.save(state)
+        if git.get("integrate", True):
+            checked_out = {line.split(" ", 1)[1]: Path(worktree)
+                           for worktree, line in self.worktree_branches()}
+            target = checked_out.get(f"refs/heads/{self.base}")
+            if target is None:
+                self.git("fetch", ".", f'refs/heads/{state["branch"]}:refs/heads/{self.base}')
+            else:
+                require(self.git("status", "--porcelain", "--untracked-files=no", cwd=target) == "",
+                        f"El checkout de {self.base} tiene cambios sin commit")
+                self.git("merge", "--ff-only", state["branch"], cwd=target)
+            if self.args.push:
+                self.git("push", "origin", self.base)
         self.git("worktree", "remove", str(path))
-        self.git("branch", "-d", state["branch"])
+        if git.get("integrate", True):
+            # Without integration the closed branch stays for the user to publish or merge.
+            self.git("branch", "-d", state["branch"])
         state.update(stage="done", merged_from=merged_from, path=str(self.root))
         state.pop("last", None)
         self.save(state)

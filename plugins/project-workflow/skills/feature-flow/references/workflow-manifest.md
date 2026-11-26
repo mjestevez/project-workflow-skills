@@ -1,31 +1,39 @@
 # Workflow manifest
 
-`assets/workflow.json` describes the flow that the optional feature board runs. The board reads it at startup and has no flow of its own: changing a role, adding a step or a new agent only needs this file and the role's skill. The board owns Git, worktrees, closing, integration, executors and diagnosis.
+`assets/workflow.json` describes the flow that the optional feature board runs. The board reads it at startup and has no flow of its own: changing a role, adding a step or a new agent only needs this file and the role's skill. Any other skill can publish its own manifest in the same place and run on the board with `--workflow <its folder>`. The board owns worktrees, commits, integration, executors and diagnosis; Git is required.
 
-Update the manifest whenever a role's skill changes its outcomes, the result it returns or the files it leaves. Placeholders such as `{id}` are replaced when used; `<id>` in a task is also replaced with the feature ID.
+Update the manifest whenever a role's skill changes its outcomes, the result it returns or the files it leaves. Placeholders such as `{id}`, `{folder}` (the item's folder) and `{index}` are replaced when used; `<id>` in a task is also replaced with the item ID.
 
 ## Fields
 
 - `contract`: the manifest format version. The board refuses a version it does not support.
+- `ui`: the board's `title`, the `item` noun used in messages and the `ready` text of an item that can start.
+- `items`: the registry. `index` is the JSON list of items in the repository, `folder` each item's folder, `fields` the names of its `id`, `title`, `status` and `depends_on` fields, `ready` the statuses that can start and `done` the ones that count as finished. The board merges concurrent edits to different entries of the index.
+- `cli`: the skill's `script`, run with the worktree as working directory, and its `commands` as argument lists with placeholders. Checks, `before` steps and the close refer to them by name; their JSON output can be read.
+- `git`: the `branch` pattern (with `{id}`), `squash` the item into one commit, `integrate` it into the principal branch (otherwise the closed branch stays) and the commit `subject` `pattern` and `rule` the roles must follow. Without a pattern any one-line subject is valid.
+- `protected`: paths only the close may change. The board tells the roles and checks every stage.
+- `edits`: the work `node` that code edits reveal, and the paths to `ignore` as documents.
+- `rules`: extra rules every role receives, after the board's own.
+- `close`: how an approved item closes. `record` appends a `line` (`{date}`, `{head}`) to a `file`; it must be the only change before closing. `verify` runs a command and requires one of its fields to equal a recorded value. `input` maps names to files whose contents go, as JSON, in the `{input}` file. `run` lists the commands that close the item and `finish` the ones run after its commit. `paths` limits what the close may change, `status` is the item's status afterwards and `removes` a folder that must be gone.
 - `nodes`: the steps the page draws, in order. Each has `id`, `label`, an SVG `icon` and a `kind`:
   - `work`: an agent works there. Roles report these nodes.
   - `gate`: a user approval. It lists its `stages` and the `approve` button label.
   - `rest`: a resting place, such as the proposal.
 
-  `stages` says where a feature rests in each stage: `new`, `integration` and `done` belong to the board, and every gate adds its own. `statuses` maps the feature status the roles write in the index to the node it shows during a stage. `edits: true` marks the node that code edits in the worktree reveal.
+  `stages` says where an item rests in each stage: `new`, `integration` and `done` belong to the board, and every gate adds its own. `statuses` maps the item status the roles write in the index to the node it shows during a stage.
 - `repair`: the loop drawn as going back. `node` is the pseudo-node a repair step reports, `from` and `to` the nodes it goes between, and `reason` the history line, with `{count}`.
 - `roles`: one entry per agent role. `skill` is the sibling skill it reads, `label` its name on the board, `node` where its launch shows when a single agent orchestrates, `match` the words that recognize it among subagents, `fresh: true` for a new session every time, `task_suffix` text added to every task (with `{baseline}`, the task baseline commit) and `result` the fields it returns (with `{subject_rule}`). Every role returns `outcome`, `summary`, `subject` and `details`.
 - `review`: the order of the sections in the final review summary.
-- `actions`: what the board runs for each user action. The board calls `plan` when a feature starts, and `<stage>:approve` and `<stage>:revise` at each gate.
-  - `start`: the candidate first steps, the first one whose `status` or `not_status` matches the feature status. `task` replaces that step's task for this action.
-  - `confirm_contract`: confirm the reviewed contract revision before running.
-  - `update_base`: update the feature with the principal branch first. With `revalidate`, run that action instead when the branch moved.
-  - `close`: record the `progress` line (`{date}`, `{head}`) and close the feature with no agent.
+- `actions`: what the board runs for each user action. The board calls `plan` when an item starts, and `<stage>:approve` and `<stage>:revise` at each gate.
+  - `start`: the candidate first steps, the first one whose `status` or `not_status` matches the item status. `task` replaces that step's task for this action.
+  - `before`: commands run before the first step; `save` keeps fields of their output for later commands.
+  - `update_base`: update the item with the principal branch first. With `revalidate`, run that action instead when the branch moved.
+  - `close`: close the item as `close` declares, with no agent.
 - `steps`: one role session each, with `role`, `node`, the activity `text`, the `task` and `on`, the transition for each outcome. A transition does one of:
   - `next`: run another step. Its task can use `{details}`, `{summary}` and the counters of the result that led there.
   - `end`: stop at a gate stage. `summary` lists the parts of the review (`result`, or a part saved with `save`) and `reason` explains a return in the history.
   - `block`: stop and show the role's question or blocker.
 
-  A transition can also count a loop (`count`, `max` and `limit`, blocking the feature with `blocks: true` instead of failing), `require` a check, take the result's `subject` for the commit, `save` or `append` its summary under a name, and `write` its details to a file.
-- `checks`: what the board verifies before showing each gate: `check-delta` (with `record: "validation"` for the revision the close needs), `only-paths`, `status`, `accepted` (a validation record with one accept verdict) and `contract-confirmed`.
+  A transition can also count a loop (`count`, `max` and `limit`, blocking the item with `blocks: true` instead of failing), `require` a check, take the result's `subject` for the commit, `save` or `append` its summary under a name, and `write` its details to a file.
+- `checks`: what the board verifies before showing each gate: `command` (runs a cli command, can `expect` output fields and `record` them for the close), `only-paths`, `status` and `accepted` (a validation record with one accept verdict).
 - `artifacts`: where the page finds the `sketch` and the `screenshots`, and in which stages it shows them.

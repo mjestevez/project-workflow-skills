@@ -1,5 +1,117 @@
 {
-  "contract": 2,
+  "contract": 3,
+  "ui": {
+    "title": "Feature flow",
+    "item": "feature",
+    "ready": "Lista para empezar. El agente preparará el delta y el boceto."
+  },
+  "items": {
+    "index": "docs/features/feature_list.json",
+    "folder": "docs/features/{id}",
+    "fields": {
+      "id": "id",
+      "title": "title",
+      "status": "status",
+      "depends_on": "depends_on"
+    },
+    "ready": [
+      "draft"
+    ],
+    "done": [
+      "done"
+    ]
+  },
+  "cli": {
+    "script": "scripts/workflow.py",
+    "commands": {
+      "revision": [
+        "revision",
+        "{id}"
+      ],
+      "confirm": [
+        "revision",
+        "{id}",
+        "--confirm",
+        "{revision}"
+      ],
+      "check": [
+        "check-delta",
+        "{id}"
+      ],
+      "close-check": [
+        "close",
+        "{id}",
+        "--check",
+        "--approved-revision",
+        "{revision}",
+        "--input",
+        "{input}"
+      ],
+      "close-apply": [
+        "close",
+        "{id}",
+        "--apply",
+        "--approved-revision",
+        "{revision}",
+        "--input",
+        "{input}"
+      ],
+      "close-finish": [
+        "close",
+        "{id}",
+        "--finish"
+      ]
+    }
+  },
+  "git": {
+    "branch": "feature/{id}",
+    "squash": true,
+    "integrate": true,
+    "subject": {
+      "pattern": "[a-z]+\\([a-z0-9][a-z0-9._/-]*\\): [^\\r\\n]+",
+      "rule": "a one-line English Conventional Commit subject with a required functional scope, `type(scope): summary` with lowercase type and scope, for example `feat(history): show saved games per profile`; the scope names the affected functionality, not the feature ID"
+    }
+  },
+  "protected": [
+    "docs/specs/"
+  ],
+  "edits": {
+    "node": "implementacion",
+    "ignore": [
+      "docs/"
+    ]
+  },
+  "rules": "If a user decision is needed, return outcome blocked with the question in Spanish in details.",
+  "close": {
+    "record": {
+      "file": "{folder}/progress.md",
+      "line": "- Implementation approved on the board ({date}): `{head}`"
+    },
+    "verify": {
+      "run": "check",
+      "field": "revision",
+      "equals": "validation",
+      "message": "Contract or specs changed since validation"
+    },
+    "input": {
+      "validation": "{folder}/validation.md"
+    },
+    "run": [
+      "close-check",
+      "close-apply"
+    ],
+    "paths": [
+      "{folder}/",
+      "docs/features/archive/{id}/",
+      "docs/specs/",
+      "{index}"
+    ],
+    "status": "done",
+    "removes": "{folder}",
+    "finish": [
+      "close-finish"
+    ]
+  },
   "nodes": [
     {
       "id": "propuesta",
@@ -40,8 +152,7 @@
       "statuses": [
         "specified",
         "in_progress"
-      ],
-      "edits": true
+      ]
     },
     {
       "id": "validacion",
@@ -141,7 +252,6 @@
       ]
     },
     "design:approve": {
-      "confirm_contract": true,
       "start": [
         {
           "step": "finish",
@@ -157,6 +267,17 @@
         },
         {
           "step": "validate"
+        }
+      ],
+      "before": [
+        {
+          "run": "revision",
+          "save": {
+            "revision": "revision"
+          }
+        },
+        {
+          "run": "confirm"
         }
       ]
     },
@@ -181,8 +302,7 @@
     "implementation:approve": {
       "update_base": true,
       "revalidate": "refresh",
-      "close": true,
-      "progress": "- Implementation approved on the board ({date}): `{head}`"
+      "close": true
     }
   },
   "steps": {
@@ -252,7 +372,11 @@
       "on": {
         "amended": {
           "require": {
-            "type": "contract-confirmed",
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
             "message": "El planner modificó el delta sin registrar la enmienda con revision --amend"
           },
           "append": "plan",
@@ -297,7 +421,7 @@
       "task": "Validate the feature against its contract and return your verdict.",
       "on": {
         "accept": {
-          "write": "docs/features/{id}/validation.md",
+          "write": "{folder}/validation.md",
           "end": "implementation",
           "summary": [
             "result",
@@ -343,21 +467,25 @@
   "checks": {
     "design": [
       {
-        "type": "check-delta"
+        "type": "command",
+        "run": "check"
       },
       {
         "type": "only-paths",
         "paths": [
-          "docs/features/{id}/",
-          "docs/features/feature_list.json"
+          "{folder}/",
+          "{index}"
         ],
         "message": "Design review may only change the selected feature's planning artifacts"
       }
     ],
     "implementation": [
       {
-        "type": "check-delta",
-        "record": "validation"
+        "type": "command",
+        "run": "check",
+        "record": {
+          "validation": "revision"
+        }
       },
       {
         "type": "status",
@@ -366,10 +494,14 @@
       },
       {
         "type": "accepted",
-        "file": "docs/features/{id}/validation.md"
+        "file": "{folder}/validation.md"
       },
       {
-        "type": "contract-confirmed",
+        "type": "command",
+        "run": "revision",
+        "expect": {
+          "confirmed": true
+        },
         "message": "The implementation contract has no current approval"
       }
     ]
@@ -381,15 +513,15 @@
         "design"
       ],
       "files": [
-        "docs/features/{id}/sketch.html",
-        "docs/features/{id}/sketch.md"
+        "{folder}/sketch.html",
+        "{folder}/sketch.md"
       ]
     },
     "screenshots": {
       "stages": [
         "implementation"
       ],
-      "folder": "docs/features/{id}/screenshots"
+      "folder": "{folder}/screenshots"
     }
   }
 }
