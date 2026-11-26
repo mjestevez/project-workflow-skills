@@ -56,7 +56,7 @@ Run `python3` with the installed [workflow.py](../feature-flow/scripts/workflow.
 
 From `feature.md` and `plan.md`, identify the delta (requirements added, modified, removed, with their scenarios), acceptance criteria, non-goals, expected file changes, durable documentation impact, tasks, verification plan and evidence to capture.
 
-When resuming, start from the "Next step" of the last `progress.md` entry. For visual revisions, apply the user feedback recorded by the orchestrator within the confirmed scope. Follow the plan’s agreed visual decisions and leave the affected screens and states reproducible. Record the run command, route, setup and steps in `progress.md` so the orchestrator can present the implementation.
+When resuming, start from the "Next step" of the last `progress.md` entry. For a visual feature, build the screens to match the approved prototype in `docs/features/<id>/prototype/` and the plan's visual decisions. A repair brief from the visual validator lists findings with their screen, state and size: fix each one. Leave every screen and state reproducible and record the run command, route, setup and data in `progress.md`, so the visual validator can capture them. Do not take screenshots: the visual validator does.
 
 If the contract is too vague to implement, stop with a concise blocker and recommend revising it with `feature-delta`.
 

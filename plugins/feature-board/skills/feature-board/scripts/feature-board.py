@@ -355,6 +355,12 @@ class Flow:
         self.link_blocks(path)
         self.check_manifest(path)
         self.order = tuple(node["id"] for node in self.nodes)
+        # Nodes stacked in one lane run side by side: they share the position of the lane's first node.
+        self.rank = {}
+        for index, node in enumerate(self.nodes):
+            previous = self.nodes[index - 1] if index else {}
+            same = node.get("lane") and previous.get("lane") == node.get("lane")
+            self.rank[node["id"]] = self.rank[previous["id"]] if same else index
         self.work = tuple(node["id"] for node in self.nodes if node["kind"] == "work")
         self.gates = {stage: node for node in self.nodes if node["kind"] == "gate" for stage in node["stages"]}
         self.rest = {stage: node["id"] for node in self.nodes for stage in node.get("stages", [])}
@@ -623,7 +629,10 @@ class Flow:
         return action == "integrate" or self.actions.get(action, {}).get("close", False)
 
     def block_node(self, block):
-        return min((self.node_of(step) for step in self.branch_starts(block)), key=self.order.index)
+        return min((self.node_of(step) for step in self.branch_starts(block)), key=self.position)
+
+    def position(self, node):
+        return self.rank[node], self.order.index(node)
 
     def run_node(self, action):
         """The node where an action starts."""
@@ -638,7 +647,10 @@ class Flow:
             return self.rest["integration"]
         steps = self.reachable(action) + [step for block in self.blocks(action)
                                           for step in self.follow(self.branch_starts(block))]
-        return max((self.node_of(step) for step in steps), key=self.order.index)
+        # Within a lane the end is its first node, so the stage never seems to wait on a sibling.
+        return min((node for node in map(self.node_of, steps)
+                    if self.rank[node] == max(self.rank[other] for other in map(self.node_of, steps))),
+                   key=self.order.index)
 
     def allowed(self, action):
         if self.closes(action):
@@ -668,14 +680,14 @@ class Flow:
         return DIAGNOSTICIAN if role == "diagnostician" else self.roles[role]
 
     def later(self, first, second):
-        return first if self.order.index(first) >= self.order.index(second) else second
+        return first if self.rank[first] >= self.rank[second] else second
 
     def clamp(self, action, start, node):
         if node not in self.work:
             return start
         end = self.run_end(action)
         node = self.later(node, start)
-        return node if self.order.index(node) <= self.order.index(end) else self.later(end, start)
+        return node if self.rank[node] <= self.rank[end] else self.later(end, start)
 
     def walk(self, action, start, events):
         """Replay a stage's reported activity and observed statuses into the nodes it went through."""
@@ -703,7 +715,7 @@ class Flow:
         return node, steps, repairs
 
     def entry_kind(self, previous, node):
-        return "back" if previous and self.order.index(node) < self.order.index(previous) else "forward"
+        return "back" if previous and self.rank[node] < self.rank[previous] else "forward"
 
 
 def role_prompt(state, role, task, resumed, flow, path=None, ref=None):
@@ -1680,7 +1692,7 @@ class Board:
         index = values["index"]
         if self.git("diff", "--name-only", info["base"], "--", index, cwd=path) or \
                 self.git("ls-files", "--others", "--exclude-standard", "--", index, cwd=path):
-            self.git("checkout", info["base"], "--", index, cwd=path)
+            self.keep_index_fields(state["id"], path, info["base"], index)
         self.git("add", "--all", cwd=path)
         files = self.git("diff", "--cached", "--no-renames", "--name-only", cwd=path).splitlines()
         require(not any(name.startswith(tuple(self.flow.protected)) for name in files),
@@ -1691,6 +1703,27 @@ class Board:
         if files:
             self.git("commit", "--no-verify", "-m", f"{state['id']}: {key}", cwd=path)
         info["head"] = self.git("rev-parse", "HEAD", cwd=path)
+
+    def keep_index_fields(self, ident, path, base, index):
+        """Keep a branch's edits to its item's other index fields; the status is the board's to set at the join."""
+        before = self.entries(self.git("show", f"{base}:{index}", cwd=path))
+        try:
+            after = self.entries((path / index).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            after = None
+        fields = self.flow.fields
+        mine = lambda entries: next((entry for entry in entries if entry.get(fields["id"]) == ident), None)
+        old, new = mine(before), mine(after) if isinstance(after, list) else None
+        others = lambda entries: [entry for entry in entries if entry.get(fields["id"]) != ident]
+        if old is None or new is None or others(before) != others(after):
+            self.git("checkout", base, "--", index, cwd=path)
+            return
+        new[fields["status"]] = old.get(fields["status"])
+        if new == old:
+            self.git("checkout", base, "--", index, cwd=path)
+        else:
+            merged = [new if entry is mine(after) else entry for entry in after]
+            (path / index).write_text(json.dumps(merged, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
 
     def join(self, state, path, split, known, keys):
         """Merge the branches into the item's worktree, leaving the result as its uncommitted changes."""

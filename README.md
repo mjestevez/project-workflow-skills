@@ -95,10 +95,12 @@ Para usar las confirmaciones del workflow, abre un cliente que admita el diálog
 | [`build-brief`](plugins/project-workflow/skills/build-brief/SKILL.md) | Entrevista para acordar usuarios, dominio, alcance y MVP. Deja un brief y los documentos de descubrimiento que hagan falta. |
 | [`harness-starter`](plugins/project-workflow/skills/harness-starter/SKILL.md) | Prepara `AGENTS.md`, el enlace `CLAUDE.md`, `init.sh` y el índice de features. Coordina las specs iniciales y, para un proyecto nuevo, el backlog del MVP. |
 | [`spec-baseline`](plugins/project-workflow/skills/spec-baseline/SKILL.md) | Crea o completa las specs por área. Parte del descubrimiento cuando el producto aún se está preparando y usa el código como evidencia cuando ya existe una implementación. |
-| [`feature-propose`](plugins/project-workflow/skills/feature-propose/SKILL.md) | Revisa impacto, duplicados y dependencias. Tras confirmar la propuesta, registra una o más features como `draft`. También puede dividir una feature y actualizar las dependencias acordadas. |
-| [`feature-delta`](plugins/project-workflow/skills/feature-delta/SKILL.md) | Define qué requisitos se añaden, cambian o eliminan. Presenta el resumen al cliente para confirmar la revisión del delta y, después, escribe el plan y deja la feature en `specified`. |
+| [`feature-propose`](plugins/project-workflow/skills/feature-propose/SKILL.md) | Revisa impacto, duplicados y dependencias. Decide con el usuario si la feature tiene cambios visibles (`visual`). Tras confirmar la propuesta, registra una o más features como `draft`. También puede dividir una feature y actualizar las dependencias acordadas. |
+| [`feature-delta`](plugins/project-workflow/skills/feature-delta/SKILL.md) | Define qué requisitos se añaden, cambian o eliminan, escribe el resumen para el cliente y el plan y deja la feature en `specified`. Presenta todo junto (con el prototipo si lo hay) para confirmar la revisión del delta. |
+| [`feature-prototyper`](plugins/project-workflow/skills/feature-prototyper/SKILL.md) | En una feature visual, a la vez que el planner, captura las pantallas actuales y monta un prototipo fiel (`prototype.html` e imágenes) para aprobarlo antes de implementar. |
 | [`feature-implementer`](plugins/project-workflow/skills/feature-implementer/SKILL.md) | Pasa la feature a `in_progress`, implementa el plan y registra comprobaciones y desviaciones. Cuando termina su verificación, la deja en `implemented`. |
 | [`feature-validator`](plugins/project-workflow/skills/feature-validator/SKILL.md) | Revisa de forma independiente los cambios, las regresiones y la evidencia frente al delta y las specs. Devuelve `accept`, `revise` con reparaciones concretas o `block` con el motivo. |
+| [`feature-visual-validator`](plugins/project-workflow/skills/feature-visual-validator/SKILL.md) | En una feature visual, a la vez que el validador, captura las pantallas reales, las compara con el prototipo, revisa legibilidad y solapes y pone nota del 1 al 10. Devuelve `accept` (9 o más), `polish` con los arreglos o `block`. |
 | [`feature-flow`](plugins/project-workflow/skills/feature-flow/SKILL.md) | Lleva las features por planificación, implementación y validación independiente, y las cierra. Si tienes instalado Feature Board, te pregunta si quieres usar el tablero web (modo interactivo) o seguir en la sesión (modo CLI). |
 
 ## Ciclo de una feature
@@ -106,26 +108,28 @@ Para usar las confirmaciones del workflow, abre un cliente que admita el diálog
 ```mermaid
 flowchart TD
     A["Idea o elemento del MVP"] --> B["feature-propose: confirmar y registrar · draft"]
-    B --> C["feature-delta: redactar delta y resumen"]
-    C --> D{"¿Resumen confirmado?"}
+    B --> C["feature-delta: delta, resumen y plan · specified"]
+    B --> P["feature-prototyper: prototipo (si es visual)"]
+    C --> D{"¿Propuesta confirmada?"}
+    P --> D
     D -->|Pedir cambios| C
-    D -->|Confirmar| E["Escribir plan · specified"]
-    E --> F["feature-implementer · in_progress"]
+    D -->|Confirmar| F["feature-implementer · in_progress"]
     F --> G["Verificación del implementador · implemented"]
     G --> H{"feature-validator"}
+    G --> V{"feature-visual-validator (si es visual)"}
     H -->|revise| F
+    V -->|nota < 9| F
     H -->|block| I["Pausa hasta resolver el bloqueo"]
-    H -->|accept| J{"¿Hay cambios visibles?"}
-    J -->|Sí| K{"¿Aprobación visual?"}
+    H -->|accept| K{"¿Revisión final?"}
+    V -->|nota ≥ 9| K
     K -->|Pedir ajustes| F
     K -->|Aprobar| L["Aplicar delta, archivar y marcar done"]
-    J -->|No| L
     L --> M["Comprobaciones finales y entrega Git"]
 ```
 
 Con el tablero, las dos aprobaciones se hacen en la web. Fuera del tablero, las skills solicitan las decisiones mediante un diálogo síncrono. En Codex, si el diálogo no está disponible en el modo actual, la skill pide cambiar a modo Plan y espera. En OpenCode, las skills usan `question` en un cliente interactivo.
 
-Antes de implementar, el flujo también puede pedir una decisión de diseño si el plan deja abierta una cuestión relevante. Si la revisión visual implica cambiar el comportamiento acordado, se vuelve al delta y se confirma el nuevo resumen. Las dependencias se consideran satisfechas cuando llegan a `done`.
+Antes de implementar, el flujo también puede pedir una decisión de diseño si el plan deja abierta una cuestión relevante. Si la revisión final implica cambiar el comportamiento acordado, se vuelve al delta y se confirma la nueva propuesta. Las dependencias se consideran satisfechas cuando llegan a `done`.
 
 `feature-flow` requiere un entorno con subagentes independientes. Usa agentes configurados en el proyecto cuando están disponibles. Las skills de cada rol también se pueden invocar por separado. El orquestador sigue la política Git aplicable y se ocupa del commit y del push según esa política. Los subagentes entregan sus cambios y evidencias al orquestador.
 
@@ -158,9 +162,9 @@ Las skills llaman a [`workflow.py`](plugins/project-workflow/skills/feature-flow
 
 ### Tablero de features
 
-El tablero está en el plugin opcional Feature Board. Con él instalado, pide «Usa `feature-flow`» en el proyecto y elige el modo interactivo. La skill abre en el navegador integrado del cliente, o en el del sistema si no lo tiene, un tablero local con las features pendientes. Inicias las que quieras entre las que no tienen dependencias sin terminar. El tablero no tiene un flujo propio: lo lee del manifiesto que publica `feature-flow` (`assets/workflow.json`), con los nodos, los roles, los pasos de cada acción y sus transiciones, los límites de los bucles y las comprobaciones antes de cada aprobación. Un agente o un paso nuevo aparece en el tablero cambiando solo el manifiesto y la skill del rol, y otra skill con su propio manifiesto (índice de elementos, CLI, cierre y política de ramas) puede usar el mismo tablero; un paso también puede repartir el trabajo en ramas paralelas, cada una en su propio worktree, que el tablero une al terminar; consulta el [formato del manifiesto](plugins/project-workflow/skills/feature-flow/references/workflow-manifest.md). El flujo actual tiene estos nodos: propuesta, delta y boceto, aprobación del boceto, plan técnico, implementación, validación, revisión final y cierre. Las features avanzan por los nodos mientras un agente sin interfaz trabaja en cada etapa. El tablero sigue la actividad real del agente y de sus subagentes: cada tarjeta muestra quién trabaja y qué hace en ese momento, y la pestaña *Agente* lista sus últimos pasos. Si el validador pide reparaciones, la feature vuelve de Validación a Implementación con un contador «⟳ reparación N». Por lo demás, una feature solo vuelve atrás si pides cambios, si el agente tiene que replanificar o si la rama principal avanzó antes del cierre; entonces lo marca con «↺ cambios» y el motivo, y el historial de cada feature muestra todo su recorrido. Cuando hace falta tu aprobación, la feature parpadea con un aviso: ábrela para ver el resumen y el diff, y aprueba o pide cambios. En la aprobación del boceto ves el boceto; en la revisión final, capturas de cómo ha quedado de verdad. Si el agente necesita una decisión, su pregunta aparece en el tablero y la respondes allí.
+El tablero está en el plugin opcional Feature Board. Con él instalado, pide «Usa `feature-flow`» en el proyecto y elige el modo interactivo. La skill abre en el navegador integrado del cliente, o en el del sistema si no lo tiene, un tablero local con las features pendientes. Inicias las que quieras entre las que no tienen dependencias sin terminar. El tablero no tiene un flujo propio: lo lee del manifiesto que publica `feature-flow` (`assets/workflow.json`), con los nodos, los roles, los pasos de cada acción y sus transiciones, los límites de los bucles y las comprobaciones antes de cada aprobación. Un agente o un paso nuevo aparece en el tablero cambiando solo el manifiesto y la skill del rol, y otra skill con su propio manifiesto (índice de elementos, CLI, cierre y política de ramas) puede usar el mismo tablero; un paso también puede repartir el trabajo en ramas paralelas, cada una en su propio worktree, que el tablero une al terminar; consulta el [formato del manifiesto](plugins/project-workflow/skills/feature-flow/references/workflow-manifest.md). El flujo actual tiene estos nodos: propuesta, delta y plan junto al prototipo, aprobación de la propuesta, implementación, validación junto a la validación visual, revisión final y cierre. Una feature con cambios visibles (`visual: true`, que se decide en `feature-propose`) tiene un prototipista que, a la vez que el planner, captura las pantallas actuales y monta un prototipo fiel; tras implementarla, un validador visual compara las pantallas reales con el prototipo, revisa que todo se lea y nada se pise, y le pone nota del 1 al 10: con menos de un 9 vuelve al implementador. Las features avanzan por los nodos mientras un agente sin interfaz trabaja en cada etapa. El tablero sigue la actividad real del agente y de sus subagentes: cada tarjeta muestra quién trabaja y qué hace en ese momento, y la pestaña *Agente* lista sus últimos pasos. Si los validadores piden reparaciones, la feature vuelve de Validación a Implementación con un contador «⟳ reparación N». Por lo demás, una feature solo vuelve atrás si pides cambios, si el agente tiene que replanificar o si la rama principal avanzó antes del cierre; entonces lo marca con «↺ cambios» y el motivo, y el historial de cada feature muestra todo su recorrido. Cuando hace falta tu aprobación, la feature parpadea con un aviso: ábrela para ver el resumen y el diff, y aprueba o pide cambios. En la aprobación de la propuesta ves el resumen, las decisiones del plan y el prototipo; en la revisión final, la nota visual y capturas de cómo ha quedado de verdad junto al prototipo. Si el agente necesita una decisión, su pregunta aparece en el tablero y la respondes allí.
 
-Cada feature trabaja en su worktree y su rama `feature/<id>` desde la rama principal. Al aprobar la revisión final, el tablero cierra la feature, hace rebase sobre la rama principal, la deja en un solo commit, la integra con fast-forward y borra el worktree. El boceto y las capturas se borran al cerrar, así que no llegan a la rama principal. El botón *Cerrar tablero* lo cierra al momento si no hay agentes trabajando; si los hay, puedes esperar a que terminen o detenerlos, y el trabajo ya hecho queda en su worktree para reintentarlo. Consulta las [opciones del tablero y el contrato del ejecutor](plugins/feature-board/skills/feature-board/references/feature-board.md).
+Cada feature trabaja en su worktree y su rama `feature/<id>` desde la rama principal. Al aprobar la revisión final, el tablero cierra la feature, hace rebase sobre la rama principal, la deja en un solo commit, la integra con fast-forward y borra el worktree. El prototipo y las capturas se borran al cerrar, así que no llegan a la rama principal. El botón *Cerrar tablero* lo cierra al momento si no hay agentes trabajando; si los hay, puedes esperar a que terminen o detenerlos, y el trabajo ya hecho queda en su worktree para reintentarlo. Consulta las [opciones del tablero y el contrato del ejecutor](plugins/feature-board/skills/feature-board/references/feature-board.md).
 
 Normalmente basta con invocar la skill correspondiente. Para inspeccionar un proyecto desde una terminal, usa la ruta absoluta al script instalado y apunta al proyecto que quieras consultar:
 

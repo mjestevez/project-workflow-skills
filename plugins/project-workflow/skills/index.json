@@ -13,7 +13,7 @@
     },
     {
       "name": "feature-delta",
-      "version": "8323aaa8b0db0b51b7197954aec13691777f0ca805fcd9de8a9d69b80c484a0a",
+      "version": "33e430eb18c65cfa56a62f9df6b9976a7aa6e682f2ebe76f3e67be00af2855c1",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -23,7 +23,7 @@
     },
     {
       "name": "feature-flow",
-      "version": "9d8296fb61ac2a07c4e88959ad819977c9d4086b8c41089b9c5c3c82a945e35c",
+      "version": "d33c9e7f6d02675d8e23443621b973f887c1bed813537cf9ce0cbf91ea8c8ea2",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -36,7 +36,7 @@
     },
     {
       "name": "feature-implementer",
-      "version": "3dfb9eec17ffdff44e3616e0449e6de79cce39494560d61bb7bc4b5207d55175",
+      "version": "1660afd9178484da1e20b1bd64714e287e8abd5c1b4127123719d3a189e8e081",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -45,7 +45,7 @@
     },
     {
       "name": "feature-propose",
-      "version": "985981e64696812cd140ce13ee73fbd29c81792f97203b3e744b7f021a84c4e0",
+      "version": "200c7aef9e7425c84c0d60606ca98f04c6bfd584d1107671bcc493cfc0a165d8",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -53,8 +53,16 @@
       ]
     },
     {
+      "name": "feature-prototyper",
+      "version": "907afd32797a27da2867b6f1970cffb881831acf616f8d2e89c671dc70a39274",
+      "files": [
+        "SKILL.md",
+        "agents/openai.yaml"
+      ]
+    },
+    {
       "name": "feature-validator",
-      "version": "d4626860874f8b4445f4273c925e97220f8ac2a1d023a13b75f1f4d728324a6a",
+      "version": "6124b7add2c1f5266de2ffda0b59923f97bb879c3aff8587fe031958490e1c3b",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -64,6 +72,14 @@
         "references/security-ios.md",
         "references/security-web.md",
         "references/validation-rubric.md"
+      ]
+    },
+    {
+      "name": "feature-visual-validator",
+      "version": "a65d7396c3129d8e25aa2c9adc204a35343a40bd7d3056436c2ba6a2b45184ac",
+      "files": [
+        "SKILL.md",
+        "agents/openai.yaml"
       ]
     },
     {

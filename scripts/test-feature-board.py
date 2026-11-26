@@ -32,12 +32,14 @@ SPEC_DELTA = (
 )
 
 
-def entry(ident, status="draft", depends_on=()):
-    return dict(id=ident, title=ident.title(), areas=[], depends_on=list(depends_on), status=status,
+def entry(ident, status="draft", depends_on=(), visual=False):
+    return dict(id=ident, title=ident.title(), areas=[], depends_on=list(depends_on), status=status, visual=visual,
                 path=f"docs/features/{ident}", created="2026-01-01", closed=None)
 
 
-class BoardTest(unittest.TestCase):
+class BoardCase(unittest.TestCase):
+    """A repository with three drafts and the feature-flow manifest on the board."""
+
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
@@ -79,7 +81,6 @@ class BoardTest(unittest.TestCase):
             raise board_module.Blocked("¿Google o Apple primero?")
         if action == "plan":
             (folder / "feature.md").write_text(SPEC_DELTA, encoding="utf-8")
-            (folder / "sketch.html").write_text("<p>Boceto</p>", encoding="utf-8")
         elif action == "design:revise":
             (folder / "progress.md").write_text(feedback + "\n", encoding="utf-8")
         elif action == "design:approve":
@@ -111,6 +112,9 @@ class BoardTest(unittest.TestCase):
     def view(self, feature="example"):
         return next(item for item in self.board.snapshot()["features"] if item["id"] == feature)
 
+
+
+class BoardTest(BoardCase):
     def test_feature_goes_through_the_board_and_integrates_linearly(self):
         self.assertEqual(self.view()["status"], "ready")
         self.assertEqual(self.view("later")["status"], "waiting")
@@ -119,9 +123,9 @@ class BoardTest(unittest.TestCase):
         state = self.act("start")
         self.assertEqual(state["stage"], "design")
         self.assertEqual(state["branch"], "feature/example")
-        self.assertEqual(self.view()["node"], "boceto")
+        self.assertEqual(self.view()["node"], "aprobacion")
         self.assertEqual(self.view()["status"], "approval")
-        self.assertEqual(self.view()["artifacts"], [{"id": "sketch", "label": "Boceto", "file": True, "images": []}])
+        self.assertEqual(self.view()["artifacts"], [])
         with self.assertRaises(board_module.WorkflowError):
             self.board.act("example", "revise", "")
         proposal = self.act("revise", "Ajusta el boceto")["head"]
@@ -140,8 +144,8 @@ class BoardTest(unittest.TestCase):
         self.assertEqual((Path(state["path"]) / "app.txt").read_text(), "revised")
         self.assertFalse(self.view()["returned"])
         nodes = [(item["node"], item["kind"]) for item in self.view()["trail"]]
-        self.assertEqual(nodes, [("delta", "forward"), ("boceto", "forward"), ("delta", "back"), ("boceto", "forward"),
-                                 ("plan", "forward"), ("validacion", "forward"), ("revision", "forward"),
+        self.assertEqual(nodes, [("delta", "forward"), ("aprobacion", "forward"), ("delta", "back"),
+                                 ("aprobacion", "forward"), ("implementacion", "forward"), ("validacion", "forward"), ("revision", "forward"),
                                  ("implementacion", "back"),
                                  ("revision", "forward")])
 
@@ -220,10 +224,10 @@ class BoardTest(unittest.TestCase):
         state = self.board.load("example")
         state.update(running="design:approve", started=0)
         self.board.save(state)
-        self.assertEqual(self.view()["node"], "plan")
+        self.assertEqual(self.view()["node"], "implementacion")
         with patch.object(board_module.Path, "cwd", return_value=Path(state["path"])):
             board_module.record_activity("example", "delta", "Cerrando el plan técnico", self.board.flow.reportable)
-            self.assertEqual(self.view()["node"], "plan")
+            self.assertEqual(self.view()["node"], "implementacion")
             with self.assertRaises(board_module.WorkflowError):
                 board_module.record_activity("example", "revision", "Listo para revisar", self.board.flow.reportable)
             board_module.record_activity("example", "cierre", "Cerrando antes de tiempo", self.board.flow.reportable)
@@ -243,7 +247,7 @@ class BoardTest(unittest.TestCase):
         old = time.time() - 900
         for item in [path / INDEX, *(path / "docs/features/example").glob("*")]:
             os.utime(item, (old, old))
-        self.assertEqual(self.view()["node"], "plan")
+        self.assertEqual(self.view()["node"], "implementacion")
         self.assertGreaterEqual(self.view()["quiet"], 10)
         for status, node in (("in_progress", "implementacion"), ("implemented", "validacion")):
             entries = json.loads((path / INDEX).read_text(encoding="utf-8"))
@@ -254,8 +258,8 @@ class BoardTest(unittest.TestCase):
     def test_repair_loops_are_shown(self):
         self.board.register("example")
         state = self.board.load("example")
-        state.update(running="design:approve", started=time.time() - 1, start_node="plan")
-        self.board.record(state, "start", "plan", "", "design:approve")
+        state.update(running="design:approve", started=time.time() - 1, start_node="implementacion")
+        self.board.record(state, "start", "implementacion", "", "design:approve")
         self.board.save(state)
         path = Path(state["path"])
 
@@ -276,15 +280,15 @@ class BoardTest(unittest.TestCase):
         self.assertEqual((view["node"], view["repairs"]), ("implementacion", 2))
         repairs = [item for item in view["trail"] if item["event"] == "repair"]
         self.assertEqual([item["reason"] for item in repairs],
-                         ["Reparación 1: el validador pidió cambios",
-                          "Reparación 2: el validador pidió cambios · Corrigiendo el contador"])
+                         ["Reparación 1: los validadores pidieron cambios",
+                          "Reparación 2: los validadores pidieron cambios · Corrigiendo el contador"])
 
     def test_code_edits_and_resumes_follow_the_worktree(self):
         self.board.register("example")
         state = self.board.load("example")
-        state.update(running="design:approve", started=time.time() - 5, start_node="plan")
+        state.update(running="design:approve", started=time.time() - 5, start_node="implementacion")
         self.board.save(state)
-        self.assertEqual((self.view()["node"], self.view()["editing"]), ("plan", None))
+        self.assertEqual((self.view()["node"], self.view()["editing"]), ("implementacion", None))
         (Path(state["path"]) / "app.txt").write_text("code", encoding="utf-8")
         self.board.pulses.clear()
         view = self.view()
@@ -292,7 +296,7 @@ class BoardTest(unittest.TestCase):
         self.assertEqual((view["editing"]["file"], view["editing"]["changed"]), ("app.txt", 1))
         state.pop("running")
         self.board.save(state)
-        self.assertEqual(self.board.resume_node(state, "design:approve", "plan"), "implementacion")
+        self.assertEqual(self.board.resume_node(state, "design:approve", "implementacion"), "implementacion")
         self.assertEqual(self.board.resume_node(state, "plan", "delta"), "delta")
 
     def test_close_waits_for_agents_or_stops_them(self):
@@ -452,7 +456,6 @@ class BoardTest(unittest.TestCase):
 
         def planner_design(path):
             (path / "docs/features/example/feature.md").write_text(SPEC_DELTA, encoding="utf-8")
-            (path / "docs/features/example/sketch.html").write_text("<p>Boceto</p>", encoding="utf-8")
 
         def implement(text):
             def write(path):
@@ -471,7 +474,7 @@ class BoardTest(unittest.TestCase):
                          "implementer": "### Cómo probarlo\n\n- ./init.sh\n\n### Qué se ha hecho a nivel técnico"
                                         "\n\n- Nuevo campo",
                          "validator": "### Validación\n\n- accept\n\n### Qué cambia para el usuario\n\n- Exporta"}
-            result = {"outcome": outcome, "summary": summaries[role] if outcome in {"planned", "implemented", "accept"}
+            result = {"outcome": outcome, "summary": summaries[role] if outcome in {"design", "implemented", "accept"}
                       else f"## {role}", "subject": "feat(app): add feature",
                       "details": details}
             return result, resume or f"{role}-{len(calls)}"
@@ -479,21 +482,22 @@ class BoardTest(unittest.TestCase):
         script += [("planner", "design", planner_design, "")]
         with patch.object(board_module, "execute", side_effect=fake):
             state = self.act("start")
-            self.assertEqual((state["stage"], state["summary"]), ("design", "## planner"))
-            script += [("planner", "planned", lambda path: status(path, "specified"), ""),
-                       ("implementer", "implemented", implement("first"), ""),
+            self.assertEqual((state["stage"], state["summary"]), ("design", "### Decisiones del plan\n\n- Reusar el exportador"))
+            path = Path(state["path"])
+            self.assertEqual(json.loads((path / INDEX).read_text())[0]["status"], "specified")
+            self.assertFalse((self.board.worktrees / "example--plan").exists())
+            script += [("implementer", "implemented", implement("first"), ""),
                        ("validator", "revise", None, "Fix the label"),
                        ("implementer", "implemented", implement("repaired"), ""),
                        ("validator", "accept", None, "# Validation\n\n- Verdict: accept")]
             state = self.act("approve")
             self.assertEqual(state["stage"], "implementation", state.get("error"))
             self.assertEqual(re.findall(r"^### (.+)$", state["summary"], re.M),
-                             ["Qué cambia para el usuario", "Qué se ha hecho a nivel técnico", "Decisiones del plan",
-                              "Validación", "Cómo probarlo"])
-            self.assertIn("- Reusar el exportador", state["summary"])
-            self.assertEqual((Path(state["path"]) / "app.txt").read_text(), "repaired")
-            self.assertIn("- Verdict: accept", (Path(state["path"]) / "docs/features/example/validation.md").read_text())
-            self.assertTrue(json.loads(self.board.workflow(Path(state["path"]), "revision", "example"))["confirmed"])
+                             ["Qué cambia para el usuario", "Qué se ha hecho a nivel técnico", "Validación",
+                              "Cómo probarlo"])
+            self.assertEqual((path / "app.txt").read_text(), "repaired")
+            self.assertIn("- Verdict: accept", (path / "docs/features/example/validation.md").read_text())
+            self.assertTrue(json.loads(self.board.workflow(path, "revision", "example"))["confirmed"])
             def amend(path):
                 feature = path / "docs/features/example/feature.md"
                 feature.write_text(feature.read_text(encoding="utf-8") + "\n- Clarified wording.\n", encoding="utf-8")
@@ -505,7 +509,7 @@ class BoardTest(unittest.TestCase):
                        ("validator", "accept", None, "# Validation\n\n- Verdict: accept")]
             state = self.act("revise", "Revisa el texto")
             self.assertEqual(state["stage"], "implementation", state.get("error"))
-            progress = (Path(state["path"]) / "docs/features/example/progress.md").read_text(encoding="utf-8")
+            progress = (path / "docs/features/example/progress.md").read_text(encoding="utf-8")
             self.assertIn("Delta amended without changing the agreed behavior", progress)
             script += [("implementer", "replan", None, "The export needs a new field"),
                        ("planner", "design", lambda path: (path / "docs/features/example/progress.md").write_text(
@@ -513,19 +517,19 @@ class BoardTest(unittest.TestCase):
             state = self.act("revise", "Añade el campo")
             self.assertEqual(state["stage"], "design", state.get("error"))
         roles = [(role, resume) for role, resume, _ in calls]
-        self.assertEqual(roles, [("planner", None), ("planner", "planner-1"), ("implementer", None),
-                                 ("validator", None), ("implementer", "implementer-3"), ("validator", None),
-                                 ("implementer", "implementer-3"), ("planner", "planner-1"),
-                                 ("implementer", "implementer-3"), ("validator", None),
-                                 ("implementer", None), ("planner", "planner-1")])
+        self.assertEqual(roles, [("planner", None), ("implementer", None), ("validator", None),
+                                 ("implementer", "implementer-2"), ("validator", None),
+                                 ("implementer", "implementer-2"), ("planner", None),
+                                 ("implementer", "implementer-2"), ("validator", None),
+                                 ("implementer", None), ("planner", "planner-7")])
         self.assertIn("feature-delta/SKILL.md", calls[0][2])
-        self.assertTrue(calls[1][2].startswith("Continue as the planner"))
-        self.assertIn("Fix the label", calls[4][2])
-        self.assertIn("Revisa el texto", calls[6][2])
-        self.assertIn("Añade el campo", calls[10][2])
-        self.assertIn("The label wording is ambiguous", calls[7][2])
-        self.assertIn("did not implement it", calls[3][2])
-        self.assertEqual(state["sessions"]["planner"], {"id": "planner-1", "uses": 4})
+        self.assertIn("Part plan of this item.", calls[0][2])
+        self.assertIn("Fix the label", calls[3][2])
+        self.assertIn("Revisa el texto", calls[5][2])
+        self.assertIn("Añade el campo", calls[9][2])
+        self.assertIn("The label wording is ambiguous", calls[6][2])
+        self.assertIn("did not implement it", calls[2][2])
+        self.assertEqual(state["sessions"]["planner"], {"id": "planner-7", "uses": 2})
 
     def test_a_new_role_in_the_manifest_runs_without_changing_the_board(self):
         flow = Path(self.temporary.name) / "skills/feature-flow"
@@ -537,12 +541,10 @@ class BoardTest(unittest.TestCase):
         manifest["nodes"].insert(position, {"id": "seguridad", "label": "Seguridad", "kind": "work", "icon": "<path/>"})
         manifest["roles"]["auditor"] = {"skill": "security-audit", "label": "Auditor", "fresh": True,
                                         "result": "outcome: clean or findings."}
-        manifest["steps"]["validate"]["on"]["accept"] = {"write": "docs/features/{id}/validation.md", "next": "audit"}
+        manifest["parallel"]["validate"]["branches"]["audit"] = "audit"
         manifest["steps"]["audit"] = {
             "role": "auditor", "node": "seguridad", "text": "Audita la seguridad", "task": "Audit feature {id}.",
-            "on": {"clean": {"end": "implementation", "summary": ["result", "build"]},
-                   "findings": {"next": "repair", "count": "repairs", "max": 1, "limit": "Sigue con hallazgos",
-                                "blocks": True}}}
+            "on": {"clean": {"join": "accept"}, "findings": {"join": "revise"}}}
         (flow / "assets/workflow.json").write_text(json.dumps(manifest), encoding="utf-8")
         self.board.flow = board_module.Flow(flow)
         self.assertIn("seguridad", [node["id"] for node in self.board.snapshot()["nodes"]])
@@ -567,10 +569,12 @@ class BoardTest(unittest.TestCase):
 
         with patch.object(board_module, "execute", side_effect=fake):
             result = self.board.stage(state, "design:approve", "")
-        self.assertEqual([role for role, _ in roles], ["validator", "auditor"])
-        self.assertIn("security-audit/SKILL.md", roles[1][1])
-        self.assertIn("Audit feature example.", roles[1][1])
-        self.assertEqual((result["stage"], result["summary"]), ("implementation", "### Validación\n\n- auditor"))
+        self.assertEqual(sorted(role for role, _ in roles), ["auditor", "validator"])
+        audit = next(prompt for role, prompt in roles if role == "auditor")
+        self.assertIn("security-audit/SKILL.md", audit)
+        self.assertIn("Audit feature example.", audit)
+        self.assertEqual((result["stage"], result["summary"]),
+                         ("implementation", "### Validación\n\n- validator\n\n- auditor"))
         self.assertIn("- Verdict: accept", (path / "docs/features/example/validation.md").read_text(encoding="utf-8"))
 
     def test_the_board_rejects_a_manifest_it_cannot_run(self):
@@ -581,7 +585,7 @@ class BoardTest(unittest.TestCase):
         manifest = json.loads((FLOW / "assets/workflow.json").read_text(encoding="utf-8"))
         for change, message in ((lambda data: data.update(contract=1), "contract 1"),
                                 (lambda data: data["steps"]["draft"].update(role="reviewer"), "unknown role"),
-                                (lambda data: data["steps"]["draft"]["on"]["design"].update(end="nowhere"), "gate stage")):
+                                (lambda data: data["parallel"]["design"].update(end="nowhere"), "gate stage")):
             data = json.loads(json.dumps(manifest))
             change(data)
             (flow / "assets/workflow.json").write_text(json.dumps(data), encoding="utf-8")
@@ -619,7 +623,7 @@ class BoardTest(unittest.TestCase):
     def test_agent_feed_drives_the_board(self):
         self.board.register("example")
         state = self.board.load("example")
-        state.update(running="design:approve", started=time.time() - 1, start_node="plan")
+        state.update(running="design:approve", started=time.time() - 1, start_node="implementacion")
         self.board.save(state)
         self.board.args.executor = "opencode"
         log = self.board.store / "example.agent.jsonl"
@@ -640,6 +644,110 @@ class BoardTest(unittest.TestCase):
         self.assertEqual((view["agent"]["who"], view["agent"]["what"]), ("Implementador", "Edita Exportador.swift"))
         self.assertEqual([item["what"] for item in view["feed"]][:2],
                          ["Lanza al implementador: Implementer phase 1", "Lanza al validador: Independent validation"])
+
+
+class VisualFlowTest(BoardCase):
+    """A visual feature: the prototype beside the plan, and two validators whose verdicts route the repairs."""
+
+    def run_visual(self, look, prototype=True):
+        self.write_index([entry("example", visual=True), entry("other"), entry("later", depends_on=["example"])])
+        self.git("commit", "-qam", "docs(features): mark example as visual")
+        self.board.agent = board_module.Board.agent.__get__(self.board)
+        calls, rounds = [], {"implementer": 0}
+
+        def status(path, value):
+            entries = json.loads((path / INDEX).read_text(encoding="utf-8"))
+            entries[0]["status"] = value
+            entries[0]["areas"] = ["example"]
+            self.write_index(entries, path)
+
+        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None):
+            role, path = title.rsplit(" · ", 1)[1], Path(path)
+            calls.append((role, prompt))
+            folder = path / "docs/features/example"
+            outcome, summary, details = {"planner": "design", "prototyper": "done", "implementer": "implemented",
+                                         "validator": "accept"}.get(role, ""), f"### {role}\n\n- ok", ""
+            if role == "planner":
+                (folder / "feature.md").write_text(SPEC_DELTA, encoding="utf-8")
+                status(path, "specified")
+                summary = "### Decisiones del plan\n\n- Reusar la lista"
+            elif role == "prototyper" and prototype:
+                (folder / "prototype").mkdir()
+                (folder / "prototype/prototype.html").write_text("<p>Prototipo</p>", encoding="utf-8")
+                (folder / "prototype/01-lista-movil.png").write_bytes(b"\x89PNG\r\n")
+                summary = "### Prototipo\n\n- Lista en móvil"
+            elif role == "implementer":
+                rounds["implementer"] += 1
+                (path / "app.txt").write_text(f"round {rounds['implementer']}", encoding="utf-8")
+                status(path, "implemented")
+            elif role == "validator":
+                details = "# Validation\n\n- Verdict: accept"
+            elif role == "visual":
+                score = look.pop(0)
+                outcome = "accept" if score >= 9 else "polish"
+                (folder / "screenshots").mkdir(exist_ok=True)
+                (folder / "screenshots/01-lista-movil.png").write_bytes(b"\x89PNG\r\n")
+                summary = f"### Revisión visual\n\n- Nota: {score}/10"
+                details = f"# Visual review\n\n- Score: {score}/10\n- Verdict: {outcome}\n\n- Texto cortado en la lista"
+            return {"outcome": outcome, "summary": summary, "subject": "feat(list): show the list",
+                    "details": details}, None
+
+        patcher = patch.object(board_module, "execute", side_effect=fake)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        return calls
+
+    def test_a_visual_feature_is_prototyped_and_polished_until_it_scores_nine(self):
+        calls = self.run_visual([7, 9])
+        state = self.act("start")
+        self.assertEqual((state.get("error"), state["stage"]), (None, "design"))
+        self.assertEqual(sorted(role for role, _ in calls), ["planner", "prototyper"])
+        self.assertIn("feature-prototyper/SKILL.md", next(p for r, p in calls if r == "prototyper"))
+        path = Path(state["path"])
+        entry_now = json.loads((path / INDEX).read_text(encoding="utf-8"))[0]
+        self.assertEqual((entry_now["status"], entry_now["areas"]), ("specified", ["example"]))
+        self.assertEqual(self.view()["artifacts"], [{"id": "prototype", "label": "Prototipo", "file": True,
+                                                     "images": ["01-lista-movil.png"]}])
+        self.assertIn("Decisiones del plan", state["summary"])
+        self.assertIn("### Prototipo", state["summary"])
+        calls.clear()
+        state = self.act("approve")
+        self.assertEqual((state.get("error"), state.get("blocked"), state["stage"]), (None, None, "implementation"))
+        roles = [role for role, _ in calls]
+        self.assertEqual({role: roles.count(role) for role in set(roles)},
+                         {"implementer": 2, "validator": 2, "visual": 2})
+        repair = [prompt for role, prompt in calls if role == "implementer"][1]
+        self.assertIn("look: # Visual review", repair)
+        self.assertIn("Texto cortado en la lista", repair)
+        self.assertIn("- Score: 9/10", (path / "docs/features/example/visual-review.md").read_text())
+        self.assertIn("### Revisión visual\n\n- Nota: 9/10", state["summary"])
+        self.assertEqual([item["id"] for item in self.view()["artifacts"]], ["prototype", "screenshots"])
+        state = self.act("approve")
+        self.assertEqual(state["stage"], "done", state.get("error"))
+        archived = self.root / "docs/features/archive/example"
+        self.assertTrue((archived / "visual-review.md").is_file())
+        self.assertFalse((archived / "prototype").exists() or (archived / "screenshots").exists())
+
+    def test_a_visual_feature_reaches_the_review_after_three_polish_rounds(self):
+        self.run_visual([6, 6, 7, 7])
+        self.act("start")
+        state = self.act("approve")
+        self.assertEqual((state.get("error"), state["stage"]), (None, "implementation"))
+        self.assertEqual(state["history"][-1]["reason"], "La revisión visual sigue por debajo de 9 tras 3 arreglos")
+        self.assertIn("Nota: 7/10", state["summary"])
+
+    def test_a_visual_feature_needs_its_prototype_at_the_gate(self):
+        self.run_visual([], prototype=False)
+        state = self.act("start")
+        self.assertIn("needs its prototype", state["error"])
+
+    def test_a_feature_without_the_visual_decision_waits(self):
+        entries = [entry("example"), entry("other"), entry("later", depends_on=["example"])]
+        del entries[0]["visual"]
+        self.write_index(entries)
+        self.git("commit", "-qam", "docs(features): forget the visual decision")
+        self.assertEqual((self.view()["status"], self.view()["lacking"]),
+                         ("waiting", "Falta decidir si tiene cambios visibles (visual): complétalo con feature-propose."))
 
 
 class AmendTest(unittest.TestCase):
@@ -1067,7 +1175,7 @@ class VerdictTest(OtherFlowTest):
         self.use(verdict_manifest())
         flow = self.board.flow
         self.assertEqual((flow.run_node("plan"), flow.run_end("plan"), flow.allowed("plan")),
-                         ("redaccion", "aspecto", {"reading"}))
+                         ("redaccion", "palabras", {"reading"}))
         calls = []
         verdicts = {"words": ["revise", "accept", "accept"], "look": ["accept", "polish", "polish"]}
         with patch.object(board_module, "execute", side_effect=self.fake(calls, verdicts)):

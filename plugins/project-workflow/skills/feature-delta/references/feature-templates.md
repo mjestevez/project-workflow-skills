@@ -21,7 +21,7 @@ Starts from the stub written by `feature-propose` (title, id, summary, motivatio
 
 ## Client Summary
 
-The delta explained for someone who is not technical. Confirmed by the user before planning.
+The delta explained for someone who is not technical. Confirmed by the user, with the plan, before implementation.
 
 - [Ahora puedes… / Antes pasaba X, ahora pasa Y / Ya no se puede…]
 - [De momento no… (limit that could surprise)]
@@ -141,11 +141,11 @@ If paths are provisional because the app is not bootstrapped yet, say so.
 
 ## Visual Design Impact
 
-- UI involved: yes/no
+- UI involved: yes/no (the entry's `visual` field)
 - Design source: `DESIGN.md` / design asset / not applicable
 - Screens or states affected: [list]
-- Approved sketch: [the approved revision and the decisions agreed with the user, written here in full because the sketch is deleted at close; required for any visible UI change]
-- Implemented screenshots: [screens, sizes and states to capture into `docs/features/<id>/screenshots/` for the final review, plus the preview route, run command and setup when there is one]
+- Prototype: `docs/features/<id>/prototype/`, the visual target approved with this plan. Write here in full any visual decision the implementation must keep, because the prototype is deleted at close.
+- Visual review: the route, run command, setup and data that reach each screen and state, so the visual validator can capture them.
 
 If UI is involved, follow `DESIGN.md` and list the feature-specific visual states (empty, loading, error…). If `DESIGN.md` is missing but needed, mark it as a gap instead of letting the implementer invent a style.
 

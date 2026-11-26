@@ -3,8 +3,10 @@ export const descriptions = {
   'feature-delta': 'Specify and plan one draft feature against the living specs. Use when the user wants a feature delta, acceptance criteria or an implementation plan.',
   'feature-flow': 'Run, resume or close features through planning, implementation and independent validation, in session or on the optional feature board.',
   'feature-implementer': 'Implement one specified feature from its existing delta and plan, and record verification evidence.',
+  'feature-prototyper': 'Build a faithful visual prototype of one feature\'s UI change from its agreed scope, rendered as images for the user\'s approval before implementation.',
   'feature-propose': 'Register a draft feature, split an existing draft, or derive the initial MVP backlog.',
   'feature-validator': 'Independently review an implemented feature against its delta and existing specs, and return accept, revise or block.',
+  'feature-visual-validator': 'Independently compare an implemented feature\'s real screens with its approved prototype, check legibility and layout, and score it from 1 to 10.',
   'harness-starter': 'Prepare a new or existing repository for spec-driven agent work with startup checks, agent instructions and initial specs.',
   'spec-baseline': 'Create or complete living functional specs for a project from discovery documents or existing code.',
 };

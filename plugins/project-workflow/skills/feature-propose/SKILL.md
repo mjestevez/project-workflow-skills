@@ -56,6 +56,8 @@ If `docs/specs/` does not exist, stop and tell the user to run `harness-starter`
 
 Restate what the user wants and why. Use a focused interview to test whether the user, outcome, scope boundary and smallest useful slice are actually agreed. Inspect the specs and backlog early so questions build on existing evidence. Evaluate the proposal even when it sounds clear, including whether it bundles multiple outcomes, overlaps with another feature or relies on an unresolved prerequisite.
 
+Settle whether the feature changes anything the user sees (screens, layout, copy, visual states): it decides whether a prototype is built and the result is reviewed visually. Ask when the evidence leaves it open.
+
 Ask the most consequential open decision first, **one question at a time**. Use a concrete example when useful, explain what the answer would change, recommend an option when supported, then wait. Follow the implications of the answer before moving on. Reuse decisions already agreed. Leave exact rules and detailed edge cases for `feature-delta` unless one changes scope, slicing or dependencies now.
 
 In MVP backlog mode, account for every agreed MVP item and interview the user about ambiguities affecting coverage, boundaries, slicing or dependencies. In split mode, resolve why the pieces stand on their own and which ones incoming dependents actually need.
@@ -86,11 +88,12 @@ Each part must be a feature on its own, with dependencies between parts when one
 
 Present a table, in the proposed list order:
 
-| Id | Title | Areas | Depends on | Impact on specs | Position |
-|---|---|---|---|---|---|
+| Id | Title | Areas | Depends on | Impact on specs | Visual | Position |
+|---|---|---|---|---|---|---|
 
 - `id`: short kebab-case, unique across the list and the archive.
 - `Impact on specs`: requirement IDs modified/removed, or "new requirements", or "new area".
+- `Visual`: yes when the feature changes anything visible; it becomes the entry's `visual` field.
 - `Position`: where it goes in `feature_list.json` (by default, the end; earlier only if the user wants it sooner). The list order is the preferred plan order, never a dependency system.
 
 Run `python3` with the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root. Commands below refer to this CLI and return compact JSON. In split mode, find incoming dependencies with `check-index --dependents <original-id>` and show their proposed replacements. If the evidence leaves it unclear whether a dependent needs all parts or only some, resolve that choice in the interview. Preserve its other dependencies. Carry the original prerequisites over to the parts that need them. Validate the proposed full index with `check-index --candidate <json-file>` before requesting confirmation.

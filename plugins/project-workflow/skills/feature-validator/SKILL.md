@@ -97,7 +97,7 @@ Against the plan's "Durable Documentation Impact":
 - `ARCHITECTURE.md` captures durable boundaries without becoming a file inventory;
 - `CONSTRAINTS.md` uses operational MUST / MUST NOT rules;
 - functional behavior was not documented outside the delta;
-- UI follows `DESIGN.md` and any agreed visual decisions recorded in the plan. For visible changes, identify the screens and states verified and any limitations relevant to the user preview. The verdict covers technical acceptance; the orchestrator obtains visual approval.
+- UI follows `DESIGN.md` and any agreed visual decisions recorded in the plan. The verdict covers technical acceptance; for a visual feature, `feature-visual-validator` judges the screens against the prototype at the same time.
 
 ### 8. Produce The Verdict
 

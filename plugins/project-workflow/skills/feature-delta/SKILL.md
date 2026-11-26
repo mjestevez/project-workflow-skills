@@ -34,7 +34,6 @@ All paths are relative to the repository root.
 - Create or update only:
   - `docs/features/<id>/feature.md` — delta and acceptance criteria.
   - `docs/features/<id>/plan.md` — technical plan.
-  - `docs/features/<id>/sketch.html` or `sketch.md` — the sketch for visible UI changes.
   - `docs/features/<id>/progress.md` — the confirmed revision and the entry recording that the feature was specified.
   - `docs/features/feature_list.json` — only the selected entry (`status`, and `areas` if the delta touches other specs).
 - Feature status lives only in `feature_list.json`. Never write it in `feature.md` or `plan.md`.
@@ -98,7 +97,7 @@ Every added or modified requirement has at least one Given/When/Then scenario, c
 
 Acceptance criteria list what must be true to close the feature: every scenario in the delta passes, plus the non-functional criteria that apply (performance, accessibility, security, design fidelity, persistent E2E coverage).
 
-### 4b. Confirm The Client Summary
+### 4b. Write The Client Summary
 
 Write the "Client Summary" section of `feature.md`: the delta explained as if to a client who is not technical, so the user can check it says what they want before anything is built.
 
@@ -107,9 +106,7 @@ Write the "Client Summary" section of `feature.md`: the delta explained as if to
 - Mention the important limits and what stays out ("de momento no…") when they could surprise the user.
 - Derived only from the delta: no promises the delta does not contain.
 
-When the feature changes anything visible in the UI, also create a sketch of how it will look, even if `DESIGN.md` already defines the style. Save it as `docs/features/<id>/sketch.html`: a self-contained static mockup (no external requests) using the `DESIGN.md` tokens and the app's real copy, showing the affected screens and their key states (default, empty, loading, error) at the relevant sizes. Base it on the current screens you can inspect; when HTML adds nothing (e.g. a tiny copy change), a short annotated description or ASCII wireframe in `sketch.md` is enough. It is a direction for review, not implementation code, and it is temporary: once approved its decisions go into the plan, and the close deletes it. Present it with the summary; feedback on it is handled like corrections to the summary.
-
-Use [confirmation.md](references/confirmation.md) to present the summary, handle corrections and record approval. When delegated, return the written delta and summary with their revision to the orchestrator. On corrections, update both and return the revised pair before planning. Continue to step 5 only with a recorded confirmation for the current revision. Return any open functional questions to the orchestrator.
+Do not draw how it looks: when the entry has `visual: true`, `feature-prototyper` builds the prototype at the same time from the agreed scope, in `docs/features/<id>/prototype/`. Return any open functional question before writing the plan.
 
 ### 5. Research The Repository
 
@@ -125,20 +122,20 @@ Investigate how to implement the feature in this repo:
 
 Record inspected files in the plan. Do not pretend to have inspected files that do not exist.
 
-If research shows the delta is wrong or infeasible, fix it and return to the confirmation gate before writing the plan.
+If research shows the delta is wrong or infeasible, fix it before writing the plan.
 
 ### 6. Write The Plan
 
 Create or update `docs/features/<id>/plan.md` using `references/feature-templates.md`: repository research, technical approach, expected file changes, visual design impact, durable documentation impact, ordered implementation steps and tasks, verification plan mapped to the delta's scenarios, and evidence to capture in `progress.md`.
 
-For UI changes, use the Visual Design Impact section to identify affected screens and states, unresolved design decisions, and how the user can preview the result. When revising an open feature at the orchestrator’s explicit request, incorporate the requested changes and repeat client summary confirmation if they change `feature.md`. Record agreed visual decisions in the plan.
+For a visual feature, use the Visual Design Impact section to list the affected screens and states and how to run them for the visual review, and point to the prototype as the visual target instead of redesigning it. When revising an open feature at the orchestrator’s explicit request, incorporate the requested changes into the delta, summary and plan.
 
 Keep it operational. A good default target is 80-200 lines.
 
 ### 7. Update State
 
 - In `feature_list.json`, set the entry's `status` to `specified` and make `areas` match the specs the delta touches (including a new spec's file name).
-- Append an entry to `progress.md`: date, "feature specified", open questions, next step (implement).
+- Append an entry to `progress.md`: date, "feature specified", open questions, next step (confirm the proposal).
 
 ### 8. Quality Gate
 
@@ -146,8 +143,7 @@ Before finishing, check:
 
 - Run `check-delta <id>` to verify that it can be merged. Ensure modified requirements carry their full new text. If it warns about the plan size, trim `plan.md` as the template describes.
 - Every added or modified requirement has scenarios, and every scenario maps to at least one verification step in the plan.
-- The client summary was confirmed by the user, matches the delta and has no technical terms.
-- For visible UI changes, the sketch exists, was approved with the summary and its agreed decisions are in the plan.
+- The client summary matches the delta and has no technical terms.
 - A future implementer knows exactly what to build without reading this chat; a future validator can decide pass/fail from the acceptance criteria.
 - The plan names concrete files or directories where possible, and says so when paths are provisional (pre-bootstrap).
 - Tasks are ordered and executable.
@@ -158,12 +154,16 @@ Before finishing, check:
 
 If the gate fails, revise before reporting completion.
 
+### 9. Confirm The Proposal
+
+Use [confirmation.md](references/confirmation.md) to present the client summary and the plan's decisions, together with the prototype for a visual feature, handle corrections and record approval. When delegated, return them to the orchestrator, which runs the exchange; on corrections, update the delta, summary and plan and return the revised proposal. Implementation starts only with a recorded confirmation for the current revision.
+
 ## Delta Changes During Implementation
 
 When the implementer hands over a needed delta change after the user approved the contract, check the current diff and decide:
 
 - **Keeps the agreed behavior** (wording, an edge case that follows from the agreed rules, a detail the user would not decide): apply it to `feature.md` and to the plan, record it with `revision <id> --amend "<reason>"` and list it under "Decisiones del plan" in your summary. The implementer continues without asking the user.
-- **Changes the agreed behavior or the approved design, or needs a user decision**: revise the delta, client summary and sketch, and stop at the contract gate for a new confirmation.
+- **Changes the agreed behavior or the approved prototype, or needs a user decision**: revise the delta, client summary and plan, and stop at the contract gate for a new confirmation; the prototype is updated there if the user asks.
 
 When in doubt, stop: the user's approval covers the behavior, not your interpretation of it.
 

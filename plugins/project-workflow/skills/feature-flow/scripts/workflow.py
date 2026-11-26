@@ -17,8 +17,10 @@ BACKGROUND_FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 FEATURES = Path("docs/features")
 INDEX = FEATURES / "feature_list.json"
 SPECS = Path("docs/specs")
-# Review-only artifacts: the sketch and the screenshots die when the feature closes.
-REVIEW_ONLY = {"sketch.html", "sketch.md", "screenshots"}
+# Review-only artifacts: the prototype and the screenshots (and older sketches) die when the feature closes.
+REVIEW_ONLY = {"prototype", "screenshots", "sketch.html", "sketch.md"}
+IMAGES = {".png", ".jpg", ".jpeg", ".webp"}
+SCORE = re.compile(r"(?m)^\s*-\s*Score:\s*(\d{1,2})\s*/\s*10\s*$")
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 REQUIREMENT = r"[A-Z][A-Z0-9]*-\d{3,}"
 PLAN_LINES = 120
@@ -99,6 +101,7 @@ def load_index(path=INDEX, check_folders=False):
         require(item["path"] == folder.as_posix(), f"Invalid path for {ident}: expected {folder}")
         if status != "done":
             require(not feature_path(ident, True).exists(), f"ID already archived: {ident}")
+        require(isinstance(item.get("visual", False), bool), f"Invalid visual for {ident}: use true or false")
         for field in ("areas", "depends_on"):
             values = item[field]
             require(isinstance(values, list) and all(isinstance(value, str) and re.fullmatch(SLUG, value) for value in values),
@@ -354,6 +357,31 @@ def check_delta(args):
     if lines > PLAN_LINES:
         result["warnings"] = [f"plan.md has {lines} lines; every role reads it, keep it near {PLAN_LINES}"]
     return result
+
+
+def images(folder):
+    return sorted(path.name for path in folder.glob("*") if path.is_file() and path.suffix.lower() in IMAGES) \
+        if folder.is_dir() else []
+
+
+def check_visual(args):
+    entry = load_index().get(args.id)
+    require(entry, f"Unknown feature: {args.id}")
+    if not entry.get("visual"):
+        return {"visual": False}
+    folder = feature_path(args.id)
+    if args.stage == "design":
+        shots = images(safe_path(folder / "prototype"))
+        require(shots and (folder / "prototype/prototype.html").is_file(),
+                f"A visual feature needs its prototype: {folder}/prototype/prototype.html and its images")
+        return {"visual": True, "prototype": shots}
+    shots = images(safe_path(folder / "screenshots"))
+    require(shots, f"A visual feature needs the visual validator's screenshots in {folder}/screenshots/")
+    record = read_text(safe_path(folder / "visual-review.md")) or ""
+    scores = SCORE.findall(record)
+    require(len(scores) == 1 and 0 <= int(scores[0]) <= 10,
+            f"{folder}/visual-review.md needs exactly one `- Score: N/10` line")
+    return {"visual": True, "score": int(scores[0]), "screenshots": shots}
 
 
 # Sections a role does not need at startup, by lowercase heading (English and Spanish).
@@ -789,6 +817,11 @@ def cli():
     command.add_argument("id", nargs="?")
     command.add_argument("--next-id", metavar="PREFIX")
     command.set_defaults(run=check_delta)
+
+    command = commands.add_parser("check-visual")
+    command.add_argument("id")
+    command.add_argument("--stage", choices=("design", "implementation"), required=True)
+    command.set_defaults(run=check_visual)
 
     command = commands.add_parser("context")
     command.add_argument("id")
