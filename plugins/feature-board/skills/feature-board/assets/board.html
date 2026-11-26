@@ -32,6 +32,8 @@ h1 span { color: var(--cyan); text-shadow: 0 0 12px rgba(46,242,255,.7); }
 main { padding: 8px 24px 32px; position: relative; }
 .track-wrap { overflow-x: auto; padding: 8px 0 16px; }
 .track { display: grid; grid-template-columns: repeat(8, minmax(140px, 1fr)); gap: 0; min-width: 1120px; }
+.stack { display: flex; flex-direction: column; gap: 12px; }
+.stack .node .lane { min-height: 60px; }
 .node { position: relative; padding: 0 8px; }
 .node-head { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-bottom: 14px; position: relative; }
 .orb { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--violet);
@@ -233,15 +235,27 @@ function renderBoard() {
   LABELS = Object.fromEntries(state.nodes.map((node) => [node.id, node.label]));
   ICONS = Object.fromEntries(state.nodes.map((node) => [node.id, node.icon]));
   GATES = new Set(state.nodes.filter((node) => node.kind === "gate").map((node) => node.id));
-  $("track").innerHTML = state.nodes.map(({ id: node }) => {
-    const items = state.features.filter((f) => f.node === node);
-    const hot = items.some((f) => f.status === "working");
+  // Consecutive nodes of the same lane stack in one column: parallel work shows side by side.
+  const columns = [];
+  state.nodes.forEach((node) => {
+    const last = columns[columns.length - 1];
+    if (node.lane && last && last[0].lane === node.lane) last.push(node); else columns.push([node]);
+  });
+  $("track").style.gridTemplateColumns = `repeat(${columns.length}, minmax(140px, 1fr))`;
+  $("track").style.minWidth = `${columns.length * 140}px`;
+  const section = ({ id: node }) => {
+    const items = state.features.filter((f) => f.node === node && !(f.branches || []).length);
+    const forks = state.features.flatMap((f) => (f.branches || []).filter((b) => b.node === node).map((b) => [f, b]));
+    const hot = items.some((f) => f.status === "working") || forks.some(([, b]) => b.status === "running");
     const wait = items.some((f) => f.status === "approval" || f.status === "blocked");
+    const count = items.length + forks.length;
     return `<section class="node${GATES.has(node) ? " gate" : ""}${hot ? " hot" : ""}${wait ? " wait" : ""}">
       <div class="node-head"><div class="orb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[node]}</svg></div>
-      <div class="label">${LABELS[node]}</div><div class="count">${items.length || ""}</div></div>
-      <div class="lane">${items.map(chip).join("")}</div></section>`;
-  }).join("");
+      <div class="label">${LABELS[node]}</div><div class="count">${count || ""}</div></div>
+      <div class="lane">${items.map(chip).join("")}${forks.map(([f, b]) => branchChip(f, b)).join("")}</div></section>`;
+  };
+  $("track").innerHTML = columns.map((group) => group.length === 1 ? section(group[0])
+    : `<div class="stack">${group.map(section).join("")}</div>`).join("");
   document.querySelectorAll(".chip").forEach((element) => {
     element.onclick = () => openPanel(element.dataset.id);
     element.onmouseenter = () => relate(element.dataset.id, true);
@@ -285,6 +299,15 @@ function relate(id, on) {
   if (!f) return;
   const ids = [...(f.depends_on || []).map((d) => d.id), ...(f.blocks || [])];
   ids.forEach((other) => document.querySelector(`.chip[data-id="${CSS.escape(other)}"]`)?.classList.toggle("rel", on));
+}
+
+const BRANCH_BADGES = { running: "trabajando", done: "lista", blocked: "pregunta", failed: "error" };
+
+function branchChip(f, b) {
+  const kind = b.status === "running" ? "working" : b.status === "done" ? "done" : b.status === "blocked" ? "blocked" : "error";
+  return `<button class="chip ${kind} branch${selected === f.id ? " sel" : ""}" data-id="${esc(f.id)}">
+    <div class="t">⑂ ${esc(f.title)}</div><div class="id">${esc(f.id)} · ${esc(b.key)}</div>
+    ${b.detail ? `<div class="d">${esc(b.detail)}</div>` : ""}${b.agent ? agentLine(b.agent, "agent") : ""}<span class="badge">${BRANCH_BADGES[b.status] || b.status}</span></button>`;
 }
 
 function chip(f) {

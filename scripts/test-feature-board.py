@@ -730,7 +730,7 @@ elif command == "publish":
 """
 
 DOC_MANIFEST = {
-    "contract": 3,
+    "contract": 4,
     "ui": {"title": "Doc review", "ready": "Listo para redactar."},
     "items": {"index": "reviews/index.json", "folder": "reviews/{id}",
               "fields": {"id": "slug", "title": "name", "status": "state", "depends_on": "after"},
@@ -840,6 +840,165 @@ class OtherFlowTest(unittest.TestCase):
         with patch.object(board_module, "execute", side_effect=write):
             state = self.act("start")
         self.assertIn("Only closing may change published/", state["error"])
+
+
+def parallel_manifest(dynamic):
+    manifest = json.loads(json.dumps(DOC_MANIFEST))
+    manifest["nodes"][1:2] = [
+        {"id": "plan", "label": "Plan", "kind": "work", "icon": "<path/>"},
+        {"id": "parte-a", "label": "Parte A", "kind": "work", "icon": "<path/>", "lane": "partes"},
+        {"id": "parte-b", "label": "Parte B", "kind": "work", "icon": "<path/>", "lane": "partes"}]
+    manifest["roles"] = {"lead": {"skill": "doc-lead", "label": "Jefe", "result": "outcome: split."},
+                         "worker": {"skill": "doc-writer", "label": "Redactor", "result": "outcome: done or blocked."}}
+    join = {"end": "reading", "union": ["{folder}/log.md"], "status": "written", "save": "build"}
+    if dynamic:
+        split = {"each": {"step": "write-part", "from": "parts"}, **join}
+        workers = {"write-part": {"role": "worker", "node": "parte-a", "text": "Escribe {part}",
+                                  "task": "Write {folder}/{part}.md.", "on": {"done": {"join": True, "subject": True},
+                                                                              "blocked": {"block": True}}}}
+    else:
+        split = {"branches": {"a": "write-a", "b": "write-b"}, **join}
+        workers = {f"write-{key}": {"role": "worker", "node": f"parte-{key}", "text": f"Escribe {key}",
+                                    "task": "Write {folder}/{part}.md.", "scope": [f"{{folder}}/{key}.md", "{folder}/log.md"],
+                                    "on": {"done": {"join": True, "subject": True}, "blocked": {"block": True}}}
+                   for key in ("a", "b")}
+    manifest["steps"] = {"lead": {"role": "lead", "node": "plan", "text": "Divide", "task": "Split {id}.",
+                                  "on": {"split": {"parallel": split}}}, **workers}
+    manifest["actions"]["plan"] = {"start": [{"step": "lead"}]}
+    manifest["actions"]["reading:revise"] = {"start": [{"step": "lead"}]}
+    manifest["checks"] = {"reading": [{"type": "status", "status": "written"},
+                                      {"type": "only-paths", "paths": ["{folder}/", "{index}"]}]}
+    return manifest
+
+
+class ParallelTest(OtherFlowTest):
+    """Branches of one item run at the same time in their own worktrees and join into the item."""
+
+    def use(self, manifest):
+        flow = Path(self.temporary.name) / "skills/doc-flow"
+        (flow / "assets/workflow.json").write_text(json.dumps(manifest), encoding="utf-8")
+        self.board.flow = board_module.Flow(flow)
+
+    def fake(self, calls, behave):
+        def run(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None):
+            name, role = title.split(" · ")[1:]
+            calls.append((name, role, prompt, Path(path)))
+            if role == "lead":
+                # The lead's own work reaches the branches through the checkpoint they start from.
+                (Path(path) / "reviews/intro/draft.md").write_text("Outline\n", encoding="utf-8")
+                parts = json.dumps([{"id": "a", "task": "Write A", "paths": ["reviews/intro/a.md", "reviews/intro/log.md"]},
+                                    {"id": "b", "task": "Write B", "paths": ["reviews/intro/b.md", "reviews/intro/log.md"]}])
+                return {"outcome": "split", "summary": "", "subject": "", "details": "", "parts": parts}, "lead-1"
+            key = name.split("--")[1]
+            outcome = behave(key, Path(path))
+            return {"outcome": outcome, "summary": f"### Hecho\n\n- {key}", "subject": f"Write the {key} part",
+                    "details": "¿Formal o informal?" if outcome == "blocked" else ""}, f"worker-{key}"
+        return run
+
+    def write(self, key, path, file=None):
+        (path / f"reviews/intro/{file or key}.md").write_text(f"Part {key}\n", encoding="utf-8")
+        with (path / "reviews/intro/log.md").open("a", encoding="utf-8") as log:
+            log.write(f"- {key} written\n")
+        return "done"
+
+    def test_fixed_branches_run_apart_and_join(self):
+        self.use(parallel_manifest(dynamic=False))
+        self.assertEqual(self.board.flow.allowed("plan"), {"reading"})
+        calls = []
+        with patch.object(board_module, "execute", side_effect=self.fake(calls, self.write)):
+            state = self.act("start")
+        self.assertEqual((state.get("error"), state["stage"]), (None, "reading"))
+        workers = sorted((name, path.name) for name, role, _, path in calls if role == "worker")
+        self.assertEqual(workers, [("intro--a", "intro--a"), ("intro--b", "intro--b")])
+        prompt = next(prompt for name, _, prompt, _ in calls if name == "intro--a")
+        self.assertIn("Part a of this item.", prompt)
+        self.assertIn("on branch feature/intro--a".replace("feature/intro", "doc/intro"), prompt)
+        path = Path(state["path"])
+        self.assertEqual((self.board.worktrees / "intro--a").exists(), False)
+        self.assertEqual(((path / "reviews/intro/a.md").read_text(), (path / "reviews/intro/b.md").read_text()),
+                         ("Part a\n", "Part b\n"))
+        log = (path / "reviews/intro/log.md").read_text(encoding="utf-8")
+        self.assertIn("- a written", log)
+        self.assertIn("- b written", log)
+        self.assertEqual(json.loads((path / "reviews/index.json").read_text())[0]["state"], "written")
+        self.assertEqual(state["subject"], "Write the a part")
+        self.assertIn("- a", state["build_summary"])
+        self.assertNotIn("parallel", state)
+        self.assertFalse((self.board.worktrees / "intro--a").exists())
+        self.assertEqual(board_module.command("git", "branch", "--list", "doc/intro--*", cwd=self.root), "")
+        self.assertEqual([item["event"] for item in state["history"] if item["event"] in {"fork", "join"}],
+                         ["fork", "join"])
+        state = self.act("approve")
+        self.assertEqual(state["stage"], "done", {key: state.get(key) for key in ("error", "blocked", "running")})
+        self.assertEqual((self.root / "reviews/intro/b.md").read_text(), "Part b\n")
+        self.assertEqual((self.root / "published/intro.md").read_text(), "Outline\n")
+
+    def test_dynamic_parts_follow_the_lead_and_retry_only_what_failed(self):
+        self.use(parallel_manifest(dynamic=True))
+        calls, rounds = [], {"b": 0}
+
+        def behave(key, path):
+            if key == "b":
+                rounds["b"] += 1
+                if rounds["b"] == 1:
+                    return self.write(key, path, file="a")
+            return self.write(key, path)
+
+        with patch.object(board_module, "execute", side_effect=self.fake(calls, behave)):
+            state = self.act("start")
+            self.assertIn("b: La rama b cambió ficheros fuera de su parte: reviews/intro/a.md", state["error"])
+            self.assertEqual(state["parallel"]["branches"]["a"]["status"], "done")
+            self.assertTrue((self.board.worktrees / "intro--a").is_dir())
+            board_module.command("git", "reset", "--hard", cwd=self.board.worktrees / "intro--b")
+            board_module.command("git", "clean", "-fd", cwd=self.board.worktrees / "intro--b")
+            state = self.act("retry")
+        self.assertEqual((state.get("error"), state["stage"]), (None, "reading"))
+        workers = [name for name, role, _, _ in calls if role == "worker"]
+        self.assertEqual(sorted(workers), ["intro--a", "intro--b", "intro--b"])
+        self.assertIn("Write reviews/intro/a.md.", next(p for n, _, p, _ in calls if n == "intro--a"))
+        self.assertIn("Part b of this item: Write B", next(p for n, _, p, _ in calls if n == "intro--b"))
+
+    def test_a_question_in_one_branch_waits_for_the_others(self):
+        self.use(parallel_manifest(dynamic=False))
+        calls, asked = [], []
+
+        def behave(key, path):
+            if key == "b" and not asked:
+                asked.append(key)
+                return "blocked"
+            return self.write(key, path)
+
+        with patch.object(board_module, "execute", side_effect=self.fake(calls, behave)):
+            state = self.act("start")
+            self.assertEqual(state["blocked"], "b: ¿Formal o informal?")
+            state = self.act("answer", "Informal")
+        self.assertEqual((state.get("error"), state["stage"]), (None, "reading"))
+        self.assertEqual([name for name, role, _, _ in calls if role == "worker"].count("intro--a"), 1)
+        self.assertIn("Respuesta: Informal", [p for n, _, p, _ in calls if n == "intro--b"][-1])
+
+    def test_branches_that_touch_the_same_lines_stop_with_a_conflict(self):
+        manifest = parallel_manifest(dynamic=False)
+        for key in ("a", "b"):
+            manifest["steps"][f"write-{key}"].pop("scope")
+        self.use(manifest)
+        calls = []
+        with patch.object(board_module, "execute", side_effect=self.fake(calls, lambda key, path: self.write(key, path, "same"))):
+            state = self.act("start")
+        self.assertIn("La rama b choca con las anteriores en ", state["error"])
+        self.assertIn("reviews/intro/same.md", state["error"])
+        path = Path(state["path"])
+        self.assertFalse((path / "reviews/intro/same.md").exists())
+        # The item's worktree is back where the branches started: only the lead's own work.
+        self.assertEqual(board_module.command("git", "status", "--porcelain", cwd=path), "A  reviews/intro/draft.md")
+        self.assertTrue((self.board.worktrees / "intro--b").is_dir())
+
+    def test_a_branch_cannot_join_another_chain(self):
+        manifest = parallel_manifest(dynamic=False)
+        manifest["steps"]["write-a"]["on"]["done"] = {"end": "reading"}
+        flow = Path(self.temporary.name) / "skills/doc-flow"
+        (flow / "assets/workflow.json").write_text(json.dumps(manifest), encoding="utf-8")
+        with self.assertRaisesRegex(board_module.WorkflowError, "a parallel branch only uses next, join or block"):
+            board_module.Flow(flow)
 
 
 if __name__ == "__main__":

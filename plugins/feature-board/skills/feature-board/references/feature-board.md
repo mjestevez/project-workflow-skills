@@ -15,7 +15,7 @@ python3 /path/to/feature-board/scripts/feature-board.py --workflow /path/to/feat
 - `--executor`: the agent CLI of the current host (`codex`, `claude` or `opencode`). `codex` runs `codex exec` in a workspace-write sandbox, `claude` runs `claude -p` in auto permission mode and `opencode` runs `opencode run --auto`. The CLI must be installed and authenticated. On Windows, the board starts Codex in standalone mode and excludes Codex Desktop's bundled PowerShell from the executor's search path so Codex can use PowerShell installed on the system.
 - `--push`: push the principal branch after each integration. Pass it when the project's push policy pushes after final checks.
 - `--worktrees`: folder for the feature worktrees. Defaults to a sibling folder named after the checkout with a `-worktrees` suffix.
-- `--jobs` (2) and `--timeout` (3600 s) limit concurrent stages and the duration of each one.
+- `--jobs` (2), `--agents` (4) and `--timeout` (3600 s) limit concurrent stages, parallel branches across the board and the duration of each stage.
 - `--browser`: also open the board in the system browser.
 
 `open` starts the server in the background when needed and prints JSON with the URL and its access token, the PID and the log path. Show the URL in the host's built-in browser when there is one, such as the Claude desktop browser pane. Otherwise pass `--browser`. A running board keeps its startup settings; run `stop` and `open` again to change them.

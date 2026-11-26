@@ -24,13 +24,17 @@ SKILL = SCRIPT.parents[1]
 PAGE = SKILL / "assets/board.html"
 # The board runs the flow that a workflow skill, such as Project Workflow's feature-flow, publishes in this manifest.
 MANIFEST = "assets/workflow.json"
-CONTRACT = 3
+CONTRACT = 4
+# Parallel branches of one item, and the most a dynamic split may ask for.
+MAX_BRANCHES = 8
 NODE_KINDS = {"rest", "work", "gate"}
 # Stages the board owns; the manifest's gates add the review stages between them.
 BOARD_STAGES = ("new", "integration", "done")
 CHECKS = {"command", "only-paths", "status", "accepted"}
 BACKGROUND_FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
+# An item, or one of its parallel branches as <item>--<branch>.
+ACTIVITY_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*(?:--[a-z0-9]+(?:-[a-z0-9]+)*)?\Z")
 RESULT_FIELDS = ("stage", "summary", "subject")
 IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
 QUIET_AFTER = 300
@@ -362,6 +366,8 @@ class Flow:
             self.roles[step["role"]]["outcomes"] |= set(step["on"])
         self.matchers = [(key, DIAGNOSTICIAN["label"], None) for key in DIAGNOSTICIAN["match"]] + [
             (key, role["label"], role.get("node")) for role in self.roles.values() for key in role.get("match", [])]
+        self.extra_fields = {name: [move["parallel"]["each"]["from"] for move in step["on"].values()
+                                    if "each" in move.get("parallel", {})] for name, step in self.steps.items()}
         self.repair_actions = {action for action in self.actions
                                if self.repair and any(self.steps[step]["node"] == self.repair["node"]
                                                       for step in self.reachable(action))}
@@ -399,7 +405,20 @@ class Flow:
             need(isinstance(step.get("on"), dict) and step["on"], f"step {name} needs its outcomes in on")
             for outcome, move in step["on"].items():
                 where = f"step {name}, outcome {outcome}"
-                need(sum(key in move for key in ("next", "end", "block")) == 1, f"{where}: use one of next, end or block")
+                need(sum(key in move for key in ("next", "end", "block", "parallel", "join")) == 1,
+                     f"{where}: use one of next, end, block, parallel or join")
+                if "parallel" in move:
+                    split = move["parallel"]
+                    need(isinstance(split, dict) and (("branches" in split) != ("each" in split))
+                         and (("then" in split) != ("end" in split)),
+                         f"{where}: parallel needs branches or each, and then or end")
+                    need("then" not in split or split["then"] in self.steps, f"{where}: unknown then step")
+                    need("end" not in split or split["end"] in gates, f"{where}: end must be a gate stage")
+                    starts = list(split.get("branches", {}).values()) + [split.get("each", {}).get("step")]
+                    need(all(name in self.steps for name in starts if name is not None), f"{where}: unknown branch step")
+                    need(all(ID.fullmatch(key) for key in split.get("branches", {})), f"{where}: branch names are ids")
+                    need("each" not in split or isinstance(split["each"].get("from"), str),
+                         f"{where}: each needs the result field that lists the parts")
                 need("next" not in move or move["next"] in self.steps, f"{where}: unknown next step")
                 need("end" not in move or move["end"] in gates, f"{where}: end must be a gate stage")
                 need("count" not in move or (isinstance(move.get("max"), int) and isinstance(move.get("limit"), str)),
@@ -413,6 +432,15 @@ class Flow:
                 need(action.get("start") and all(item.get("step") in self.steps for item in action["start"]),
                      f"action {name} needs start steps")
             need("revalidate" not in action or action["revalidate"] in self.actions, f"action {name}: unknown revalidate")
+        main = {step for action in self.actions for step in self.reachable(action)}
+        branch = {step for split in self.splits(main) for step in self.follow(self.branch_starts(split))}
+        need(not main & branch, f"steps cannot run both in and out of a parallel branch: {', '.join(sorted(main & branch))}")
+        for name in main:
+            need(not any("join" in move for move in self.steps[name]["on"].values()),
+                 f"step {name}: join only ends a parallel branch")
+        for name in branch:
+            need(all(set(move) & {"next", "join", "block"} for move in self.steps[name]["on"].values()),
+                 f"step {name}: a parallel branch only uses next, join or block")
         need(isinstance(self.items, dict) and isinstance(self.items.get("index"), str)
              and isinstance(self.items.get("folder"), str) and self.items.get("ready") and self.items.get("done")
              and {"id", "title", "status", "depends_on"} <= set(self.items.get("fields", {})),
@@ -439,16 +467,28 @@ class Flow:
         runs += [self.close["verify"]["run"]] if "verify" in self.close else []
         need(set(runs) <= commands, f"unknown cli commands: {', '.join(sorted(set(runs) - commands))}")
 
-    def reachable(self, action):
-        pending = [item["step"] for item in self.actions.get(action, {}).get("start", [])]
-        seen = []
+    def follow(self, starts):
+        """Steps reachable from starts through next and, after a parallel block, its then."""
+        pending, seen = list(starts), []
         while pending:
             name = pending.pop()
             if name in seen:
                 continue
             seen.append(name)
-            pending += [move["next"] for move in self.steps[name]["on"].values() if "next" in move]
+            for move in self.steps[name]["on"].values():
+                pending += [move["next"]] if "next" in move else []
+                pending += [move["parallel"]["then"]] if "then" in move.get("parallel", {}) else []
         return seen
+
+    def reachable(self, action):
+        return self.follow(item["step"] for item in self.actions.get(action, {}).get("start", []))
+
+    @staticmethod
+    def branch_starts(split):
+        return list(split.get("branches", {}).values()) + ([split["each"]["step"]] if "each" in split else [])
+
+    def splits(self, steps):
+        return [move["parallel"] for name in steps for move in self.steps[name]["on"].values() if "parallel" in move]
 
     def node_of(self, step):
         node = self.steps[step]["node"]
@@ -472,8 +512,9 @@ class Flow:
     def allowed(self, action):
         if self.closes(action):
             return {"integration"}
-        return {move["end"] for step in self.reachable(action) for move in self.steps[step]["on"].values()
-                if "end" in move}
+        steps = self.reachable(action)
+        return ({move["end"] for step in steps for move in self.steps[step]["on"].values() if "end" in move}
+                | {split["end"] for split in self.splits(steps) if "end" in split})
 
     def opening(self, action, status):
         """The first step of an action for the item's status, and the task that replaces its own, if any."""
@@ -534,14 +575,14 @@ class Flow:
         return "back" if previous and self.order.index(node) < self.order.index(previous) else "forward"
 
 
-def role_prompt(state, role, task, resumed, flow):
+def role_prompt(state, role, task, resumed, flow, path=None, ref=None):
     spec = flow.role(role)
     if resumed:
         head = f'Continue as the {role} of {state["id"]}.'
     else:
         head = (f'Read {flow.folder.parent / spec["skill"] / "SKILL.md"} and act' if "skill" in spec else "Act") \
             + f' as the {role} of {state["id"]} in this worktree.'
-    head += f' The worktree is {state["path"]}, on branch {state["branch"]}.'
+    head += f' The worktree is {path or state["path"]}, on branch {ref or state["branch"]}.'
     rules = " ".join(filter(None, [BOARD_RULES, flow.rules, f'Do not edit {", ".join(flow.protected)}: only closing '
                                                              "changes it." if flow.protected else ""]))
     return (f"{head} {rules}\n\nTask: {task.replace('<id>', state['id'])}\n\n"
@@ -710,6 +751,9 @@ class Board:
         self.feeds = {}
         self.roles = {}
         self.threads = {}
+        self.branch_threads = {}
+        self.saving = threading.RLock()
+        self.slots = threading.BoundedSemaphore(getattr(args, "agents", 4))
         self.closing = None
         self.on_close = None
         self.pool = ThreadPoolExecutor(max_workers=args.jobs)
@@ -740,7 +784,9 @@ class Board:
         return state
 
     def save(self, state):
-        write_json(self.state_path(state["id"]), state)
+        # Parallel branches update the same state from several threads.
+        with self.saving:
+            write_json(self.state_path(state["id"]), state)
 
     def states(self):
         return [state for path in sorted(self.store.glob("*.json")) if path.name != "board.json"
@@ -758,6 +804,9 @@ class Board:
                 state["error"] = "El tablero se detuvo mientras esta etapa estaba en marcha."
                 state["halt_node"] = self.live_node(state)[0]
                 state.pop("running", None)
+                for info in state.get("parallel", {}).get("branches", {}).values():
+                    if info["status"] == "running":
+                        info.update(status="failed", error=state["error"])
                 self.save(state)
 
     # Snapshot for the page
@@ -807,7 +856,7 @@ class Board:
                 "updated": state.get("updated", 0),
                 "trail": self.trail(state), **self.returned(state),
                 "quiet": quiet // 60 if quiet >= QUIET_AFTER else 0, "repairs": self.repairs(state), "editing": editing,
-                **self.agent_view(state),
+                "branches": self.branch_view(state), **self.agent_view(state),
             })
         by_id = {entry["id"]: entry for entry in entries}
         for feature in features:
@@ -870,19 +919,26 @@ class Board:
                 events.append({"at": min(code), "node": self.flow.edits_node, "text": ""})
         return sorted(events, key=lambda item: item["at"])
 
-    def feed(self, state):
-        feed = self.feeds.get(state["id"])
+    def feed(self, state, name=None):
+        name = name or state["id"]
+        feed = self.feeds.get(name)
         if not feed or feed["started"] != state.get("started", 0):
-            feed = self.feeds[state["id"]] = {"started": state.get("started", 0), "offset": 0, "steps": [],
-                                              "children": {}, "roles": {}, "polled": 0, "validated": False}
+            feed = self.feeds[name] = {"started": state.get("started", 0), "offset": 0, "steps": [],
+                                       "children": {}, "roles": {}, "polled": 0, "validated": False}
         return feed
 
     def refresh_feed(self, state):
-        """Read what the agent has done since the last check: its event stream and its subagents."""
+        """Read what the agents have done since the last check: the item's and each parallel branch's."""
         if not state.get("running"):
             return
-        feed = self.feed(state)
-        log = self.store / f'{state["id"]}.agent.jsonl'
+        self.refresh_log(state, state["id"])
+        for key in state.get("parallel", {}).get("branches", {}):
+            self.refresh_log(state, f'{state["id"]}--{key}')
+
+    def refresh_log(self, state, name):
+        """Read one agent event stream and its subagents since the last check."""
+        feed = self.feed(state, name)
+        log = self.store / f"{name}.agent.jsonl"
         try:
             if log.stat().st_mtime >= feed["started"]:
                 with log.open("rb") as handle:
@@ -894,8 +950,8 @@ class Board:
                 for event in json_lines(chunk[:end].decode("utf-8", "replace")):
                     for item in parse_agent_line(self.args.executor, event, now, feed["roles"], self.flow.matchers):
                         # Each role runs in its own session: its top-level steps belong to that role.
-                        if item["who"] in {"Orquestador", "Agente"} and state["id"] in self.roles:
-                            item["who"] = self.roles[state["id"]]
+                        if item["who"] in {"Orquestador", "Agente"} and name in self.roles:
+                            item["who"] = self.roles[name]
                         self.add_step(feed, item)
         except OSError:
             pass
@@ -926,9 +982,27 @@ class Board:
         del feed["steps"][:-300]
 
     def agent_view(self, state):
-        feed = self.feeds.get(state["id"])
-        steps = [{"at": item["at"], "who": item["who"], "what": item["what"]} for item in (feed or {}).get("steps", [])]
+        feeds = [(None, self.feeds.get(state["id"]))] + [
+            (key, self.feeds.get(f'{state["id"]}--{key}')) for key in state.get("parallel", {}).get("branches", {})]
+        steps = sorted(({"at": item["at"], "who": f'{item["who"]} · {key}' if key else item["who"], "what": item["what"]}
+                        for key, feed in feeds for item in (feed or {}).get("steps", [])), key=lambda item: item["at"])
         return {"agent": steps[-1] if steps and state.get("running") else None, "feed": steps[-40:]}
+
+    def branch_view(self, state):
+        """Where each branch of a running parallel block is, with its latest agent step."""
+        if not state.get("running"):
+            return []
+        view = []
+        for key, info in state.get("parallel", {}).get("branches", {}).items():
+            activity = self.activity_of(f'{state["id"]}--{key}')
+            node = activity.get("node") if activity.get("at", 0) >= info.get("started", 0) else None
+            node = self.flow.repair["to"] if self.flow.repair and node == self.flow.repair["node"] else node
+            steps = (self.feeds.get(f'{state["id"]}--{key}') or {}).get("steps", [])
+            view.append({"key": key, "node": node or self.flow.node_of(info["step"]), "status": info["status"],
+                         "detail": info.get("question") or info.get("error") or activity.get("text", ""),
+                         "agent": {"at": steps[-1]["at"], "who": steps[-1]["who"], "what": steps[-1]["what"]}
+                         if steps else None})
+        return view
 
     def pulse(self, state):
         """Changed files in the item's worktree with their modification times, cached briefly."""
@@ -1074,7 +1148,9 @@ class Board:
             return
         self.closing = mode
         if mode == "now":
-            for feature, ident in list(self.threads.items()):
+            idents = list(self.threads.values()) + [ident for group in list(self.branch_threads.values())
+                                                    for ident in list(group)]
+            for ident in idents:
                 if ident in PROCESSES:
                     kill_tree(PROCESSES[ident])
         threading.Thread(target=self.finish_closing, daemon=True).start()
@@ -1239,13 +1315,31 @@ class Board:
             values.update({name: output[field] for name, field in item.get("save", {}).items()})
         name, task = self.flow.opening(action, self.item_status(path, ident))
         note = f" User feedback from the board: {feedback}" if feedback else ""
-        counts, subject = {}, state.get("subject", "")
+        run = {"counts": {}, "subject": state.get("subject", "")}
+        while True:
+            move, result = self.chain(state, path, name, task, values, note, run, state)
+            note = ""
+            if "parallel" not in move:
+                return self.finish(state, move, result, run)
+            split = move["parallel"]
+            result = self.fan_out(state, path, name, split, result, feedback)
+            if result["subject"] and not run.get("chosen"):
+                run["subject"] = result["subject"]
+            values.update(details=result["details"], summary=result["summary"])
+            if "end" in split:
+                return self.finish(state, split, result, run)
+            name, task = split["then"], None
+
+    def chain(self, state, path, name, task, values, note, run, store, branch=None):
+        """Run steps from name until a transition ends the chain (end, parallel or join) and return it."""
+        counts = run["counts"]
         while True:
             step = self.flow.steps[name]
             values.update(counts)
             prompt = fill(step["task"] if task is None else task, **values) + note
             note = ""
-            result = self.role(state, step["role"], prompt, step["node"], fill(step["text"], **values))
+            result = self.role(state, step["role"], prompt, step["node"], fill(step["text"], **values),
+                               branch=branch, cwd=path, extra=self.flow.extra_fields.get(name, []))
             move = step["on"].get(result["outcome"])
             require(move, f'El {self.flow.label(step["role"]).lower()} terminó en «{result["outcome"]}», '
                           f"que el paso {name} no admite")
@@ -1260,21 +1354,228 @@ class Board:
             if "require" in move:
                 self.check(state, path, move["require"])
             if move.get("subject") and result["subject"]:
-                subject, state["subject_role"] = result["subject"], step["role"]
-            if "save" in move:
-                state[f'{move["save"]}_summary'] = result["summary"]
-            if "append" in move:
-                key = f'{move["append"]}_summary'
-                state[key] = review_summary(self.flow.review, state.get(key, ""), result["summary"])
+                run["subject"], run["chosen"] = result["subject"], True
+                if branch is None:
+                    state["subject_role"] = step["role"]
+            with self.saving:
+                if "save" in move:
+                    store[f'{move["save"]}_summary'] = result["summary"]
+                if "append" in move:
+                    key = f'{move["append"]}_summary'
+                    store[key] = review_summary(self.flow.review, store.get(key, ""), result["summary"])
             if "write" in move:
                 (path / fill(move["write"], **values)).write_text(result["details"].strip() + "\n", encoding="utf-8")
-            if "end" in move:
-                parts = [result["summary"] if part == "result" else state.get(f"{part}_summary", "")
-                         for part in move.get("summary", ["result"])]
-                state["finish_reason"] = move.get("reason", "")
-                summary = review_summary(self.flow.review, *parts) if "summary" in move else result["summary"]
-                return {"stage": move["end"], "summary": summary, "subject": subject}
+            if {"end", "parallel", "join"} & set(move):
+                return move, result
             name, task = move["next"], None
+
+    def finish(self, state, move, result, run):
+        parts = [result["summary"] if part == "result" else state.get(f"{part}_summary", "")
+                 for part in move.get("summary", ["result"])]
+        state["finish_reason"] = move.get("reason", "")
+        summary = review_summary(self.flow.review, *parts) if "summary" in move else result["summary"]
+        return {"stage": move["end"], "summary": summary, "subject": run["subject"]}
+
+    # Parallel branches: each runs in its own worktree from a checkpoint of the item, and the board joins them.
+
+    def parts(self, result, each):
+        field = each["from"]
+        try:
+            parts = json.loads(result.get(field) or "[]")
+        except ValueError as error:
+            raise WorkflowError(f"«{field}» no es una lista JSON de partes: {error}") from error
+        limit = min(each.get("max", MAX_BRANCHES), MAX_BRANCHES)
+        require(isinstance(parts, list) and 1 <= len(parts) <= limit, f"«{field}» debe listar de 1 a {limit} partes")
+        found = []
+        for part in parts:
+            require(isinstance(part, dict) and ID.fullmatch(str(part.get("id", ""))),
+                    f"Cada parte de «{field}» necesita un id en minúsculas con guiones")
+            paths = part.get("paths", [])
+            require(isinstance(part.get("task", ""), str) and isinstance(paths, list)
+                    and all(isinstance(item, str) for item in paths), f'Parte {part["id"]}: task y paths no válidos')
+            found.append({"id": part["id"], "step": each["step"], "task": part.get("task", ""), "paths": paths})
+        require(len({part["id"] for part in found}) == len(found), f"«{field}» repite ids de partes")
+        return found
+
+    def fan_out(self, state, path, name, split, result, feedback):
+        """Run the branches of a parallel block, each in its own worktree, and join their changes."""
+        ident = state["id"]
+        if "branches" in split:
+            parts = [{"id": key, "step": step, "task": "", "paths": self.flow.steps[step].get("scope", [])}
+                     for key, step in split["branches"].items()]
+            require(len(parts) <= MAX_BRANCHES, f"Como mucho {MAX_BRANCHES} ramas en paralelo")
+        else:
+            parts = self.parts(result, split["each"])
+        block = {"step": name, "keys": [part["id"] for part in parts]}
+        known = state.get("parallel")
+        if not known or known.get("block") != block:
+            self.drop_branches(state)
+            known = {"block": block, "branches": {}}
+        # The branches start from everything the item has so far, committed apart from its branch.
+        self.git("add", "--all", cwd=path)
+        tree = self.git("write-tree", cwd=path)
+        checkpoint = self.git("commit-tree", tree, "-p", "HEAD", "-m", f"{ident}: before parallel work", cwd=path)
+        known["checkpoint"] = checkpoint
+        branches = known["branches"]
+        for part in parts:
+            key = part["id"]
+            info = branches.get(key)
+            if info and info["status"] == "done" and Path(info["path"]).is_dir():
+                continue
+            target, ref = self.worktrees / f"{ident}--{key}", f'{state["branch"]}--{key}'
+            if not (info and Path(info["path"]).is_dir()):
+                if target.exists():
+                    self.git("worktree", "remove", "--force", str(target))
+                self.git("worktree", "add", "-B", ref, str(target), checkpoint)
+                info = {"path": str(target), "branch": ref, "base": checkpoint}
+            info.update(status="running", step=part["step"], task=part["task"], paths=part["paths"],
+                        node=self.flow.steps[part["step"]]["node"], started=time.time())
+            for key_ in ("error", "question"):
+                info.pop(key_, None)
+            branches[key] = info
+        with self.saving:
+            state["parallel"] = known
+            self.record(state, "fork", self.flow.node_of(name), "En paralelo: " + ", ".join(block["keys"]))
+            self.save(state)
+        pending = [part["id"] for part in parts if branches[part["id"]]["status"] == "running"]
+        with ThreadPoolExecutor(max_workers=max(1, len(pending))) as pool:
+            for future in [pool.submit(self.branch, state, key, feedback) for key in pending]:
+                future.result()
+        for key in block["keys"]:
+            if key not in pending:
+                self.seal(state, key, branches[key])
+        failed = {key: info["error"] for key, info in branches.items() if info["status"] == "failed"}
+        blocked = {key: info["question"] for key, info in branches.items() if info["status"] == "blocked"}
+        require(not failed, "Fallaron ramas en paralelo: " + "; ".join(f"{key}: {error}" for key, error in failed.items()))
+        if blocked:
+            raise Blocked("\n".join(f"{key}: {question}" for key, question in blocked.items()))
+        self.join(state, path, split, known, block["keys"])
+        done = [branches[key] for key in block["keys"]]
+        joined = {"summary": review_summary(self.flow.review, *(info.get("summary", "") for info in done)),
+                  "details": "\n\n".join(f'{key}: {branches[key].get("details", "")}' for key in block["keys"]),
+                  "subject": next((info["subject"] for info in done if info.get("subject")), "")}
+        with self.saving:
+            if "save" in split:
+                state[f'{split["save"]}_summary'] = joined["summary"]
+            state.pop("parallel", None)
+            self.record(state, "join", self.flow.node_of(name), "Unidas: " + ", ".join(block["keys"]))
+            self.save(state)
+        self.drop_branches(state, known)
+        return joined
+
+    def branch(self, state, key, feedback):
+        """Run one branch's chain of steps in its worktree and commit its changes there."""
+        ident, info = state["id"], state["parallel"]["branches"][key]
+        self.branch_threads.setdefault(ident, set()).add(threading.get_ident())
+        (self.store / f"{ident}--{key}.agent.jsonl").write_text("", encoding="utf-8")
+        path = Path(info["path"])
+        try:
+            with self.slots:
+                note = (f" Part {key} of this item: {info['task']}" if info["task"] else f" Part {key} of this item.")
+                if info["paths"]:
+                    note += " Change only " + ", ".join(info["paths"]) + "."
+                note += (" Other agents work on the other parts at the same time in their own worktrees. Leave the "
+                         "item's index entry as it is: the board updates it when the parts join.")
+                if feedback:
+                    note += f" User feedback from the board: {feedback}"
+                values = self.flow.values(ident, part=key, part_task=info["task"], details="", summary="")
+                run = {"counts": {}, "subject": ""}
+                head = self.git("rev-parse", "HEAD", cwd=path)
+                _, result = self.chain(state, path, info["step"], None, values, note, run, info, branch=key)
+                require(self.git("branch", "--show-current", cwd=path) == info["branch"]
+                        and self.git("rev-parse", "HEAD", cwd=path) == head,
+                        "El agente cambió de rama o hizo commit en su rama")
+                self.seal(state, key, info)
+                info.update(status="done", summary=result["summary"], details=result["details"], subject=run["subject"])
+        except Blocked as question:
+            info.update(status="blocked", question=str(question))
+        except (WorkflowError, OSError, subprocess.SubprocessError, ValueError) as error:
+            info.update(status="failed", error=str(error))
+        finally:
+            with self.saving:
+                self.save(state)
+            self.branch_threads.get(ident, set()).discard(threading.get_ident())
+
+    def seal(self, state, key, info):
+        """Check what a branch changed and commit it on the branch; the item's index entry stays the board's."""
+        path, values = Path(info["path"]), self.flow.values(state["id"])
+        index = values["index"]
+        if self.git("diff", "--name-only", info["base"], "--", index, cwd=path) or \
+                self.git("ls-files", "--others", "--exclude-standard", "--", index, cwd=path):
+            self.git("checkout", info["base"], "--", index, cwd=path)
+        self.git("add", "--all", cwd=path)
+        files = self.git("diff", "--cached", "--no-renames", "--name-only", cwd=path).splitlines()
+        require(not any(name.startswith(tuple(self.flow.protected)) for name in files),
+                f"La rama {key} cambió " + ", ".join(self.flow.protected) + ", que solo cambia el cierre")
+        if info["paths"]:
+            outside = [name for name in files if not self.within([name], info["paths"], values)]
+            require(not outside, f"La rama {key} cambió ficheros fuera de su parte: " + ", ".join(outside[:5]))
+        if files:
+            self.git("commit", "--no-verify", "-m", f"{state['id']}: {key}", cwd=path)
+        info["head"] = self.git("rev-parse", "HEAD", cwd=path)
+
+    def join(self, state, path, split, known, keys):
+        """Merge the branches into the item's worktree, leaving the result as its uncommitted changes."""
+        original, checkpoint = self.git("rev-parse", "HEAD", cwd=path), known["checkpoint"]
+        self.git("add", "--all", cwd=path)
+        require(self.git("write-tree", cwd=path) == self.git("rev-parse", f"{checkpoint}^{{tree}}", cwd=path),
+                "El worktree del elemento cambió mientras trabajaban las ramas")
+        values = self.flow.values(state["id"])
+        union = {fill(item, **values) for item in split.get("union", [])}
+        self.git("reset", "--soft", checkpoint, cwd=path)
+        try:
+            for key in keys:
+                info = known["branches"][key]
+                if info["head"] == info["base"]:
+                    continue
+                try:
+                    self.git("merge", "--no-ff", "--no-edit", "-m", f"Join {key}", info["branch"], cwd=path)
+                except WorkflowError:
+                    conflicts = self.git("diff", "--name-only", "--diff-filter=U", cwd=path).splitlines()
+                    if not conflicts or not set(conflicts) <= union:
+                        self.git("merge", "--abort", cwd=path)
+                        raise WorkflowError(f"La rama {key} choca con las anteriores en " + ", ".join(conflicts or ["?"])
+                                            + ". Ajusta su worktree " + info["path"] + " y pulsa Reintentar.")
+                    for name in conflicts:
+                        # Append-only files keep both sides.
+                        sides = [self.stage_text(path, stage, name) for stage in (2, 1, 3)]
+                        with tempfile.TemporaryDirectory() as temporary:
+                            files = []
+                            for number, text in enumerate(sides):
+                                files.append(Path(temporary) / str(number))
+                                files[-1].write_text(text, encoding="utf-8")
+                            merged = subprocess.run(["git", "merge-file", "-p", "--union", *map(str, files)],
+                                                    capture_output=True, text=True, creationflags=BACKGROUND_FLAGS)
+                        (path / name).write_text(merged.stdout, encoding="utf-8")
+                        self.git("add", "--", name, cwd=path)
+                    self.git("commit", "--no-edit", cwd=path)
+        except WorkflowError:
+            self.git("reset", "--hard", checkpoint, cwd=path)
+            raise
+        finally:
+            self.git("reset", "--soft", original, cwd=path)
+        if "status" in split:
+            index = path / values["index"]
+            entries = self.entries(index.read_text(encoding="utf-8"))
+            for entry in entries:
+                if entry.get(self.flow.fields["id"]) == state["id"]:
+                    entry[self.flow.fields["status"]] = split["status"]
+            index.write_text(json.dumps(entries, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    def stage_text(self, path, stage, name):
+        try:
+            return self.git("show", f":{stage}:{name}", cwd=path) + "\n"
+        except WorkflowError:
+            return ""
+
+    def drop_branches(self, state, known=None):
+        """Remove the worktrees and branches of a parallel block that is over or replaced."""
+        known = known or state.get("parallel") or {}
+        for info in known.get("branches", {}).values():
+            if Path(info["path"]).exists():
+                self.git("worktree", "remove", "--force", info["path"])
+            if self.git("branch", "--list", info["branch"]):
+                self.git("branch", "-D", info["branch"])
 
     def check(self, state, path, item, files=()):
         """Run one check the manifest declares; return the values it records, if any."""
@@ -1307,36 +1608,43 @@ class Board:
         # Boards started before contract 3 kept the validated revision under "validation".
         return state.get("records") or ({"validation": state["validation"]} if state.get("validation") else {})
 
-    def role(self, state, role, task, node, text):
-        """Run one role in its own session, resuming its previous one unless the role is fresh."""
-        path = Path(state["path"])
+    def role(self, state, role, task, node, text, branch=None, cwd=None, extra=()):
+        """Run one role in its own session, resuming its previous one unless the role is fresh.
+
+        In a parallel branch the role works in the branch's worktree with a session and a log of its own."""
+        path = Path(cwd or state["path"])
         spec = self.flow.role(role)
-        sessions = state.setdefault("sessions", {})
-        previous = sessions.get(role) if not spec.get("fresh") else None
+        name = f'{state["id"]}--{branch}' if branch else state["id"]
+        session_key = f"{role}--{branch}" if branch else role
+        fields = ROLE_FIELDS + tuple(extra)
+        with self.saving:
+            sessions = state.setdefault("sessions", {})
+        previous = sessions.get(session_key) if not spec.get("fresh") else None
         resume = previous["id"] if previous and previous.get("uses", 0) < REUSE_LIMIT else None
         if spec.get("task_suffix"):
             task += " " + fill(spec["task_suffix"], baseline=state.get("initial_head"))
-        self.roles[state["id"]] = spec["label"]
-        record_activity(state["id"], node, text, self.flow.reportable, cwd=path)
+        self.roles[name] = spec["label"]
+        record_activity(name, node, text, self.flow.reportable, cwd=path)
         schema = {"type": "object", "additionalProperties": False,
-                  "properties": {field: {"type": "string"} for field in ROLE_FIELDS}, "required": list(ROLE_FIELDS)}
-        result, session = execute(self.args.executor, role_prompt(state, role, task, bool(resume), self.flow), schema, path,
-                                  self.args.timeout, self.store / f'{state["id"]}.agent.jsonl',
-                                  f'Feature board · {state["id"]} · {role}', resume=resume, fields=ROLE_FIELDS,
-                                  protect=self.root)
-        require(all(isinstance(result.get(field), str) for field in ROLE_FIELDS),
+                  "properties": {field: {"type": "string"} for field in fields}, "required": list(fields)}
+        result, session = execute(self.args.executor, role_prompt(state, role, task, bool(resume), self.flow, path,
+                                              state["parallel"]["branches"][branch]["branch"] if branch else None),
+                                  schema, path, self.args.timeout, self.store / f"{name}.agent.jsonl",
+                                  f"Feature board · {name} · {role}", resume=resume, fields=fields, protect=self.root)
+        require(all(isinstance(result.get(field), str) for field in fields),
                 f'El {spec["label"].lower()} devolvió un resultado inválido')
         result["outcome"] = result["outcome"].strip().casefold()
         raw = result["subject"].strip()
         result["subject"] = clean_subject(raw, self.flow.subject.get("pattern"))
-        if raw and not result["subject"]:
+        if raw and not result["subject"] and not branch:
             # A later valid subject or one correction request replaces it; it never replaces a valid one.
             state["rejected_subject"] = {"role": role, "subject": raw}
         require(result["outcome"] in spec["outcomes"], f'El {spec["label"].lower()} devolvió «{result["outcome"]}»')
         if not spec.get("fresh") and session:
             uses = previous.get("uses", 0) + 1 if resume and previous.get("id") == session else 1
-            sessions[role] = {"id": session, "uses": uses}
-            self.save(state)
+            with self.saving:
+                sessions[session_key] = {"id": session, "uses": uses}
+                self.save(state)
         return result
 
     def diagnose(self, state, diagnosis):
@@ -1686,7 +1994,7 @@ def open_board(args):
             print(f"Board already running with {changed}; stop it to change settings.", flush=True)
     else:
         log = store / "board.log"
-        options = ["--base", args.base or default_base(), "--executor", args.executor or "codex", "--jobs", str(args.jobs),
+        options = ["--base", args.base or default_base(), "--executor", args.executor or "codex", "--jobs", str(args.jobs), "--agents", str(args.agents),
                    "--timeout", str(args.timeout), "--port", str(args.port), "--workflow", str(args.workflow.resolve())]
         if args.worktrees:
             options += ["--worktrees", str(args.worktrees.resolve())]
@@ -1737,7 +2045,7 @@ def stop_board():
 
 
 def record_activity(feature, node, text, nodes, cwd=None):
-    require(ID.fullmatch(feature), "Invalid item ID")
+    require(ACTIVITY_ID.fullmatch(feature), "Invalid item ID")
     require(node in nodes, "Report the node of the work in progress: " + ", ".join(nodes))
     path = activity_dir(cwd or Path.cwd()) / f"{feature}.json"
     entry = {"node": node, "text": text[:160], "at": time.time()}
@@ -1764,6 +2072,7 @@ def main():
     parser.add_argument("--executor", choices=("codex", "claude", "opencode"), help="Default: codex")
     parser.add_argument("--push", action="store_true", help="Push the principal branch after integrating")
     parser.add_argument("--jobs", type=int, default=2)
+    parser.add_argument("--agents", type=int, default=4, help="Parallel branches running at once on the board")
     parser.add_argument("--timeout", type=int, default=3600)
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--browser", action="store_true", help="Also open the board in the system browser")
@@ -1784,7 +2093,7 @@ def main():
         return stop_board()
     if args.base:
         command("git", "check-ref-format", "--branch", args.base, cwd=Path.cwd())
-    require(min(args.jobs, args.timeout) > 0 and args.port >= 0, "Limits must be positive")
+    require(min(args.jobs, args.agents, args.timeout) > 0 and args.port >= 0, "Limits must be positive")
     require(args.workflow, "Pass --workflow with the folder of the skill that publishes the board manifest")
     Flow(args.workflow)
     if args.action == "open":
