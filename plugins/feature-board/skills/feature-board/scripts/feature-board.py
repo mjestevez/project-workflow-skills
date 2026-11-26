@@ -24,7 +24,7 @@ SKILL = SCRIPT.parents[1]
 PAGE = SKILL / "assets/board.html"
 # The board runs the flow that a workflow skill, such as Project Workflow's feature-flow, publishes in this manifest.
 MANIFEST = "assets/workflow.json"
-CONTRACT = 4
+CONTRACT = 5
 # Parallel branches of one item, and the most a dynamic split may ask for.
 MAX_BRANCHES = 8
 NODE_KINDS = {"rest", "work", "gate"}
@@ -41,6 +41,7 @@ QUIET_AFTER = 300
 CHILD_POLL = 8
 # Diagnoses in a row for one item before the user has to look at the error.
 MAX_DIAGNOSES = 2
+MOVES = ("next", "end", "block", "parallel", "join")
 ROLE_FIELDS = ("outcome", "summary", "subject", "details")
 # The board runs each role in its own agent session. Roles not marked fresh in the manifest resume their
 # previous session, up to this many uses, so a revision or repair does not reload the item.
@@ -346,10 +347,12 @@ class Flow:
                 f'{path} uses contract {data.get("contract")} and this board supports {CONTRACT}: update both plugins')
         self.nodes, self.roles, self.steps = data.get("nodes"), data.get("roles"), data.get("steps")
         self.actions, self.checks = data.get("actions"), data.get("checks", {})
-        self.review, self.repair, self.artifacts = data.get("review", []), data.get("repair"), data.get("artifacts", {})
+        self.review, self.repair, self.artifacts = data.get("review", []), data.get("repair"), data.get("artifacts", [])
         self.ui, self.items, self.cli, self.git = data.get("ui", {}), data.get("items"), data.get("cli"), data.get("git")
         self.close, self.rules = data.get("close"), data.get("rules", "")
         self.protected, self.edits = data.get("protected", []), data.get("edits", {})
+        self.parallels = data.get("parallel", {})
+        self.link_blocks(path)
         self.check_manifest(path)
         self.order = tuple(node["id"] for node in self.nodes)
         self.work = tuple(node["id"] for node in self.nodes if node["kind"] == "work")
@@ -366,7 +369,7 @@ class Flow:
             self.roles[step["role"]]["outcomes"] |= set(step["on"])
         self.matchers = [(key, DIAGNOSTICIAN["label"], None) for key in DIAGNOSTICIAN["match"]] + [
             (key, role["label"], role.get("node")) for role in self.roles.values() for key in role.get("match", [])]
-        self.extra_fields = {name: [move["parallel"]["each"]["from"] for move in step["on"].values()
+        self.extra_fields = {name: [move["parallel"]["each"]["from"] for move in self.moves(step)
                                     if "each" in move.get("parallel", {})] for name, step in self.steps.items()}
         self.repair_actions = {action for action in self.actions
                                if self.repair and any(self.steps[step]["node"] == self.repair["node"]
@@ -398,49 +401,44 @@ class Flow:
         reportable = {node["id"] for node in self.nodes if node["kind"] == "work"} | (
             {self.repair["node"]} if self.repair else set())
         need(isinstance(self.steps, dict) and self.steps, "steps must be a non-empty object")
+        checked = set()
         for name, step in self.steps.items():
             need(step.get("role") in self.roles, f"step {name} names an unknown role")
             need(step.get("node") in reportable, f"step {name} must run on a work node")
             need(all(isinstance(step.get(key), str) for key in ("task", "text")), f"step {name} needs task and text")
             need(isinstance(step.get("on"), dict) and step["on"], f"step {name} needs its outcomes in on")
             for outcome, move in step["on"].items():
-                where = f"step {name}, outcome {outcome}"
-                need(sum(key in move for key in ("next", "end", "block", "parallel", "join")) == 1,
-                     f"{where}: use one of next, end, block, parallel or join")
-                if "parallel" in move:
-                    split = move["parallel"]
-                    need(isinstance(split, dict) and (("branches" in split) != ("each" in split))
-                         and (("then" in split) != ("end" in split)),
-                         f"{where}: parallel needs branches or each, and then or end")
-                    need("then" not in split or split["then"] in self.steps, f"{where}: unknown then step")
-                    need("end" not in split or split["end"] in gates, f"{where}: end must be a gate stage")
-                    starts = list(split.get("branches", {}).values()) + [split.get("each", {}).get("step")]
-                    need(all(name in self.steps for name in starts if name is not None), f"{where}: unknown branch step")
-                    need(all(ID.fullmatch(key) for key in split.get("branches", {})), f"{where}: branch names are ids")
-                    need("each" not in split or isinstance(split["each"].get("from"), str),
-                         f"{where}: each needs the result field that lists the parts")
-                need("next" not in move or move["next"] in self.steps, f"{where}: unknown next step")
-                need("end" not in move or move["end"] in gates, f"{where}: end must be a gate stage")
-                need("count" not in move or (isinstance(move.get("max"), int) and isinstance(move.get("limit"), str)),
-                     f"{where}: a count needs max and limit")
-                need("require" not in move or move["require"].get("type") in CHECKS, f"{where}: unknown require")
+                self.check_move(move, f"step {name}, outcome {outcome}", gates, need, checked)
         need(isinstance(self.actions, dict) and "plan" in self.actions, "actions must include plan, the start")
         for stage in gates:
             need({f"{stage}:approve", f"{stage}:revise"} <= set(self.actions), f"gate {stage} needs approve and revise actions")
         for name, action in self.actions.items():
             if not action.get("close"):
-                need(action.get("start") and all(item.get("step") in self.steps for item in action["start"]),
-                     f"action {name} needs start steps")
+                need(action.get("start") and all(item.get("step") in self.steps or isinstance(item.get("parallel"), dict)
+                                                 for item in action["start"]),
+                     f"action {name} needs start steps or parallel blocks")
+                for item in action["start"]:
+                    if "parallel" in item:
+                        self.check_block(item["parallel"], f"action {name}", gates, need, checked)
             need("revalidate" not in action or action["revalidate"] in self.actions, f"action {name}: unknown revalidate")
-        main = {step for action in self.actions for step in self.reachable(action)}
-        branch = {step for split in self.splits(main) for step in self.follow(self.branch_starts(split))}
+        main, blocks = set(), []
+        for action in self.actions:
+            steps, found = self.reach(self.actions[action].get("start", []))
+            main |= set(steps)
+            blocks += found
+        branch = {step for block in blocks for step in self.follow(self.branch_starts(block))}
         need(not main & branch, f"steps cannot run both in and out of a parallel branch: {', '.join(sorted(main & branch))}")
         for name in main:
-            need(not any("join" in move for move in self.steps[name]["on"].values()),
+            need(not any("join" in move for move in self.moves(self.steps[name])),
                  f"step {name}: join only ends a parallel branch")
         for name in branch:
-            need(all(set(move) & {"next", "join", "block"} for move in self.steps[name]["on"].values()),
+            need(all(set(move) & {"next", "join", "block"} for move in self.moves(self.steps[name])),
                  f"step {name}: a parallel branch only uses next, join or block")
+        for block in blocks:
+            verdicts = {self.verdict(move) for step in self.follow(self.branch_starts(block))
+                        for move in self.moves(self.steps[step]) if "join" in move}
+            need("on" not in block or verdicts <= set(block["on"]),
+                 f'parallel {block["_name"]}: on has no transition for {", ".join(sorted(verdicts - set(block.get("on", {}))))}')
         need(isinstance(self.items, dict) and isinstance(self.items.get("index"), str)
              and isinstance(self.items.get("folder"), str) and self.items.get("ready") and self.items.get("done")
              and {"id", "title", "status", "depends_on"} <= set(self.items.get("fields", {})),
@@ -461,34 +459,161 @@ class Flow:
              f"checks are per gate stage and of type {sorted(CHECKS)}")
         runs = [item["run"] for items in self.checks.values() for item in items if item.get("type") == "command"]
         runs += [item["run"] for action in self.actions.values() for item in action.get("before", [])]
-        runs += [move["require"]["run"] for step in self.steps.values() for move in step["on"].values()
+        runs += [move["require"]["run"] for step in self.steps.values() for move in self.moves(step)
                  if move.get("require", {}).get("type") == "command"]
         runs += self.close.get("run", []) + self.close.get("finish", [])
         runs += [self.close["verify"]["run"]] if "verify" in self.close else []
         need(set(runs) <= commands, f"unknown cli commands: {', '.join(sorted(set(runs) - commands))}")
+        need(isinstance(self.artifacts, list) and all(
+            isinstance(item, dict) and ID.fullmatch(str(item.get("id", ""))) and isinstance(item.get("label"), str)
+            and isinstance(item.get("stages"), list) and ("files" in item or "folder" in item) for item in self.artifacts),
+             "artifacts is a list of id, label, stages and files or a folder")
+        require_spec = self.items.get("require", {})
+        need(isinstance(require_spec, dict) and all(isinstance(field, str) for field in require_spec.get("fields", []))
+             and ("fields" not in require_spec or isinstance(require_spec.get("message"), str)),
+             "items.require needs the fields an item must have and the message shown when they are missing")
 
-    def follow(self, starts):
-        """Steps reachable from starts through next and, after a parallel block, its then."""
-        pending, seen = list(starts), []
-        while pending:
-            name = pending.pop()
-            if name in seen:
-                continue
-            seen.append(name)
-            for move in self.steps[name]["on"].values():
-                pending += [move["next"]] if "next" in move else []
-                pending += [move["parallel"]["then"]] if "then" in move.get("parallel", {}) else []
-        return seen
+    def link_blocks(self, path):
+        """Resolve the parallel blocks that transitions and action starts name, and give fixed branches their object form."""
+        def need(condition, message):
+            require(condition, f"{path}: {message}")
+        need(isinstance(self.parallels, dict) and all(isinstance(block, dict) for block in self.parallels.values()),
+             "parallel must map names to blocks")
+        need(isinstance(self.steps, dict) and isinstance(self.actions, dict), "steps and actions must be objects")
+        seen = set()
 
-    def reachable(self, action):
-        return self.follow(item["step"] for item in self.actions.get(action, {}).get("start", []))
+        def link(move, where):
+            if not isinstance(move, dict):
+                return
+            if "parallel" in move:
+                block = move["parallel"]
+                if isinstance(block, str):
+                    need(block in self.parallels, f"{where}: unknown parallel block {block}")
+                    block = move["parallel"] = self.parallels[block]
+                need(isinstance(block, dict), f"{where}: parallel must be a block or its name")
+                block.setdefault("_name", where)
+                if id(block) not in seen:
+                    seen.add(id(block))
+                    branches = block.get("branches", {})
+                    need(isinstance(branches, dict), f"{where}: branches must be an object")
+                    for key, value in branches.items():
+                        branches[key] = {"step": value} if isinstance(value, str) else value
+                    for verdict, inner in (block.get("on") if isinstance(block.get("on"), dict) else {}).items():
+                        link(inner, f'{block["_name"]}, {verdict}')
+            link(move.get("over"), f"{where}, over")
+
+        for name, block in self.parallels.items():
+            block["_name"] = name
+        for name, step in self.steps.items():
+            for outcome, move in (step.get("on") if isinstance(step, dict) and isinstance(step.get("on"), dict) else {}).items():
+                link(move, f"step {name}, outcome {outcome}")
+        for name, action in self.actions.items():
+            for item in action.get("start", []) if isinstance(action, dict) else []:
+                link(item, f"action {name}")
+        for name, block in self.parallels.items():
+            link({"parallel": block}, name)
+
+    def check_move(self, move, where, gates, need, checked):
+        need(isinstance(move, dict) and sum(key in move for key in MOVES) == 1,
+             f"{where}: use one of next, end, block, parallel or join")
+        if "parallel" in move:
+            self.check_block(move["parallel"], where, gates, need, checked)
+        need("next" not in move or move["next"] in self.steps, f"{where}: unknown next step")
+        need("end" not in move or move["end"] in gates, f"{where}: end must be a gate stage")
+        need("join" not in move or move["join"] is True or (isinstance(move["join"], str) and ID.fullmatch(move["join"])),
+             f"{where}: join is true or a verdict id")
+        need("count" not in move or (isinstance(move.get("max"), int)
+                                     and (isinstance(move.get("limit"), str) or "over" in move)),
+             f"{where}: a count needs max and a limit message or an over transition")
+        need("over" not in move or "count" in move, f"{where}: over needs a count")
+        need("require" not in move or move["require"].get("type") in CHECKS, f"{where}: unknown require")
+        if "over" in move:
+            self.check_move(move["over"], f"{where}, over", gates, need, checked)
+
+    def check_block(self, block, where, gates, need, checked):
+        if id(block) in checked:
+            return
+        checked.add(id(block))
+        where = f'parallel {block["_name"]}'
+        need(("branches" in block) != ("each" in block), f"{where}: needs branches or each")
+        need(sum(key in block for key in ("then", "end", "on")) == 1, f"{where}: needs then, end or on")
+        need("then" not in block or block["then"] in self.steps, f"{where}: unknown then step")
+        need("end" not in block or block["end"] in gates, f"{where}: end must be a gate stage")
+        for key, branch in block.get("branches", {}).items():
+            need(ID.fullmatch(key), f"{where}: branch names are ids")
+            need(isinstance(branch, dict) and branch.get("step") in self.steps, f"{where}: unknown branch step for {key}")
+            when = branch.get("when")
+            need(when is None or (isinstance(when, dict) and isinstance(when.get("field"), str) and "is" in when),
+                 f"{where}: when needs the index field and the value it is")
+        need(len(block.get("branches", {})) <= MAX_BRANCHES, f"{where}: at most {MAX_BRANCHES} branches")
+        need("each" not in block or (isinstance(block["each"].get("from"), str) and block["each"].get("step") in self.steps),
+             f"{where}: each needs the result field that lists the parts and a known step")
+        if "on" in block:
+            need(isinstance(block["on"], dict) and block["on"], f"{where}: on needs a transition per verdict")
+            for verdict, move in block["on"].items():
+                need(isinstance(move, dict) and "join" not in move, f"{where}: a verdict cannot join")
+                self.check_move(move, f"{where}, verdict {verdict}", gates, need, checked)
 
     @staticmethod
-    def branch_starts(split):
-        return list(split.get("branches", {}).values()) + ([split["each"]["step"]] if "each" in split else [])
+    def verdict(move):
+        return "done" if move.get("join") is True else move["join"]
 
-    def splits(self, steps):
-        return [move["parallel"] for name in steps for move in self.steps[name]["on"].values() if "parallel" in move]
+    @staticmethod
+    def expand(moves):
+        """Transitions with the over transitions they fall back to."""
+        found = []
+        for move in moves:
+            while isinstance(move, dict):
+                found.append(move)
+                move = move.get("over")
+        return found
+
+    def moves(self, step):
+        return self.expand(step["on"].values())
+
+    def outcomes(self, block):
+        """The transitions a parallel block can take after its branches join."""
+        if "on" in block:
+            return self.expand(block["on"].values())
+        if "then" in block:
+            return [{"next": block["then"]}]
+        return [{key: block[key] for key in ("end", "summary", "reason") if key in block}]
+
+    def reach(self, starts):
+        """Steps and parallel blocks reachable from action start items, outside the branches."""
+        pending, steps, blocks = list(starts), [], []
+        while pending:
+            item = pending.pop()
+            if "step" in item:
+                if item["step"] in steps or item["step"] not in self.steps:
+                    continue
+                steps.append(item["step"])
+                moves = self.moves(self.steps[item["step"]])
+            elif isinstance(item.get("parallel"), dict):
+                if any(block is item["parallel"] for block in blocks):
+                    continue
+                blocks.append(item["parallel"])
+                moves = self.outcomes(item["parallel"])
+            else:
+                continue
+            for move in moves:
+                pending += [{"step": move["next"]}] if "next" in move else []
+                pending += [{"parallel": move["parallel"]}] if isinstance(move.get("parallel"), dict) else []
+        return steps, blocks
+
+    def follow(self, starts):
+        return self.reach({"step": name} for name in starts)[0]
+
+    def reachable(self, action):
+        return self.reach(self.actions.get(action, {}).get("start", []))[0]
+
+    def blocks(self, action):
+        return self.reach(self.actions.get(action, {}).get("start", []))[1]
+
+    @staticmethod
+    def branch_starts(block):
+        return [branch["step"] for branch in block.get("branches", {}).values()] + (
+            [block["each"]["step"]] if "each" in block else [])
 
     def node_of(self, step):
         node = self.steps[step]["node"]
@@ -497,30 +622,36 @@ class Flow:
     def closes(self, action):
         return action == "integrate" or self.actions.get(action, {}).get("close", False)
 
+    def block_node(self, block):
+        return min((self.node_of(step) for step in self.branch_starts(block)), key=self.order.index)
+
     def run_node(self, action):
         """The node where an action starts."""
         if self.closes(action):
             return self.rest["integration"]
-        return self.node_of(self.actions[action]["start"][0]["step"])
+        first = self.actions[action]["start"][0]
+        return self.node_of(first["step"]) if "step" in first else self.block_node(first["parallel"])
 
     def run_end(self, action):
-        """The furthest node an action can reach; gates belong to the user."""
+        """The furthest node an action can reach, inside its parallel branches too; gates belong to the user."""
         if self.closes(action) or action not in self.actions:
             return self.rest["integration"]
-        return max((self.node_of(step) for step in self.reachable(action)), key=self.order.index)
+        steps = self.reachable(action) + [step for block in self.blocks(action)
+                                          for step in self.follow(self.branch_starts(block))]
+        return max((self.node_of(step) for step in steps), key=self.order.index)
 
     def allowed(self, action):
         if self.closes(action):
             return {"integration"}
-        steps = self.reachable(action)
-        return ({move["end"] for step in steps for move in self.steps[step]["on"].values() if "end" in move}
-                | {split["end"] for split in self.splits(steps) if "end" in split})
+        moves = [move for step in self.reachable(action) for move in self.moves(self.steps[step])]
+        moves += [move for block in self.blocks(action) for move in self.outcomes(block)]
+        return {move["end"] for move in moves if "end" in move}
 
     def opening(self, action, status):
-        """The first step of an action for the item's status, and the task that replaces its own, if any."""
+        """The first step or parallel block of an action for the item's status, and the task that replaces the step's."""
         for item in self.actions[action]["start"]:
             if status in item.get("status", [status]) and status not in item.get("not_status", []):
-                return item["step"], item.get("task")
+                return item, item.get("task")
         raise WorkflowError(f"La acción {action} no tiene un paso para el estado «{status}»")
 
     def values(self, ident, **extra):
@@ -813,16 +944,19 @@ class Board:
 
     def snapshot(self):
         states = {state["id"]: state for state in self.states()}
-        entries = [self.item(entry) for entry in self.index()]
+        raw = self.index()
+        entries = [self.item(entry) for entry in raw]
+        lacking = {entry["id"]: self.lacking(source) for entry, source in zip(entries, raw)}
         done = {entry["id"] for entry in entries if entry["status"] in self.flow.items["done"]}
         features = []
         for entry in entries:
             if entry["id"] in states or entry["status"] not in self.flow.items["ready"]:
                 continue
             missing = [dep for dep in entry["depends_on"] if dep not in done]
+            detail = (lacking[entry["id"]] or ("Depende de " + ", ".join(missing) if missing else ""))
             features.append({"id": entry["id"], "title": entry["title"],
-                             "node": self.flow.rest["new"], "status": "waiting" if missing else "ready",
-                             "detail": "Depende de " + ", ".join(missing) if missing else ""})
+                             "node": self.flow.rest["new"], "status": "waiting" if detail else "ready",
+                             "detail": detail, "lacking": lacking[entry["id"]]})
         titles = {entry["id"]: entry["title"] for entry in entries}
         for state in states.values():
             running = state.get("running")
@@ -852,7 +986,7 @@ class Board:
                 "node": node, "status": status, "detail": detail, "stage": state["stage"],
                 "summary": state.get("summary", ""), "branch": state["branch"],
                 "diagnosis": state.get("diagnosis", ""), "diagnoses_left": MAX_DIAGNOSES - state.get("diagnoses", 0),
-                "sketch": self.sketch(state) is not None, "screenshots": [shot.name for shot in self.screenshots(state)],
+                "artifacts": self.artifacts(state),
                 "updated": state.get("updated", 0),
                 "trail": self.trail(state), **self.returned(state),
                 "quiet": quiet // 60 if quiet >= QUIET_AFTER else 0, "repairs": self.repairs(state), "editing": editing,
@@ -868,6 +1002,12 @@ class Board:
         return {"base": self.base, "executor": self.args.executor, "nodes": self.flow.nodes, "ui": self.flow.ui,
                 "features": features, "closing": self.closing}
 
+    def lacking(self, entry):
+        """The message for an index entry that lacks a field the manifest requires before it can start."""
+        spec = self.flow.items.get("require", {})
+        missing = [field for field in spec.get("fields", []) if field not in entry]
+        return fill(spec["message"], fields=", ".join(missing)) if missing else ""
+
     def item(self, entry):
         """An index entry with the board's field names."""
         fields = self.flow.fields
@@ -875,9 +1015,13 @@ class Board:
         return {"id": ident, "title": entry.get(fields["title"]) or ident, "status": entry.get(fields["status"]),
                 "depends_on": entry.get(fields["depends_on"]) or []}
 
-    def item_status(self, path, ident):
+    def entry(self, path, ident):
+        """The item's own entry in the index of a worktree, with the manifest's field names."""
         entries = self.entries((path / self.flow.items["index"]).read_text(encoding="utf-8"))
-        return next((item["status"] for item in map(self.item, entries) if item["id"] == ident), None)
+        return next((entry for entry in entries if entry.get(self.flow.fields["id"]) == ident), {})
+
+    def item_status(self, path, ident):
+        return self.entry(path, ident).get(self.flow.fields["status"])
 
     def activity_of(self, feature):
         return read_json(self.activity / f"{feature}.json", {})
@@ -1109,24 +1253,27 @@ class Board:
             return {"returned": True, "reason": history[-1]["reason"]}
         return {"returned": False, "reason": ""}
 
-    def sketch(self, state):
-        # The manifest says in which stages the sketch serves; the final review shows the real result.
-        spec = self.flow.artifacts.get("sketch", {})
-        if state["stage"] not in spec.get("stages", []) or not state.get("path"):
-            return None
-        root = Path(state["path"])
-        return next((root / name for name in (fill(item, **self.flow.values(state["id"])) for item in spec["files"])
+    def artifact(self, state, ident):
+        """The file and the images an artifact of the manifest shows in the item's current stage."""
+        spec = next((item for item in self.flow.artifacts if item["id"] == ident), None)
+        if spec is None or state["stage"] not in spec["stages"] or not state.get("path"):
+            return None, []
+        root, values = Path(state["path"]), self.flow.values(state["id"])
+        file = next((root / name for name in (fill(item, **values) for item in spec.get("files", []))
                      if (root / name).is_file()), None)
+        folder = root / fill(spec["folder"], **values) if "folder" in spec else None
+        images = sorted(shot for shot in folder.iterdir() if shot.is_file() and not shot.is_symlink()
+                        and shot.suffix.lower() in IMAGES) if folder and folder.is_dir() else []
+        return file, images
 
-    def screenshots(self, state):
-        spec = self.flow.artifacts.get("screenshots", {})
-        if state["stage"] not in spec.get("stages", []) or not state.get("path"):
-            return []
-        folder = Path(state["path"]) / fill(spec["folder"], **self.flow.values(state["id"]))
-        if not folder.is_dir():
-            return []
-        return sorted(shot for shot in folder.iterdir()
-                      if shot.is_file() and not shot.is_symlink() and shot.suffix.lower() in IMAGES)
+    def artifacts(self, state):
+        found = []
+        for spec in self.flow.artifacts:
+            file, images = self.artifact(state, spec["id"])
+            if file or images:
+                found.append({"id": spec["id"], "label": spec["label"], "file": file is not None,
+                              "images": [image.name for image in images]})
+        return found
 
     def diff(self, feature):
         state = self.load(feature)
@@ -1218,12 +1365,15 @@ class Board:
     def register(self, feature):
         require(ID.fullmatch(feature), "Invalid item ID")
         require(not self.state_path(feature).exists(), f"{feature} ya está en el tablero")
-        index = {entry["id"]: entry for entry in map(self.item, self.index())}
+        raw = {entry.get(self.flow.fields["id"]): entry for entry in self.index()}
+        index = {ident: self.item(entry) for ident, entry in raw.items()}
         items = self.flow.items
         require(feature in index and index[feature]["status"] in items["ready"],
                 f'Para iniciar {feature}, regístralo como {" o ".join(items["ready"])} en {self.base}')
         require(all(index.get(dep, {}).get("status") in items["done"] for dep in index[feature]["depends_on"]),
                 f"{feature} tiene dependencias sin terminar")
+        lacking = self.lacking(raw[feature])
+        require(not lacking, lacking)
         branch = fill(self.flow.git["branch"], id=feature)
         path = self.worktrees / feature
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1313,29 +1463,41 @@ class Board:
         for item in spec.get("before", []):
             output = self.cli(path, item["run"], values)
             values.update({name: output[field] for name, field in item.get("save", {}).items()})
-        name, task = self.flow.opening(action, self.item_status(path, ident))
+        item, task = self.flow.opening(action, self.item_status(path, ident))
         note = f" User feedback from the board: {feedback}" if feedback else ""
         run = {"counts": {}, "subject": state.get("subject", "")}
+        if "step" in item:
+            name, move = item["step"], None
+        else:
+            name, move = None, {"parallel": item["parallel"]}
+            result = {"summary": "", "details": "", "subject": ""}
         while True:
-            move, result = self.chain(state, path, name, task, values, note, run, state)
-            note = ""
-            if "parallel" not in move:
+            if move is None:
+                move, result = self.chain(state, path, name, task, values, note, run, state)
+                note = ""
+            if "end" in move:
                 return self.finish(state, move, result, run)
-            split = move["parallel"]
-            result = self.fan_out(state, path, name, split, result, feedback)
+            if "next" in move:
+                name, task, move = move["next"], None, None
+                continue
+            block = move["parallel"]
+            node = self.flow.node_of(name) if name else self.flow.block_node(block)
+            result = self.fan_out(state, path, node, block, result, feedback)
             if result["subject"] and not run.get("chosen"):
                 run["subject"] = result["subject"]
             values.update(details=result["details"], summary=result["summary"])
-            if "end" in split:
-                return self.finish(state, split, result, run)
-            name, task = split["then"], None
+            outcome = self.flow.outcomes(block)[0] if "on" not in block else next(
+                (block["on"][verdict] for verdict in block["on"] if verdict in result["verdicts"]), None)
+            require(outcome is not None, f'El bloque {block["_name"]} no tiene transición para '
+                                         + ", ".join(sorted(result["verdicts"])))
+            move = self.apply(state, path, outcome, result, values, run, state)
+            name = None
 
     def chain(self, state, path, name, task, values, note, run, store, branch=None):
         """Run steps from name until a transition ends the chain (end, parallel or join) and return it."""
-        counts = run["counts"]
         while True:
             step = self.flow.steps[name]
-            values.update(counts)
+            values.update(run["counts"])
             prompt = fill(step["task"] if task is None else task, **values) + note
             note = ""
             result = self.role(state, step["role"], prompt, step["node"], fill(step["text"], **values),
@@ -1344,30 +1506,42 @@ class Board:
             require(move, f'El {self.flow.label(step["role"]).lower()} terminó en «{result["outcome"]}», '
                           f"que el paso {name} no admite")
             values.update(details=result["details"], summary=result["summary"])
-            if move.get("block"):
-                raise Blocked(result["details"] or result["summary"])
-            if "count" in move:
-                counts[move["count"]] = counts.get(move["count"], 0) + 1
-                if counts[move["count"]] > move["max"]:
-                    message = fill(move["limit"], max=move["max"], details=result["details"] or result["summary"])
-                    raise (Blocked if move.get("blocks") else WorkflowError)(message)
-            if "require" in move:
-                self.check(state, path, move["require"])
-            if move.get("subject") and result["subject"]:
-                run["subject"], run["chosen"] = result["subject"], True
-                if branch is None:
-                    state["subject_role"] = step["role"]
-            with self.saving:
-                if "save" in move:
-                    store[f'{move["save"]}_summary'] = result["summary"]
-                if "append" in move:
-                    key = f'{move["append"]}_summary'
-                    store[key] = review_summary(self.flow.review, store.get(key, ""), result["summary"])
-            if "write" in move:
-                (path / fill(move["write"], **values)).write_text(result["details"].strip() + "\n", encoding="utf-8")
+            move = self.apply(state, path, move, result, values, run, store, branch, step["role"])
             if {"end", "parallel", "join"} & set(move):
                 return move, result
             name, task = move["next"], None
+
+    def apply(self, state, path, move, result, values, run, store, branch=None, role=None):
+        """Carry out a transition's side effects and return the transition to follow, its over one past a count."""
+        while True:
+            if move.get("block"):
+                raise Blocked(result["details"] or result["summary"])
+            if "count" in move:
+                counts = run["counts"]
+                counts[move["count"]] = counts.get(move["count"], 0) + 1
+                values.update(counts)
+                if counts[move["count"]] > move["max"]:
+                    if "over" in move:
+                        move = move["over"]
+                        continue
+                    message = fill(move["limit"], max=move["max"], details=result["details"] or result["summary"])
+                    raise (Blocked if move.get("blocks") else WorkflowError)(message)
+            break
+        if "require" in move:
+            self.check(state, path, move["require"])
+        if move.get("subject") and result["subject"]:
+            run["subject"], run["chosen"] = result["subject"], True
+            if branch is None and role:
+                state["subject_role"] = role
+        with self.saving:
+            if "save" in move:
+                store[f'{move["save"]}_summary'] = result["summary"]
+            if "append" in move:
+                key = f'{move["append"]}_summary'
+                store[key] = review_summary(self.flow.review, store.get(key, ""), result["summary"])
+        if "write" in move:
+            (path / fill(move["write"], **values)).write_text(result["details"].strip() + "\n", encoding="utf-8")
+        return move
 
     def finish(self, state, move, result, run):
         parts = [result["summary"] if part == "result" else state.get(f"{part}_summary", "")
@@ -1397,16 +1571,18 @@ class Board:
         require(len({part["id"] for part in found}) == len(found), f"«{field}» repite ids de partes")
         return found
 
-    def fan_out(self, state, path, name, split, result, feedback):
+    def fan_out(self, state, path, node, split, result, feedback):
         """Run the branches of a parallel block, each in its own worktree, and join their changes."""
         ident = state["id"]
         if "branches" in split:
-            parts = [{"id": key, "step": step, "task": "", "paths": self.flow.steps[step].get("scope", [])}
-                     for key, step in split["branches"].items()]
-            require(len(parts) <= MAX_BRANCHES, f"Como mucho {MAX_BRANCHES} ramas en paralelo")
+            entry = self.entry(path, ident)
+            parts = [{"id": key, "step": branch["step"], "task": "", "paths": self.flow.steps[branch["step"]].get("scope", [])}
+                     for key, branch in split["branches"].items()
+                     if "when" not in branch or entry.get(branch["when"]["field"]) == branch["when"]["is"]]
+            require(parts, f'Ninguna rama de {split["_name"]} aplica a {ident}')
         else:
             parts = self.parts(result, split["each"])
-        block = {"step": name, "keys": [part["id"] for part in parts]}
+        block = {"step": split["_name"], "keys": [part["id"] for part in parts]}
         known = state.get("parallel")
         if not known or known.get("block") != block:
             self.drop_branches(state)
@@ -1435,7 +1611,7 @@ class Board:
             branches[key] = info
         with self.saving:
             state["parallel"] = known
-            self.record(state, "fork", self.flow.node_of(name), "En paralelo: " + ", ".join(block["keys"]))
+            self.record(state, "fork", node, "En paralelo: " + ", ".join(block["keys"]))
             self.save(state)
         pending = [part["id"] for part in parts if branches[part["id"]]["status"] == "running"]
         with ThreadPoolExecutor(max_workers=max(1, len(pending))) as pool:
@@ -1453,12 +1629,13 @@ class Board:
         done = [branches[key] for key in block["keys"]]
         joined = {"summary": review_summary(self.flow.review, *(info.get("summary", "") for info in done)),
                   "details": "\n\n".join(f'{key}: {branches[key].get("details", "")}' for key in block["keys"]),
-                  "subject": next((info["subject"] for info in done if info.get("subject")), "")}
+                  "subject": next((info["subject"] for info in done if info.get("subject")), ""),
+                  "verdicts": {info.get("verdict", "done") for info in done}}
         with self.saving:
             if "save" in split:
                 state[f'{split["save"]}_summary'] = joined["summary"]
             state.pop("parallel", None)
-            self.record(state, "join", self.flow.node_of(name), "Unidas: " + ", ".join(block["keys"]))
+            self.record(state, "join", node, "Unidas: " + ", ".join(block["keys"]))
             self.save(state)
         self.drop_branches(state, known)
         return joined
@@ -1481,12 +1658,13 @@ class Board:
                 values = self.flow.values(ident, part=key, part_task=info["task"], details="", summary="")
                 run = {"counts": {}, "subject": ""}
                 head = self.git("rev-parse", "HEAD", cwd=path)
-                _, result = self.chain(state, path, info["step"], None, values, note, run, info, branch=key)
+                move, result = self.chain(state, path, info["step"], None, values, note, run, info, branch=key)
                 require(self.git("branch", "--show-current", cwd=path) == info["branch"]
                         and self.git("rev-parse", "HEAD", cwd=path) == head,
                         "El agente cambió de rama o hizo commit en su rama")
                 self.seal(state, key, info)
-                info.update(status="done", summary=result["summary"], details=result["details"], subject=run["subject"])
+                info.update(status="done", summary=result["summary"], details=result["details"], subject=run["subject"],
+                            verdict=self.flow.verdict(move))
         except Blocked as question:
             info.update(status="blocked", question=str(question))
         except (WorkflowError, OSError, subprocess.SubprocessError, ValueError) as error:
@@ -1875,19 +2053,19 @@ def handler(board, token):
                     return self.reply(200, board.snapshot())
                 if url.path == "/api/events":
                     return self.events()
-                shot = re.fullmatch(r"/api/features/([a-z0-9-]+)/screenshots/([^/]+)", url.path)
-                if shot and ID.fullmatch(shot[1]):
-                    image = next((item for item in board.screenshots(board.load(shot[1])) if item.name == unquote(shot[2])), None)
-                    require(image is not None, "No existe esa captura")
-                    return self.reply(200, image.read_bytes(), IMAGES[image.suffix.lower()])
-                match = re.fullmatch(r"/api/features/([a-z0-9-]+)/(diff|sketch)", url.path)
+                match = re.fullmatch(r"/api/features/([a-z0-9-]+)/artifacts/([a-z0-9-]+)(?:/([^/]+))?", url.path)
                 if match and ID.fullmatch(match[1]):
-                    if match[2] == "diff":
-                        return self.reply(200, board.diff(match[1]), "text/plain")
-                    sketch = board.sketch(board.load(match[1]))
-                    require(sketch is not None, "No hay boceto")
-                    kind = "text/html" if sketch.suffix == ".html" else "text/plain"
-                    return self.reply(200, sketch.read_bytes(), kind)
+                    file, images = board.artifact(board.load(match[1]), match[2])
+                    if match[3]:
+                        image = next((item for item in images if item.name == unquote(match[3])), None)
+                        require(image is not None, "No existe esa imagen")
+                        return self.reply(200, image.read_bytes(), IMAGES[image.suffix.lower()])
+                    require(file is not None, "No existe ese documento")
+                    kind = "text/html" if file.suffix == ".html" else "text/plain"
+                    return self.reply(200, file.read_bytes(), kind)
+                if re.fullmatch(r"/api/features/[a-z0-9-]+/diff", url.path):
+                    ident = url.path.split("/")[3]
+                    return self.reply(200, board.diff(ident), "text/plain")
                 return self.reply(404, {"error": "No encontrado"})
             except (WorkflowError, OSError, ValueError) as error:
                 return self.reply(409, {"error": str(error)})

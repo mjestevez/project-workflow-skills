@@ -1,5 +1,5 @@
 {
-  "contract": 4,
+  "contract": 5,
   "ui": {
     "title": "Feature flow",
     "ready": "Lista para empezar. El agente preparará el delta y el boceto."
@@ -505,8 +505,10 @@
       }
     ]
   },
-  "artifacts": {
-    "sketch": {
+  "artifacts": [
+    {
+      "id": "sketch",
+      "label": "Boceto",
       "stages": [
         "new",
         "design"
@@ -516,11 +518,13 @@
         "{folder}/sketch.md"
       ]
     },
-    "screenshots": {
+    {
+      "id": "screenshots",
+      "label": "Capturas",
       "stages": [
         "implementation"
       ],
       "folder": "{folder}/screenshots"
     }
-  }
+  ]
 }

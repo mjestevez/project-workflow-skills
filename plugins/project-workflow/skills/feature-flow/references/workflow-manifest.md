@@ -8,7 +8,7 @@ Update the manifest whenever a role's skill changes its outcomes, the result it 
 
 - `contract`: the manifest format version. The board refuses a version it does not support.
 - `ui`: the board's `title` and the `ready` text of an item that can start.
-- `items`: the registry. `index` is the JSON list of items in the repository, `folder` each item's folder, `fields` the names of its `id`, `title`, `status` and `depends_on` fields, `ready` the statuses that can start and `done` the ones that count as finished. The board merges concurrent edits to different entries of the index.
+- `items`: the registry. `index` is the JSON list of items in the repository, `folder` each item's folder, `fields` the names of its `id`, `title`, `status` and `depends_on` fields, `ready` the statuses that can start and `done` the ones that count as finished. `require` lists `fields` an entry must have before it can start and the `message` the board shows while they are missing (with `{fields}`). The board merges concurrent edits to different entries of the index.
 - `cli`: the skill's `script`, run with the worktree as working directory, and its `commands` as argument lists with placeholders. Checks, `before` steps and the close refer to them by name; their JSON output can be read.
 - `git`: the `branch` pattern (with `{id}`), `squash` the item into one commit, `integrate` it into the principal branch (otherwise the closed branch stays) and the commit `subject` `pattern` and `rule` the roles must follow. Without a pattern any one-line subject is valid.
 - `protected`: paths only the close may change. The board tells the roles and checks every stage.
@@ -25,7 +25,7 @@ Update the manifest whenever a role's skill changes its outcomes, the result it 
 - `roles`: one entry per agent role. `skill` is the sibling skill it reads, `label` its name on the board, `node` where its launch shows when a single agent orchestrates, `match` the words that recognize it among subagents, `fresh: true` for a new session every time, `task_suffix` text added to every task (with `{baseline}`, the task baseline commit) and `result` the fields it returns (with `{subject_rule}`). Every role returns `outcome`, `summary`, `subject` and `details`.
 - `review`: the order of the sections in the final review summary.
 - `actions`: what the board runs for each user action. The board calls `plan` when an item starts, and `<stage>:approve` and `<stage>:revise` at each gate.
-  - `start`: the candidate first steps, the first one whose `status` or `not_status` matches the item status. `task` replaces that step's task for this action.
+  - `start`: the candidate first steps or parallel blocks (`{"parallel": "design"}`), the first one whose `status` or `not_status` matches the item status. `task` replaces that step's task for this action.
   - `before`: commands run before the first step; `save` keeps fields of their output for later commands.
   - `update_base`: update the item with the principal branch first. With `revalidate`, run that action instead when the branch moved.
   - `close`: close the item as `close` declares, with no agent.
@@ -33,11 +33,15 @@ Update the manifest whenever a role's skill changes its outcomes, the result it 
   - `next`: run another step. Its task can use `{details}`, `{summary}` and the counters of the result that led there.
   - `end`: stop at a gate stage. `summary` lists the parts of the review (`result`, or a part saved with `save`) and `reason` explains a return in the history.
   - `block`: stop and show the role's question or blocker.
-  - `parallel`: run several branches at the same time and continue when all of them join. `branches` names fixed branches (`{"api": "implement-api"}`); `each` runs one `step` per part that the role lists, as a JSON string, in the result field `from` (`[{"id": "api", "task": "…", "paths": ["src/api/"]}]`, up to `max`). After the join, `then` names the next step or `end` stops at a gate (with `summary` and `reason` as above). `status` sets the item's status in the index, `union` lists append-only files whose concurrent additions are kept, `save` keeps the joined summaries under a name.
-  - `join`: end a parallel branch. Only branch steps use it, and branches only use `next`, `join` and `block`.
+  - `parallel`: run several branches at the same time and continue when all of them join. It names a block of the `parallel` section or writes one inline.
+  - `join`: end a parallel branch with a verdict (`true` is `done`). Only branch steps use it, and branches only use `next`, `join` and `block`.
+
+  A transition can also count a loop (`count`, `max` and either a `limit` message, blocking the item with `blocks: true` instead of failing, or an `over` transition taken once the count passes `max`), `require` a check, take the result's `subject` for the commit, `save` or `append` its summary under a name, and `write` its details to a file.
+- `parallel`: named blocks of parallel branches that transitions and actions refer to.
+  - `branches` names fixed branches (`{"api": "implement-api"}`). A branch can run only `when` a field of the item's index entry `is` a value (`{"step": "prototype", "when": {"field": "visual", "is": true}}`); at least one branch must apply. `each` instead runs one `step` per part that the role lists, as a JSON string, in the result field `from` (`[{"id": "api", "task": "…", "paths": ["src/api/"]}]`, up to `max`).
+  - After the join, `then` names the next step, `end` stops at a gate (with `summary` and `reason` as above), or `on` maps the branches' verdicts to transitions: the first verdict in `on` that any branch returned wins, so list them from the most to the least severe (`block`, `revise`, `accept`). Their tasks receive the joined `{details}`, each line prefixed with its branch.
+  - `status` sets the item's status in the index, `union` lists append-only files whose concurrent additions are kept, `save` keeps the joined summaries under a name.
 
   Each branch works in its own worktree and branch (`<branch>--<part>`), started from everything the item had so far, with its own role sessions and agent log. A branch may only change its `paths` (or the `scope` of a fixed branch's first step, with placeholders) and never the protected paths; changes to the item's index entry are discarded, since the board sets the status at the join. Branches receive `{part}` and `{part_task}` and their part's task. The board commits each branch on its own branch, merges them into the item's worktree and leaves the result as uncommitted changes, so the item still ends in one commit. A question in one branch waits for the others and shows all questions together; a failure or a conflict leaves the branches' worktrees for *Reintentar*, which reruns only the branches that did not finish.
-
-  A transition can also count a loop (`count`, `max` and `limit`, blocking the item with `blocks: true` instead of failing), `require` a check, take the result's `subject` for the commit, `save` or `append` its summary under a name, and `write` its details to a file.
 - `checks`: what the board verifies before showing each gate: `command` (runs a cli command, can `expect` output fields and `record` them for the close), `only-paths`, `status` and `accepted` (a validation record with one accept verdict).
-- `artifacts`: where the page finds the `sketch` and the `screenshots`, and in which stages it shows them.
+- `artifacts`: the documents the page shows as tabs, each with an `id`, its tab `label`, the `stages` it serves, and the first existing of its `files` (HTML in a sandboxed frame, otherwise Markdown) and/or a `folder` of images.

@@ -121,14 +121,15 @@ class BoardTest(unittest.TestCase):
         self.assertEqual(state["branch"], "feature/example")
         self.assertEqual(self.view()["node"], "boceto")
         self.assertEqual(self.view()["status"], "approval")
-        self.assertEqual((self.view()["sketch"], self.view()["screenshots"]), (True, []))
+        self.assertEqual(self.view()["artifacts"], [{"id": "sketch", "label": "Boceto", "file": True, "images": []}])
         with self.assertRaises(board_module.WorkflowError):
             self.board.act("example", "revise", "")
         proposal = self.act("revise", "Ajusta el boceto")["head"]
         self.assertNotEqual(proposal, state["head"])
         state = self.act("approve")
         self.assertEqual((state["stage"], self.view()["node"]), ("implementation", "revision"))
-        self.assertEqual((self.view()["sketch"], self.view()["screenshots"]), (False, ["01-inicio.png"]))
+        self.assertEqual(self.view()["artifacts"],
+                         [{"id": "screenshots", "label": "Capturas", "file": False, "images": ["01-inicio.png"]}])
         self.assertIn("app.txt", self.board.diff("example"))
         self.assertFalse(self.view()["returned"])
         state = self.act("revise", "Cambia el texto")
@@ -730,7 +731,7 @@ elif command == "publish":
 """
 
 DOC_MANIFEST = {
-    "contract": 4,
+    "contract": 5,
     "ui": {"title": "Doc review", "ready": "Listo para redactar."},
     "items": {"index": "reviews/index.json", "folder": "reviews/{id}",
               "fields": {"id": "slug", "title": "name", "status": "state", "depends_on": "after"},
@@ -999,6 +1000,127 @@ class ParallelTest(OtherFlowTest):
         (flow / "assets/workflow.json").write_text(json.dumps(manifest), encoding="utf-8")
         with self.assertRaisesRegex(board_module.WorkflowError, "a parallel branch only uses next, join or block"):
             board_module.Flow(flow)
+
+
+def verdict_manifest():
+    """A draft written beside an optional illustration, then checked by two reviewers whose verdicts route it."""
+    manifest = json.loads(json.dumps(DOC_MANIFEST))
+    manifest["items"]["require"] = {"fields": ["visual"], "message": "Falta decidir {fields}"}
+    manifest["nodes"][1:2] = [
+        {"id": "redaccion", "label": "Redacción", "kind": "work", "icon": "<path/>", "lane": "draft"},
+        {"id": "ilustracion", "label": "Ilustración", "kind": "work", "icon": "<path/>", "lane": "draft"},
+        {"id": "palabras", "label": "Palabras", "kind": "work", "icon": "<path/>", "lane": "checks"},
+        {"id": "aspecto", "label": "Aspecto", "kind": "work", "icon": "<path/>", "lane": "checks"}]
+    manifest["roles"] = {name: {"skill": f"doc-{name}", "label": name.title(), "result": "outcome."}
+                         for name in ("writer", "artist", "words", "look")}
+    verdicts = {"accept": {"join": "accept"}, "revise": {"join": "revise"}, "polish": {"join": "polish"}}
+    manifest["steps"] = {
+        "write": {"role": "writer", "node": "redaccion", "text": "Redacta", "task": "Write {folder}/draft.md.",
+                  "on": {"done": {"join": True, "subject": True}}},
+        "illustrate": {"role": "artist", "node": "ilustracion", "text": "Ilustra", "task": "Draw {folder}/art.md.",
+                       "on": {"done": {"join": True}}},
+        "check-words": {"role": "words", "node": "palabras", "text": "Cuenta", "task": "Check the words.", "on": verdicts},
+        "check-look": {"role": "look", "node": "aspecto", "text": "Mira", "task": "Check the look.", "on": verdicts},
+        "fix": {"role": "writer", "node": "redaccion", "text": "Arregla", "task": "Fix: {details}",
+                "on": {"done": {"parallel": "checks"}}}}
+    manifest["parallel"] = {
+        "draft": {"branches": {"text": "write", "art": {"step": "illustrate", "when": {"field": "visual", "is": True}}},
+                  "on": {"done": {"parallel": "checks"}}},
+        "checks": {"branches": {"words": "check-words",
+                                "look": {"step": "check-look", "when": {"field": "visual", "is": True}}},
+                   "on": {"revise": {"next": "fix", "count": "repairs", "max": 2, "limit": "Demasiados arreglos"},
+                          "polish": {"next": "fix", "count": "polish", "max": 1,
+                                     "over": {"end": "reading", "reason": "Nota baja"}},
+                          "accept": {"end": "reading"}}}}
+    manifest["actions"]["plan"] = {"start": [{"parallel": "draft"}]}
+    manifest["actions"]["reading:revise"] = {"start": [{"parallel": "draft"}]}
+    manifest["checks"] = {"reading": [{"type": "only-paths", "paths": ["{folder}/", "{index}"]}]}
+    return manifest
+
+
+class VerdictTest(OtherFlowTest):
+    """Blocks start actions, branches depend on the item and the branches' verdicts choose what follows."""
+
+    use = ParallelTest.use
+
+    def entry(self, **fields):
+        (self.root / "reviews/index.json").write_text(json.dumps([{"slug": "intro", "name": "Intro", "state": "todo",
+                                                                   "after": [], **fields}]), encoding="utf-8")
+        board_module.command("git", "commit", "-qam", "Describe the intro", cwd=self.root)
+
+    def fake(self, calls, verdicts):
+        def run(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None):
+            name, role = title.split(" · ")[1:]
+            calls.append((role, prompt))
+            path = Path(path)
+            if role in {"writer", "artist"}:
+                file = path / f'reviews/intro/{"draft" if role == "writer" else "art"}.md'
+                file.write_text(f"{role} {len(calls)}\n", encoding="utf-8")
+                return {"outcome": "done", "summary": f"- {role}", "subject": "Write the intro", "details": ""}, None
+            outcome = verdicts[role].pop(0)
+            return {"outcome": outcome, "summary": f"- {role}: {outcome}", "subject": "",
+                    "details": f"{outcome} please" if outcome != "accept" else ""}, None
+        return run
+
+    def test_verdicts_route_the_item_and_over_ends_the_loop(self):
+        self.entry(visual=True)
+        self.use(verdict_manifest())
+        flow = self.board.flow
+        self.assertEqual((flow.run_node("plan"), flow.run_end("plan"), flow.allowed("plan")),
+                         ("redaccion", "aspecto", {"reading"}))
+        calls = []
+        verdicts = {"words": ["revise", "accept", "accept"], "look": ["accept", "polish", "polish"]}
+        with patch.object(board_module, "execute", side_effect=self.fake(calls, verdicts)):
+            state = self.act("start")
+        self.assertEqual((state.get("error"), state.get("blocked"), state["stage"]), (None, None, "reading"))
+        roles = [role for role, _ in calls]
+        self.assertEqual({role: roles.count(role) for role in set(roles)}, {"writer": 3, "artist": 1, "words": 3, "look": 3})
+        fixes = [prompt for role, prompt in calls if role == "writer" and "Fix:" in prompt]
+        self.assertIn("words: revise please", fixes[0])
+        self.assertIn("look: polish please", fixes[1])
+        self.assertEqual(state["history"][-1]["reason"], "Nota baja")
+        path = Path(state["path"])
+        self.assertTrue((path / "reviews/intro/art.md").is_file())
+        self.assertEqual([item["event"] for item in state["history"] if item["event"] in {"fork", "join"}],
+                         ["fork", "join"] * 4)
+
+    def test_a_branch_that_does_not_apply_is_left_out(self):
+        self.entry(visual=False)
+        self.use(verdict_manifest())
+        calls = []
+        with patch.object(board_module, "execute", side_effect=self.fake(calls, {"words": ["accept"], "look": []})):
+            state = self.act("start")
+        self.assertEqual((state.get("error"), state["stage"]), (None, "reading"))
+        self.assertEqual([role for role, _ in calls], ["writer", "words"])
+        self.assertFalse((Path(state["path"]) / "reviews/intro/art.md").exists())
+
+    def test_a_count_without_over_still_stops(self):
+        self.entry(visual=False)
+        self.use(verdict_manifest())
+        with patch.object(board_module, "execute", side_effect=self.fake([], {"words": ["revise"] * 3, "look": []})):
+            state = self.act("start")
+        self.assertEqual(state["error"], "Demasiados arreglos")
+
+    def test_an_item_lacking_a_required_field_waits(self):
+        self.use(verdict_manifest())
+        feature = self.board.snapshot()["features"][0]
+        self.assertEqual((feature["status"], feature["detail"]), ("waiting", "Falta decidir visual"))
+        with self.assertRaisesRegex(board_module.WorkflowError, "Falta decidir visual"):
+            self.board.act("intro", "start")
+
+    def test_the_manifest_names_blocks_and_routes_every_verdict(self):
+        flow = Path(self.temporary.name) / "skills/doc-flow"
+        for change, message in (
+                (lambda data: data["actions"]["plan"]["start"][0].update(parallel="nope"), "unknown parallel block nope"),
+                (lambda data: data["parallel"]["checks"]["on"].pop("polish"), "on has no transition for polish"),
+                (lambda data: data["parallel"]["checks"]["on"]["polish"].pop("over"), "a limit message or an over"),
+                (lambda data: data["parallel"]["draft"]["branches"]["art"].update(when={"field": "visual"}),
+                 "when needs the index field")):
+            manifest = verdict_manifest()
+            change(manifest)
+            (flow / "assets/workflow.json").write_text(json.dumps(manifest), encoding="utf-8")
+            with self.assertRaisesRegex(board_module.WorkflowError, message):
+                board_module.Flow(flow)
 
 
 if __name__ == "__main__":

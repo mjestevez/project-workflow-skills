@@ -336,28 +336,36 @@ function renderPanel(full) {
   $("p-title").textContent = f.title;
   $("p-sub").textContent = `${f.id} · ${LABELS[f.node]} · ${BADGES[f.status] || f.status}${f.branch ? " · " + f.branch : ""}`;
   const tabs = [["summary", "Resumen"]];
-  if (f.sketch) tabs.push(["sketch", "Boceto"]);
-  if (f.screenshots && f.screenshots.length) tabs.push(["shots", "Capturas"]);
+  (f.artifacts || []).forEach((a) => tabs.push(["art:" + a.id, a.label]));
   if (f.branch) tabs.push(["diff", "Diff"]);
   if (f.feed && f.feed.length) tabs.push(["agent", "Agente"]);
   if (f.trail && f.trail.length) tabs.push(["trail", "Historial"]);
   if (!tabs.some(([key]) => key === tab)) tab = "summary";
   $("tabs").innerHTML = tabs.map(([key, label]) => `<button class="tab${key === tab ? " on" : ""}" data-tab="${key}">${label}</button>`).join("");
   $("tabs").querySelectorAll(".tab").forEach((button) => button.onclick = () => { tab = button.dataset.tab; renderPanel(true); });
-  if (full || tab === "summary" || tab === "trail" || tab === "agent" || (tab === "shots" && $("p-body").dataset.shots !== `${f.id}:${(f.screenshots || []).join("|")}`)) renderBody(f);
+  if (full || tab === "summary" || tab === "trail" || tab === "agent" || (tab.startsWith("art:") && $("p-body").dataset.shots !== shotsKey(f))) renderBody(f);
   renderFoot(f, full);
+}
+
+function artifactOf(f) {
+  return (f.artifacts || []).find((a) => "art:" + a.id === tab);
+}
+
+function shotsKey(f) {
+  const a = artifactOf(f);
+  return a ? `${f.id}:${a.id}:${a.file}:${a.images.join("|")}` : "";
 }
 
 async function renderBody(f) {
   const body = $("p-body");
-  body.dataset.shots = tab === "shots" ? `${f.id}:${(f.screenshots || []).join("|")}` : "";
+  body.dataset.shots = shotsKey(f);
   let notice = "";
   if (f.status === "blocked") notice = `<div class="notice">${esc(f.detail)}</div>`;
   if (f.status === "error") notice = `<div class="notice err">${esc(f.detail)}</div>`;
   if (f.returned && f.reason) notice += `<div class="notice">↺ ${esc(f.reason)}</div>`;
   if (f.diagnosis) notice += `<div class="notice diag"><b>Diagnóstico</b>${DOMPurify.sanitize(marked.parse(f.diagnosis))}</div>`;
   if (tab === "summary") {
-    const summary = f.summary ? DOMPurify.sanitize(marked.parse(f.summary)) : `<p style="color:var(--muted)">${f.status === "ready" ? esc(ui().ready || "Lista para empezar.") : f.status === "waiting" ? "Podrás iniciarla cuando se integren sus dependencias." : "Todavía no hay resumen."}</p>`;
+    const summary = f.summary ? DOMPurify.sanitize(marked.parse(f.summary)) : `<p style="color:var(--muted)">${f.status === "ready" ? esc(ui().ready || "Lista para empezar.") : f.status === "waiting" ? esc(f.lacking || "Podrás iniciarla cuando se integren sus dependencias.") : "Todavía no hay resumen."}</p>`;
     const link = (id, done) => `<a data-go="${esc(id)}" class="${done ? "ok" : ""}">${done ? "✔" : "⛓"} ${esc(id)}</a>`;
     const deps = f.depends_on || [], blocks = f.blocks || [];
     const links = deps.length || blocks.length ? `<div class="links">
@@ -373,18 +381,20 @@ async function renderBody(f) {
     const time = (at) => new Date(at * 1000).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
     body.innerHTML = notice + '<ol class="trail">' + f.trail.map((item) => `<li class="${item.event === "repair" ? "repair" : item.kind}"><time>${time(item.at)}</time>
       <b>${item.event === "repair" ? "⟳ " : item.kind === "back" ? "↺ " : ""}${esc(LABELS[item.node])}</b>${item.reason ? `<span class="why">${esc(item.reason)}</span>` : ""}</li>`).join("") + "</ol>";
-  } else if (tab === "shots") {
-    body.innerHTML = notice + '<div class="shots">' + f.screenshots.map((name) =>
-      `<figure><a href="${esc(api(`/api/features/${f.id}/screenshots/${encodeURIComponent(name)}`))}" target="_blank" rel="noopener"><img alt="${esc(name)}" src="${esc(api(`/api/features/${f.id}/screenshots/${encodeURIComponent(name)}`))}"></a><figcaption>${esc(name)}</figcaption></figure>`).join("") + "</div>";
-  } else if (tab === "sketch") {
-    const response = await fetch(api(`/api/features/${f.id}/sketch`));
+  } else if (tab.startsWith("art:")) {
+    const a = artifactOf(f), base = `/api/features/${f.id}/artifacts/${a.id}`;
+    const shots = a.images.length ? '<div class="shots">' + a.images.map((name) =>
+      `<figure><a href="${esc(api(`${base}/${encodeURIComponent(name)}`))}" target="_blank" rel="noopener"><img alt="${esc(name)}" src="${esc(api(`${base}/${encodeURIComponent(name)}`))}"></a><figcaption>${esc(name)}</figcaption></figure>`).join("") + "</div>" : "";
+    body.innerHTML = notice + shots;
+    if (!a.file) return;
+    const response = await fetch(api(base));
     const text = await response.text();
-    if (tab !== "sketch" || selected !== f.id) return;
+    if (tab !== "art:" + a.id || selected !== f.id) return;
     if ((response.headers.get("Content-Type") || "").startsWith("text/html")) {
-      body.innerHTML = notice + '<iframe sandbox="" title="Boceto"></iframe>';
+      body.insertAdjacentHTML("beforeend", `<iframe sandbox="" title="${esc(a.label)}"></iframe>`);
       body.querySelector("iframe").srcdoc = text;
     } else {
-      body.innerHTML = notice + `<div class="md">${DOMPurify.sanitize(marked.parse(text))}</div>`;
+      body.insertAdjacentHTML("beforeend", `<div class="md">${DOMPurify.sanitize(marked.parse(text))}</div>`);
     }
   } else {
     body.innerHTML = notice + '<p style="color:var(--muted)">Cargando diff…</p>';
