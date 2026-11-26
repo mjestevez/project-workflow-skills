@@ -7,9 +7,10 @@ The board is a local web page where the user follows features through the workfl
 Run [feature-board.py](../scripts/feature-board.py) from the target checkout:
 
 ```sh
-python3 /path/to/feature-flow/scripts/feature-board.py --executor claude --base develop open
+python3 /path/to/feature-board/scripts/feature-board.py --workflow /path/to/feature-flow --executor claude --base develop open
 ```
 
+- `--workflow`: the folder of the installed `feature-flow` skill (Project Workflow). The board runs its `workflow.py` and role skills and draws the steps from its flow manifest, `assets/workflow.json`. It refuses a manifest whose contract version or nodes it does not support; update both plugins then.
 - `--base`: the principal branch resolved from the project's instructions. Without it, the board uses `develop`, then `main`, then `master`.
 - `--executor`: the agent CLI of the current host (`codex`, `claude` or `opencode`). `codex` runs `codex exec` in a workspace-write sandbox, `claude` runs `claude -p` in auto permission mode and `opencode` runs `opencode run --auto`. The CLI must be installed and authenticated. On Windows, the board starts Codex in standalone mode and excludes Codex Desktop's bundled PowerShell from the executor's search path so Codex can use PowerShell installed on the system.
 - `--push`: push the principal branch after each integration. Pass it when the project's push policy pushes after final checks.

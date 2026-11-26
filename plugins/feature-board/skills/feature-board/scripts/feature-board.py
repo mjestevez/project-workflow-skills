@@ -22,6 +22,10 @@ import webbrowser
 SCRIPT = Path(__file__).resolve()
 SKILL = SCRIPT.parents[1]
 PAGE = SKILL / "assets/board.html"
+# The board runs the flow that Project Workflow's feature-flow skill publishes in this manifest.
+MANIFEST = "assets/workflow.json"
+CONTRACT = 1
+NODE_KINDS = {"rest", "work", "gate"}
 BACKGROUND_FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 SUBJECT = re.compile(r"[a-z]+\([a-z0-9][a-z0-9._/-]*\): [^\r\n]+\Z")
@@ -423,11 +427,31 @@ def clean_subject(value):
     return value if SUBJECT.fullmatch(value) else ""
 
 
-def role_prompt(state, role, task, resumed):
+def load_workflow(folder):
+    """Read the flow manifest published by the feature-flow skill in folder and check the board can run it."""
+    folder = Path(folder).resolve()
+    require((folder / "scripts/workflow.py").is_file(), f"{folder} is not the feature-flow skill: missing scripts/workflow.py")
+    path = folder / MANIFEST
+    require(path.is_file(), f"Missing {path}: update the Project Workflow plugin")
+    manifest = json.loads(path.read_text(encoding="utf-8"))
+    require(manifest.get("contract") == CONTRACT,
+            f'{path} uses contract {manifest.get("contract")} and this board supports {CONTRACT}: update both plugins')
+    nodes = manifest.get("nodes")
+    require(isinstance(nodes, list) and all(isinstance(node, dict) and isinstance(node.get("id"), str)
+                                            and isinstance(node.get("label"), str) and isinstance(node.get("icon"), str)
+                                            and node.get("kind") in NODE_KINDS for node in nodes),
+            f"{path}: each node needs id, label, icon and a kind in {sorted(NODE_KINDS)}")
+    require(tuple(node["id"] for node in nodes) == NODES
+            and tuple(node["id"] for node in nodes if node["kind"] == "work") == WORK_NODES,
+            f"{path}: the nodes do not match the flow this board runs ({', '.join(NODES)})")
+    return folder, manifest
+
+
+def role_prompt(state, role, task, resumed, skills):
     if resumed:
         head = f'Continue as the {role} of feature {state["id"]}.'
     else:
-        head = (f'Read {SKILL.parent / ROLE_SKILLS[role] / "SKILL.md"} and act' if role in ROLE_SKILLS else "Act") \
+        head = (f'Read {skills / ROLE_SKILLS[role] / "SKILL.md"} and act' if role in ROLE_SKILLS else "Act") \
             + f' as the {role} of feature {state["id"]} in this worktree.'
     head += f' The worktree is {state["path"]}, on branch {state["branch"]}.'
     return (f"{head} {BOARD_RULES}\n\nTask: {task.replace('<id>', state['id'])}\n\n"
@@ -588,6 +612,7 @@ class Board:
         self.activity = activity_dir(self.root)
         self.args = args
         self.base = args.base
+        self.flow, self.manifest = load_workflow(args.workflow)
         self.worktrees = (args.worktrees or self.root.parent / f"{self.root.name}-worktrees").resolve()
         self.locks = {}
         self.jobs = {}
@@ -605,7 +630,7 @@ class Board:
         return command("git", *args, cwd=cwd or self.root)
 
     def workflow(self, path, *args):
-        return command(sys.executable, str(SKILL / "scripts/workflow.py"), *args, cwd=path)
+        return command(sys.executable, str(self.flow / "scripts/workflow.py"), *args, cwd=path)
 
     def state_path(self, feature):
         return self.store / f"{feature}.json"
@@ -692,7 +717,7 @@ class Board:
                 for dep in by_id.get(feature["id"], {}).get("depends_on", [])]
             feature["blocks"] = [entry["id"] for entry in entries
                                  if feature["id"] in entry.get("depends_on", []) and entry.get("status") != "done"]
-        return {"base": self.base, "executor": self.args.executor, "nodes": NODES, "features": features,
+        return {"base": self.base, "executor": self.args.executor, "nodes": self.manifest["nodes"], "features": features,
                 "closing": self.closing}
 
     def activity_of(self, feature):
@@ -1186,7 +1211,7 @@ class Board:
         record_activity(state["id"], node, text, cwd=path)
         schema = {"type": "object", "additionalProperties": False,
                   "properties": {field: {"type": "string"} for field in ROLE_FIELDS}, "required": list(ROLE_FIELDS)}
-        result, session = execute(self.args.executor, role_prompt(state, role, task, bool(resume)), schema, path,
+        result, session = execute(self.args.executor, role_prompt(state, role, task, bool(resume), self.flow.parent), schema, path,
                                   self.args.timeout, self.store / f'{state["id"]}.agent.jsonl',
                                   f'Feature board · {state["id"]} · {role}', resume=resume, fields=ROLE_FIELDS,
                                   protect=self.root)
@@ -1514,7 +1539,7 @@ def serve(args):
     server = ThreadingHTTPServer(("127.0.0.1", args.port), handler(board, token))
     server.daemon_threads = True
     info = {"pid": os.getpid(), "port": server.server_address[1], "token": token,
-            "base": board.base, "executor": args.executor, "root": str(board.root)}
+            "base": board.base, "executor": args.executor, "workflow": str(board.flow), "root": str(board.root)}
     write_json(info_path, info)
     board.on_close = lambda: threading.Thread(target=server.shutdown).start()
     signal.signal(signal.SIGTERM, lambda *_: board.close("now"))
@@ -1543,14 +1568,14 @@ def open_board(args):
     info_path = store / "board.json"
     info = read_json(info_path)
     if alive(info):
-        settings = {"base": args.base, "executor": args.executor}
+        settings = {"base": args.base, "executor": args.executor, "workflow": str(args.workflow.resolve())}
         changed = {key: info[key] for key, value in settings.items() if value and info.get(key) != value}
         if changed:
             print(f"Board already running with {changed}; stop it to change settings.", flush=True)
     else:
         log = store / "board.log"
         options = ["--base", args.base or default_base(), "--executor", args.executor or "codex", "--jobs", str(args.jobs),
-                   "--timeout", str(args.timeout), "--port", str(args.port)]
+                   "--timeout", str(args.timeout), "--port", str(args.port), "--workflow", str(args.workflow.resolve())]
         if args.worktrees:
             options += ["--worktrees", str(args.worktrees.resolve())]
         if args.push:
@@ -1622,6 +1647,7 @@ def default_base():
 
 def main():
     parser = argparse.ArgumentParser(description="Run the Project Workflow feature board")
+    parser.add_argument("--workflow", type=Path, help="Folder of the installed feature-flow skill (required to open)")
     parser.add_argument("--base", help="Principal branch (default: develop, main or master)")
     parser.add_argument("--worktrees", type=Path)
     parser.add_argument("--executor", choices=("codex", "claude", "opencode"), help="Default: codex")
@@ -1646,6 +1672,8 @@ def main():
     if args.base:
         command("git", "check-ref-format", "--branch", args.base, cwd=Path.cwd())
     require(min(args.jobs, args.timeout) > 0 and args.port >= 0, "Limits must be positive")
+    require(args.workflow, "Pass --workflow with the folder of the installed feature-flow skill")
+    load_workflow(args.workflow)
     if args.action == "open":
         return open_board(args)
     args.base = args.base or default_base()

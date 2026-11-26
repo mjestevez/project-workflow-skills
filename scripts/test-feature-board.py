@@ -15,7 +15,8 @@ import urllib.error
 import urllib.request
 
 SCRIPT = (Path(__file__).resolve().parents[1]
-          / "plugins/project-workflow/skills/feature-flow/scripts/feature-board.py")
+          / "plugins/feature-board/skills/feature-board/scripts/feature-board.py")
+FLOW = Path(__file__).resolve().parents[1] / "plugins/project-workflow/skills/feature-flow"
 spec = importlib.util.spec_from_file_location("feature_board", SCRIPT)
 board_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(board_module)
@@ -52,7 +53,7 @@ class BoardTest(unittest.TestCase):
         self.write_index([entry("example"), entry("other"), entry("later", depends_on=["example"])])
         self.git("add", ".")
         self.git("commit", "-m", "docs(features): add drafts")
-        opts = SimpleNamespace(base="main", worktrees=temporary / "worktrees", executor="codex",
+        opts = SimpleNamespace(base="main", worktrees=temporary / "worktrees", executor="codex", workflow=FLOW,
                                push=False, jobs=1, timeout=60)
         with patch.object(board_module.Path, "cwd", return_value=root):
             self.board = board_module.Board(opts)
@@ -456,7 +457,7 @@ class BoardTest(unittest.TestCase):
                 status(path, "implemented")
             return write
 
-        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=()):
+        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None):
             role = title.rsplit(" · ", 1)[1]
             expected, outcome, write, details = script.pop(0)
             self.assertEqual(role, expected)
@@ -579,7 +580,7 @@ class BoardTest(unittest.TestCase):
 
 class AmendTest(unittest.TestCase):
     def test_only_an_approved_contract_can_be_amended(self):
-        workflow = SCRIPT.with_name("workflow.py")
+        workflow = FLOW / "scripts/workflow.py"
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             folder = root / "docs/features/demo"
@@ -603,7 +604,7 @@ class AmendTest(unittest.TestCase):
 
 class ContextTest(unittest.TestCase):
     def test_context_keeps_what_each_role_needs(self):
-        workflow = SCRIPT.with_name("workflow.py")
+        workflow = FLOW / "scripts/workflow.py"
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             folder = root / "docs/features/demo"

@@ -1,0 +1,15 @@
+{
+  "skills": [
+    {
+      "name": "feature-board",
+      "version": "ff739f150ca3d0b829c22300413adf4e1d3107d1fd5de9e07e4d261f27bf9f7b",
+      "files": [
+        "SKILL.md",
+        "agents/openai.yaml",
+        "assets/board.html",
+        "references/feature-board.md",
+        "scripts/feature-board.py"
+      ]
+    }
+  ]
+}

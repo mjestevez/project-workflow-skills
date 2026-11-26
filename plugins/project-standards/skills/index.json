@@ -2,7 +2,7 @@
   "skills": [
     {
       "name": "work-standards",
-      "version": "b5abd3c862bf724fc667ccaf1c1ef020422d9d1d0d09a4312cdade8d92dae441",
+      "version": "8083c73dd7fdbf82c7ae00efa53b5988a5f0332b206809d036d8f2536451a63d",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",

@@ -215,21 +215,10 @@ textarea:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 1px
 <script src="https://cdn.jsdelivr.net/npm/diff2html@3.4.48/bundles/js/diff2html.min.js"></script>
 <script>
 const TOKEN = new URLSearchParams(location.search).get("t") || "";
-const LABELS = { propuesta: "Propuesta", delta: "Delta y boceto", boceto: "Aprobar boceto", plan: "Plan técnico", implementacion: "Implementación",
-  validacion: "Validación", revision: "Revisión final", cierre: "Cierre" };
-const GATES = new Set(["boceto", "revision"]);
-const ICONS = {
-  propuesta: '<path d="M12 5v14M5 12h14"/>',
-  delta: '<path d="M4 20h16M7 16l5-11 5 11"/>',
-  boceto: '<path d="M9 12l2 2 4-4"/><circle cx="12" cy="12" r="8"/>',
-  plan: '<path d="M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01"/>',
-  implementacion: '<path d="M8 8l-4 4 4 4M16 8l4 4-4 4M13 6l-2 12"/>',
-  validacion: '<path d="M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z"/><path d="M9 12l2 2 4-4"/>',
-  revision: '<circle cx="12" cy="12" r="3"/><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/>',
-  cierre: '<path d="M6 3v12M18 9a3 3 0 1 0 0-.01M6 21a3 3 0 1 0 0-.01M18 12c0 4-6 3-12 6"/>',
-};
+// Nodes come from the flow manifest of the installed feature-flow skill.
+let LABELS = {}, ICONS = {}, GATES = new Set();
 const BADGES = { working: "trabajando", approval: "aprobación", blocked: "pregunta", error: "error", done: "cerrada", ready: "lista", waiting: "en espera", idle: "pendiente" };
-let state = { features: [], nodes: Object.keys(LABELS) };
+let state = { features: [], nodes: [] };
 let selected = null, tab = "summary";
 const $ = (id) => document.getElementById(id);
 const esc = (text) => String(text ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -241,7 +230,10 @@ function renderBoard() {
   $("executor").textContent = state.executor || "…";
   const working = state.features.some((f) => f.status === "working");
   $("track").className = "track" + (working ? " flowing" : "");
-  $("track").innerHTML = state.nodes.map((node) => {
+  LABELS = Object.fromEntries(state.nodes.map((node) => [node.id, node.label]));
+  ICONS = Object.fromEntries(state.nodes.map((node) => [node.id, node.icon]));
+  GATES = new Set(state.nodes.filter((node) => node.kind === "gate").map((node) => node.id));
+  $("track").innerHTML = state.nodes.map(({ id: node }) => {
     const items = state.features.filter((f) => f.node === node);
     const hot = items.some((f) => f.status === "working");
     const wait = items.some((f) => f.status === "approval" || f.status === "blocked");

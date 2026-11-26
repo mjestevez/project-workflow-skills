@@ -1,0 +1,13 @@
+{
+  "contract": 1,
+  "nodes": [
+    {"id": "propuesta", "label": "Propuesta", "kind": "rest", "icon": "<path d=\"M12 5v14M5 12h14\"/>"},
+    {"id": "delta", "label": "Delta y boceto", "kind": "work", "icon": "<path d=\"M4 20h16M7 16l5-11 5 11\"/>"},
+    {"id": "boceto", "label": "Aprobar boceto", "kind": "gate", "icon": "<path d=\"M9 12l2 2 4-4\"/><circle cx=\"12\" cy=\"12\" r=\"8\"/>"},
+    {"id": "plan", "label": "Plan técnico", "kind": "work", "icon": "<path d=\"M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01\"/>"},
+    {"id": "implementacion", "label": "Implementación", "kind": "work", "icon": "<path d=\"M8 8l-4 4 4 4M16 8l4 4-4 4M13 6l-2 12\"/>"},
+    {"id": "validacion", "label": "Validación", "kind": "work", "icon": "<path d=\"M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z\"/><path d=\"M9 12l2 2 4-4\"/>"},
+    {"id": "revision", "label": "Revisión final", "kind": "gate", "icon": "<circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z\"/>"},
+    {"id": "cierre", "label": "Cierre", "kind": "work", "icon": "<path d=\"M6 3v12M18 9a3 3 0 1 0 0-.01M6 21a3 3 0 1 0 0-.01M18 12c0 4-6 3-12 6\"/>"}
+  ]
+}

@@ -1,6 +1,6 @@
 ---
 name: feature-flow
-description: Open the feature board to run features through the workflow with independent validation and web approvals, or run, resume or close one feature in session.
+description: Run, resume or close features through planning, implementation and independent validation, in session or on the optional feature board.
 ---
 
 # Feature Flow
@@ -27,11 +27,13 @@ The main agent is the orchestrator. It chooses the next role, launches the right
 
 All paths are relative to the repository root.
 
-## Feature board
+## Board or session
 
-By default, run features through the board described in [feature-board.md](references/feature-board.md). Open it from the target checkout with the project's principal branch, the agent CLI of the current host as executor and `--push` when the project's push policy pushes after final checks. Show the board in the host's built-in browser when available, such as the Claude desktop browser pane; otherwise pass `--browser`. Give the user the URL and end the turn: the user starts features on the board, the board dispatches each stage, and the user approves on the web.
+The feature board is an optional interface in its own plugin, Feature Board. When the `feature-board` skill is available, ask the user with the dialog whether to run the features on the board (interactive web approvals) or in this session (CLI mode), unless they already said which. Without that skill, or when the host has no agent CLI the board can run, orchestrate in this session.
 
-Orchestrate in this session only when the user asks to run a feature here, for a single step, dry run or preview, or when no executor CLI is available. On the board there is no orchestrating agent: the board runs each role in its own session as described in that reference, and owns approvals, commits and closing.
+On the board, use the `feature-board` skill and pass it the absolute path of this skill's folder: the board runs this skill's [workflow.py](scripts/workflow.py) and role skills, and draws its steps from the flow manifest in `assets/workflow.json`. There is no orchestrating agent there: the board runs each role in its own session and owns approvals, commits and closing. Keep the manifest in step with the flow when roles or steps change.
+
+In this session, follow the rest of this skill.
 
 ## Hard Rules
 
