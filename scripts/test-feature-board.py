@@ -20,6 +20,7 @@ FLOW = Path(__file__).resolve().parents[1] / "plugins/project-workflow/skills/fe
 spec = importlib.util.spec_from_file_location("feature_board", SCRIPT)
 board_module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(board_module)
+MATCHERS = board_module.Flow(FLOW).matchers
 
 SPEC_DELTA = (
     "# Example\n\n## Delta\n\n### New spec: `docs/specs/example.md`\n\n"
@@ -219,13 +220,13 @@ class BoardTest(unittest.TestCase):
         self.board.save(state)
         self.assertEqual(self.view()["node"], "plan")
         with patch.object(board_module.Path, "cwd", return_value=Path(state["path"])):
-            board_module.record_activity("example", "delta", "Cerrando el plan técnico")
+            board_module.record_activity("example", "delta", "Cerrando el plan técnico", self.board.flow.reportable)
             self.assertEqual(self.view()["node"], "plan")
             with self.assertRaises(board_module.WorkflowError):
-                board_module.record_activity("example", "revision", "Listo para revisar")
-            board_module.record_activity("example", "cierre", "Cerrando antes de tiempo")
+                board_module.record_activity("example", "revision", "Listo para revisar", self.board.flow.reportable)
+            board_module.record_activity("example", "cierre", "Cerrando antes de tiempo", self.board.flow.reportable)
             self.assertEqual(self.view()["node"], "validacion")
-            board_module.record_activity("example", "validacion", "Validando la exportación")
+            board_module.record_activity("example", "validacion", "Validando la exportación", self.board.flow.reportable)
         self.assertEqual((self.view()["node"], self.view()["detail"]),
                          ("validacion", "Validando la exportación"))
         self.board.recover()
@@ -268,7 +269,7 @@ class BoardTest(unittest.TestCase):
         self.assertEqual((view["node"], view["repairs"]), ("implementacion", 1))
         self.assertEqual(status("implemented")["node"], "validacion")
         with patch.object(board_module.Path, "cwd", return_value=path):
-            board_module.record_activity("example", "reparacion", "Corrigiendo el contador")
+            board_module.record_activity("example", "reparacion", "Corrigiendo el contador", self.board.flow.reportable)
         view = self.view()
         self.assertEqual((view["node"], view["repairs"]), ("implementacion", 2))
         repairs = [item for item in view["trail"] if item["event"] == "repair"]
@@ -524,28 +525,89 @@ class BoardTest(unittest.TestCase):
         self.assertIn("did not implement it", calls[3][2])
         self.assertEqual(state["sessions"]["planner"], {"id": "planner-1", "uses": 4})
 
+    def test_a_new_role_in_the_manifest_runs_without_changing_the_board(self):
+        flow = Path(self.temporary.name) / "skills/feature-flow"
+        (flow / "scripts").mkdir(parents=True)
+        (flow / "assets").mkdir()
+        (flow / "scripts/workflow.py").write_bytes((FLOW / "scripts/workflow.py").read_bytes())
+        manifest = json.loads((FLOW / "assets/workflow.json").read_text(encoding="utf-8"))
+        position = [node["id"] for node in manifest["nodes"]].index("revision")
+        manifest["nodes"].insert(position, {"id": "seguridad", "label": "Seguridad", "kind": "work", "icon": "<path/>"})
+        manifest["roles"]["auditor"] = {"skill": "security-audit", "label": "Auditor", "fresh": True,
+                                        "result": "outcome: clean or findings."}
+        manifest["steps"]["validate"]["on"]["accept"] = {"write": "docs/features/{id}/validation.md", "next": "audit"}
+        manifest["steps"]["audit"] = {
+            "role": "auditor", "node": "seguridad", "text": "Audita la seguridad", "task": "Audit feature {id}.",
+            "on": {"clean": {"end": "implementation", "summary": ["result", "build"]},
+                   "findings": {"next": "repair", "count": "repairs", "max": 1, "limit": "Sigue con hallazgos",
+                                "blocks": True}}}
+        (flow / "assets/workflow.json").write_text(json.dumps(manifest), encoding="utf-8")
+        self.board.flow = board_module.Flow(flow)
+        self.assertIn("seguridad", [node["id"] for node in self.board.snapshot()["nodes"]])
+        self.assertEqual(self.board.flow.run_end("design:approve"), "seguridad")
+
+        self.board.register("example")
+        state = self.board.load("example")
+        path = Path(state["path"])
+        entries = json.loads((path / board_module.INDEX).read_text(encoding="utf-8"))
+        entries[0]["status"] = "implemented"
+        self.write_index(entries, path)
+        (path / "docs/features/example/feature.md").write_text(SPEC_DELTA, encoding="utf-8")
+        roles = []
+
+        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None):
+            role = title.rsplit(" · ", 1)[1]
+            roles.append((role, prompt))
+            outcome = {"validator": "accept", "auditor": "clean"}[role]
+            details = "# Validation\n\n- Verdict: accept" if role == "validator" else ""
+            return {"outcome": outcome, "summary": f"### Validación\n\n- {role}", "subject": "feat(app): add feature",
+                    "details": details}, None
+
+        with patch.object(board_module, "execute", side_effect=fake):
+            result = self.board.stage(state, "design:approve", "")
+        self.assertEqual([role for role, _ in roles], ["validator", "auditor"])
+        self.assertIn("security-audit/SKILL.md", roles[1][1])
+        self.assertIn("Audit feature example.", roles[1][1])
+        self.assertEqual((result["stage"], result["summary"]), ("implementation", "### Validación\n\n- auditor"))
+        self.assertIn("- Verdict: accept", (path / "docs/features/example/validation.md").read_text(encoding="utf-8"))
+
+    def test_the_board_rejects_a_manifest_it_cannot_run(self):
+        flow = Path(self.temporary.name) / "skills/feature-flow"
+        (flow / "scripts").mkdir(parents=True)
+        (flow / "assets").mkdir()
+        (flow / "scripts/workflow.py").write_text("", encoding="utf-8")
+        manifest = json.loads((FLOW / "assets/workflow.json").read_text(encoding="utf-8"))
+        for change, message in ((lambda data: data.update(contract=1), "contract 1"),
+                                (lambda data: data["steps"]["draft"].update(role="reviewer"), "unknown role"),
+                                (lambda data: data["steps"]["draft"]["on"]["design"].update(end="nowhere"), "gate stage")):
+            data = json.loads(json.dumps(manifest))
+            change(data)
+            (flow / "assets/workflow.json").write_text(json.dumps(data), encoding="utf-8")
+            with self.assertRaisesRegex(board_module.WorkflowError, message):
+                board_module.Flow(flow)
+
     def test_agent_streams_become_readable_steps(self):
         roles = {}
         opencode = board_module.parse_agent_line("opencode", {
             "type": "tool_use", "timestamp": 1000_000, "part": {"tool": "subagent", "state": {
                 "input": {"description": "Independent feature validation", "prompt": "You are the feature-validator"},
                 "output": "The subagent is working in the background (sessionID: ses_df3432fd4ffeU82DYo2T6gDDDU)."}}},
-            0, roles)
+            0, roles, MATCHERS)
         self.assertEqual((opencode[0]["who"], opencode[0]["node"], opencode[0]["child"]["id"]),
                          ("Orquestador", "validacion", "ses_df3432fd4ffeU82DYo2T6gDDDU"))
         self.assertEqual(opencode[0]["what"], "Lanza al validador: Independent feature validation")
         shell = board_module.parse_agent_line("opencode", {"type": "tool_use", "timestamp": 1000, "part": {
-            "tool": "shell", "state": {"input": {"command": "cd /tmp/x && xcodebuild test"}}}}, 0, roles)
+            "tool": "shell", "state": {"input": {"command": "cd /tmp/x && xcodebuild test"}}}}, 0, roles, MATCHERS)
         self.assertEqual(shell[0]["what"], "Ejecuta xcodebuild test")
         launch = board_module.parse_agent_line("claude", {"type": "assistant", "message": {"content": [
             {"type": "tool_use", "id": "t1", "name": "Task",
-             "input": {"subagent_type": "general-purpose", "description": "Implementer phase 1"}}]}}, 5, roles)
+             "input": {"subagent_type": "general-purpose", "description": "Implementer phase 1"}}]}}, 5, roles, MATCHERS)
         self.assertEqual(launch[0]["node"], "implementacion")
         inner = board_module.parse_agent_line("claude", {"type": "assistant", "parent_tool_use_id": "t1", "message": {
-            "content": [{"type": "tool_use", "name": "Edit", "input": {"file_path": "/x/App/Partida.swift"}}]}}, 6, roles)
+            "content": [{"type": "tool_use", "name": "Edit", "input": {"file_path": "/x/App/Partida.swift"}}]}}, 6, roles, MATCHERS)
         self.assertEqual((inner[0]["who"], inner[0]["what"]), ("Implementador", "Edita Partida.swift"))
         codex = board_module.parse_agent_line("codex", {"type": "item.started", "item": {
-            "type": "command_execution", "command": "./init.sh"}}, 7, roles)
+            "type": "command_execution", "command": "./init.sh"}}, 7, roles, MATCHERS)
         self.assertEqual(codex[0]["what"], "Ejecuta ./init.sh")
         export = {"messages": [{"time": {"created": 2_000_000}, "content": [
             {"type": "tool", "name": "read", "state": {"input": {"path": "/w/AnalisisView.swift"}}}]}]}

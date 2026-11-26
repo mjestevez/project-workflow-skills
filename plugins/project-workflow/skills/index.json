@@ -23,13 +23,14 @@
     },
     {
       "name": "feature-flow",
-      "version": "14d4c70b42254f0bd9f206d8286a86770adf77a1b21cb3ded05e0b938a6e77f8",
+      "version": "496e594d5bfd2adba285f63645c454e763da64802351e53ec9c15353f196e336",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
         "assets/workflow.json",
         "references/closing.md",
         "references/visual-review.md",
+        "references/workflow-manifest.md",
         "scripts/workflow.py"
       ]
     },

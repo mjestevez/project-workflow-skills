@@ -7,7 +7,7 @@ description: Open the feature board, a local web page that runs Project Workflow
 
 The board is an optional interface for the `feature-flow` skill of the Project Workflow plugin. It runs each role of the workflow in its own noninteractive session of the host's agent CLI, shows the features moving through the flow's steps, and collects the user's approvals on the web. It owns commits, closing and integration.
 
-The steps come from the flow manifest that `feature-flow` publishes (`assets/workflow.json` in its folder), so the board needs the folder of the installed `feature-flow` skill. When `feature-flow` hands over, it gives that folder. Otherwise resolve it from the installed Project Workflow plugin; if Project Workflow is not installed, stop and say the board needs it.
+The whole flow comes from the manifest that `feature-flow` publishes (`assets/workflow.json` in its folder): nodes, roles, steps, transitions and checks. New roles or steps appear on the board without changing it. The board needs the folder of the installed `feature-flow` skill. When `feature-flow` hands over, it gives that folder. Otherwise resolve it from the installed Project Workflow plugin; if Project Workflow is not installed, stop and say the board needs it.
 
 ## Open the board
 

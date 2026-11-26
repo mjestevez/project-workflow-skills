@@ -31,7 +31,7 @@ All paths are relative to the repository root.
 
 The feature board is an optional interface in its own plugin, Feature Board. When the `feature-board` skill is available, ask the user with the dialog whether to run the features on the board (interactive web approvals) or in this session (CLI mode), unless they already said which. Without that skill, or when the host has no agent CLI the board can run, orchestrate in this session.
 
-On the board, use the `feature-board` skill and pass it the absolute path of this skill's folder: the board runs this skill's [workflow.py](scripts/workflow.py) and role skills, and draws its steps from the flow manifest in `assets/workflow.json`. There is no orchestrating agent there: the board runs each role in its own session and owns approvals, commits and closing. Keep the manifest in step with the flow when roles or steps change.
+On the board, use the `feature-board` skill and pass it the absolute path of this skill's folder: the board runs this skill's [workflow.py](scripts/workflow.py) and role skills, and runs the flow declared in `assets/workflow.json`, described in [workflow-manifest.md](references/workflow-manifest.md). There is no orchestrating agent there: the board runs each role in its own session and owns approvals, commits and closing. Keep the manifest in step with the flow when roles, outcomes or steps change.
 
 In this session, follow the rest of this skill.
 

@@ -382,7 +382,7 @@ function renderFoot(f, full) {
   if (f.status === "ready") buttons = `<button class="btn hot" data-act="start">Iniciar</button>`;
   if (f.status === "approval") {
     html = `<textarea id="feedback" placeholder="Qué cambiarías (obligatorio para pedir cambios)"></textarea>`;
-    buttons = `<button class="btn" data-act="revise">Pedir cambios</button><button class="btn go" data-act="approve">${f.stage === "design" ? "Aprobar boceto" : "Aprobar y cerrar"}</button>`;
+    buttons = `<button class="btn" data-act="revise">Pedir cambios</button><button class="btn go" data-act="approve">${esc(state.nodes.find((node) => (node.stages || []).includes(f.stage))?.approve || "Aprobar")}</button>`;
   }
   if (f.status === "blocked") {
     html = `<textarea id="feedback" placeholder="Tu respuesta para el agente"></textarea>`;

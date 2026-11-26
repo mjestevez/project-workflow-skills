@@ -24,57 +24,25 @@ SKILL = SCRIPT.parents[1]
 PAGE = SKILL / "assets/board.html"
 # The board runs the flow that Project Workflow's feature-flow skill publishes in this manifest.
 MANIFEST = "assets/workflow.json"
-CONTRACT = 1
+CONTRACT = 2
 NODE_KINDS = {"rest", "work", "gate"}
+# Stages the board owns; the manifest's gates add the review stages between them.
+BOARD_STAGES = ("new", "integration", "done")
+CHECKS = {"check-delta", "only-paths", "status", "accepted", "contract-confirmed"}
 BACKGROUND_FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 SUBJECT = re.compile(r"[a-z]+\([a-z0-9][a-z0-9._/-]*\): [^\r\n]+\Z")
 RESULT_FIELDS = ("stage", "summary", "subject")
 INDEX = "docs/features/feature_list.json"
 IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
-NODES = ("propuesta", "delta", "boceto", "plan", "implementacion", "validacion", "revision", "cierre")
-RUN_NODE = {
-    "plan": "delta", "design:revise": "delta", "design:approve": "plan",
-    "implementation:revise": "implementacion", "refresh": "validacion",
-    "implementation:approve": "cierre", "integrate": "cierre",
-}
-# Nodes an agent may report, and the furthest node each stage can reach. Gates belong to the user.
-WORK_NODES = ("delta", "plan", "implementacion", "validacion", "cierre")
-REPAIR_ACTIONS = {"design:approve", "implementation:revise", "refresh"}
-RUN_END = {
-    "plan": "delta", "design:revise": "delta", "design:approve": "validacion",
-    "implementation:revise": "validacion", "refresh": "validacion",
-    "implementation:approve": "cierre", "integrate": "cierre",
-}
-STATUS_NODE = {"specified": "implementacion", "in_progress": "implementacion",
-               "implemented": "validacion", "done": "cierre"}
 QUIET_AFTER = 300
 CHILD_POLL = 8
-REST_NODE = {"new": "propuesta", "design": "boceto", "implementation": "revision",
-             "integration": "cierre", "done": "cierre"}
-ALLOWED = {
-    "plan": {"design"}, "design:revise": {"design"},
-    "design:approve": {"design", "implementation"}, "implementation:revise": {"design", "implementation"},
-    "implementation:approve": {"integration"}, "refresh": {"design", "implementation"},
-}
-# The board runs each role in its own agent session. Planner and implementer sessions are resumed
-# across stages, so a revision or repair does not reload the feature; the validator is always fresh.
-ROLE_SKILLS = {"planner": "feature-delta", "implementer": "feature-implementer", "validator": "feature-validator"}
-ROLE_WHO = {"planner": "Planner", "implementer": "Implementador", "validator": "Validador",
-            "diagnostician": "Diagnóstico"}
-ROLE_OUTCOMES = {"planner": {"design", "planned", "amended", "blocked"}, "implementer": {"implemented", "replan", "blocked"},
-                 "validator": {"accept", "revise", "block"}, "diagnostician": {"fixed", "blocked"}}
-# Roles that always start a fresh session: they judge or investigate without the previous context.
-FRESH_ROLES = {"validator", "diagnostician"}
 # Diagnoses in a row for one feature before the user has to look at the error.
 MAX_DIAGNOSES = 2
 ROLE_FIELDS = ("outcome", "summary", "subject", "details")
+# The board runs each role in its own agent session. Roles not marked fresh in the manifest resume their
+# previous session, up to this many uses, so a revision or repair does not reload the feature.
 REUSE_LIMIT = 4
-MAX_REPAIRS = 3
-MAX_AMENDMENTS = 3
-# The final review joins the sections the validator, planner and implementer return, in this order.
-REVIEW_SECTIONS = ("Qué cambia para el usuario", "Criterios de aceptación", "Qué se ha hecho a nivel técnico",
-                   "Decisiones del plan", "Decisiones de implementación", "Validación", "Cómo probarlo")
 BOARD_RULES = (
     "You run noninteractively for the feature board. The user reviews and approves on the board, which replaces "
     "interactive dialogs and confirmation questions: if a user decision is needed, return outcome blocked with the "
@@ -87,29 +55,11 @@ SUBJECT_RULE = ("a one-line English Conventional Commit subject with a required 
                 "`type(scope): summary` with lowercase type and scope, for example "
                 "`feat(history): show saved games per profile`; the scope names the affected functionality, not the "
                 "feature ID")
-ROLE_RESULTS = {
-    "planner": "outcome: design (stopped at the contract gate), planned (plan.md complete and status specified), "
-               "amended (delta adjusted without changing the agreed behavior and recorded with revision --amend) or "
-               "blocked. summary: when design, Spanish Markdown for the user's review: client summary, acceptance "
-               "criteria, decisions and open points; when planned or amended, a `### Decisiones del plan` section "
-               "listing the decisions taken, each with its reason. subject: " + SUBJECT_RULE + ". details: the question when blocked, otherwise empty.",
-    "implementer": "outcome: implemented (status implemented, evidence in progress.md), replan (the delta must change: "
-                   "you never edit feature.md; details has the proposed change, its reason and the options, and "
-                   "application code is left as it is for it) or blocked. summary: Spanish "
-                   "Markdown covering the whole feature so far, not only this round, in these sections: "
-                   "`### Qué se ha hecho a nivel técnico` (components, files and approach), `### Decisiones de "
-                   "implementación` (decisions and deviations from the plan, each with its reason) and `### Cómo "
-                   "probarlo` (command, route and steps). subject: " + SUBJECT_RULE + ". details: the reason when replanning or the question when blocked.",
-    "validator": "outcome: accept, revise or block. summary: on accept, Spanish Markdown for the user's final "
-                 "review in these sections: `### Qué cambia para el usuario` (what was actually built, in plain words, "
-                 "and any difference from the confirmed client summary), `### Criterios de aceptación` (each "
-                 "criterion with its result) and `### Validación` (verdict, checks rerun and evidence). "
-                 "subject: empty. details: on accept, the validation record for validation.md following the rubric "
-                 "template with exactly one `- Verdict: accept` line; on revise, the repair brief; on block, the "
-                 "blocker.",
-    "diagnostician": "outcome: fixed (the cause is solved in this worktree and the stage can run again) or blocked "
-                     "(the cause is outside your reach). summary: Spanish Markdown with the cause, the evidence and "
-                     "what you changed. subject: empty. details: when blocked, in Spanish, what the user has to do.",
+DIAGNOSTICIAN = {
+    "label": "Diagnóstico", "fresh": True, "match": ["diagnos"], "outcomes": {"fixed", "blocked"},
+    "result": "outcome: fixed (the cause is solved in this worktree and the stage can run again) or blocked "
+              "(the cause is outside your reach). summary: Spanish Markdown with the cause, the evidence and what "
+              "you changed. subject: empty. details: when blocked, in Spanish, what the user has to do.",
 }
 DIAGNOSE_TASK = (
     "The board's last stage of this feature failed and the user asked you to investigate and fix it before the board "
@@ -123,57 +73,6 @@ DIAGNOSE_CONFLICT = (
     "and left it in progress. Resolve every conflicted file keeping both sides' intent, check the result and stage "
     "the files with git add; this is the only Git command you may run that changes the repository. The board "
     "commits the merge.")
-PLAN_TASK = ("Prepare the delta and the client summary and, for visible UI changes, the sketch in "
-             "docs/features/<id>/sketch.html (self-contained, no external requests) or sketch.md; the board shows it. "
-             "Stop at the contract gate and record the pending review in progress.md.")
-FINISH_TASK = ("The user approved the contract and the sketch on the board; the approval of the contract revision is "
-               "already recorded. Record the approved sketch and its decisions in plan.md, complete the technical "
-               "plan and set the status to specified.")
-IMPLEMENT_TASK = ("Implement the feature following plan.md and set the status to implemented. For visible changes, "
-                  "save screenshots of the real implementation in docs/features/<id>/screenshots/ (PNG, JPEG or WebP) "
-                  "and record the preview route and steps in progress.md.")
-VALIDATE_TASK = "Validate the feature against its contract and return your verdict."
-
-
-def later(first, second):
-    return first if NODES.index(first) >= NODES.index(second) else second
-
-
-def clamp(action, start, node):
-    if node not in WORK_NODES:
-        return start
-    end = RUN_END.get(action, "cierre")
-    node = later(node, start)
-    return node if NODES.index(node) <= NODES.index(end) else later(end, start)
-
-
-def walk(action, start, events):
-    """Replay a stage's reported activity and observed statuses into the nodes it went through."""
-    node, steps, repairs, validated = start, [], 0, False
-    for event in events:
-        if "status" in event:
-            validated = validated or event["status"] == "implemented"
-            repair = event["status"] == "in_progress" and validated
-            target, text = STATUS_NODE.get(event["status"]), ""
-        else:
-            repair = event.get("node") == "reparacion"
-            target, text = event.get("node"), event.get("text", "")
-        if repair and action in REPAIR_ACTIONS and node == "validacion":
-            repairs += 1
-            validated = False
-            node = "implementacion"
-            steps.append({"at": event["at"], "event": "repair", "node": node, "kind": "back", "repair": repairs,
-                          "reason": f"Reparación {repairs}: el validador pidió cambios" + (f" · {text}" if text else "")})
-            continue
-        moved = clamp(action, node, target)
-        if moved != node:
-            node = moved
-            steps.append({"at": event["at"], "event": "progress", "node": node, "kind": "forward", "reason": text})
-    return node, steps, repairs
-
-
-def entry_kind(previous, node):
-    return "back" if previous and NODES.index(node) < NODES.index(previous) else "forward"
 
 
 class WorkflowError(Exception):
@@ -402,8 +301,8 @@ def execute(executor, prompt, schema, path, timeout, log, title="Feature board",
     return parse_result("\n".join(texts) or output, fields), session
 
 
-def review_summary(*parts):
-    """Join role summaries into one review: known sections in REVIEW_SECTIONS order, the rest after them."""
+def review_summary(sections, *parts):
+    """Join role summaries into one review: known sections in the given order, the rest after them."""
     found, extra = {}, []
     for part in parts:
         pieces = re.split(r"(?m)^#{2,3}[ \t]+", (part or "").strip())
@@ -412,12 +311,12 @@ def review_summary(*parts):
         for piece in pieces[1:]:
             title, _, body = piece.partition("\n")
             title, body = title.strip(), body.strip()
-            key = next((name for name in REVIEW_SECTIONS if name.casefold() == title.casefold()), None)
+            key = next((name for name in sections if name.casefold() == title.casefold()), None)
             if key:
                 found.setdefault(key, []).append(body)
             elif body:
                 extra.append(f"### {title}\n\n{body}")
-    known = [f"### {name}\n\n" + "\n\n".join(found[name]) for name in REVIEW_SECTIONS if name in found]
+    known = [f"### {name}\n\n" + "\n\n".join(found[name]) for name in sections if name in found]
     return "\n\n".join(known + extra)
 
 
@@ -427,47 +326,209 @@ def clean_subject(value):
     return value if SUBJECT.fullmatch(value) else ""
 
 
-def load_workflow(folder):
-    """Read the flow manifest published by the feature-flow skill in folder and check the board can run it."""
-    folder = Path(folder).resolve()
-    require((folder / "scripts/workflow.py").is_file(), f"{folder} is not the feature-flow skill: missing scripts/workflow.py")
-    path = folder / MANIFEST
-    require(path.is_file(), f"Missing {path}: update the Project Workflow plugin")
-    manifest = json.loads(path.read_text(encoding="utf-8"))
-    require(manifest.get("contract") == CONTRACT,
-            f'{path} uses contract {manifest.get("contract")} and this board supports {CONTRACT}: update both plugins')
-    nodes = manifest.get("nodes")
-    require(isinstance(nodes, list) and all(isinstance(node, dict) and isinstance(node.get("id"), str)
-                                            and isinstance(node.get("label"), str) and isinstance(node.get("icon"), str)
-                                            and node.get("kind") in NODE_KINDS for node in nodes),
-            f"{path}: each node needs id, label, icon and a kind in {sorted(NODE_KINDS)}")
-    require(tuple(node["id"] for node in nodes) == NODES
-            and tuple(node["id"] for node in nodes if node["kind"] == "work") == WORK_NODES,
-            f"{path}: the nodes do not match the flow this board runs ({', '.join(NODES)})")
-    return folder, manifest
+def fill(template, **values):
+    """Replace {name} placeholders with the given values and leave any other text as it is."""
+    return re.sub(r"\{(\w+)\}", lambda match: str(values[match[1]]) if match[1] in values else match[0], template)
 
 
-def role_prompt(state, role, task, resumed, skills):
+class Flow:
+    """The workflow the board runs, read from the manifest that the feature-flow skill publishes.
+
+    The manifest declares the nodes the page draws, the roles and their skills, the steps each action runs with
+    the transition for every outcome, the checks of each review stage and the order of the final review. The board
+    owns Git, worktrees, closing, integration, executors and diagnosis."""
+
+    def __init__(self, folder):
+        self.folder = Path(folder).resolve()
+        require((self.folder / "scripts/workflow.py").is_file(),
+                f"{self.folder} is not the feature-flow skill: missing scripts/workflow.py")
+        path = self.folder / MANIFEST
+        require(path.is_file(), f"Missing {path}: update the Project Workflow plugin")
+        data = json.loads(path.read_text(encoding="utf-8"))
+        require(data.get("contract") == CONTRACT,
+                f'{path} uses contract {data.get("contract")} and this board supports {CONTRACT}: update both plugins')
+        self.nodes, self.roles, self.steps = data.get("nodes"), data.get("roles"), data.get("steps")
+        self.actions, self.checks = data.get("actions"), data.get("checks", {})
+        self.review, self.repair, self.artifacts = data.get("review", []), data.get("repair"), data.get("artifacts", {})
+        self.check_manifest(path)
+        self.order = tuple(node["id"] for node in self.nodes)
+        self.work = tuple(node["id"] for node in self.nodes if node["kind"] == "work")
+        self.gates = {stage: node for node in self.nodes if node["kind"] == "gate" for stage in node["stages"]}
+        self.rest = {stage: node["id"] for node in self.nodes for stage in node.get("stages", [])}
+        self.status_node = {status: node["id"] for node in self.nodes for status in node.get("statuses", [])}
+        self.edits_node = next((node["id"] for node in self.nodes if node.get("edits")), None)
+        self.reportable = self.work + ((self.repair["node"],) if self.repair else ())
+        for role in self.roles.values():
+            role["outcomes"] = set()
+        for step in self.steps.values():
+            self.roles[step["role"]]["outcomes"] |= set(step["on"])
+        self.matchers = [(key, DIAGNOSTICIAN["label"], None) for key in DIAGNOSTICIAN["match"]] + [
+            (key, role["label"], role.get("node")) for role in self.roles.values() for key in role.get("match", [])]
+        self.repair_actions = {action for action in self.actions
+                               if self.repair and any(self.steps[step]["node"] == self.repair["node"]
+                                                      for step in self.reachable(action))}
+
+    def check_manifest(self, path):
+        def need(condition, message):
+            require(condition, f"{path}: {message}")
+        need(isinstance(self.nodes, list) and self.nodes, "nodes must be a non-empty list")
+        for node in self.nodes:
+            need(isinstance(node, dict) and all(isinstance(node.get(key), str) for key in ("id", "label", "icon"))
+                 and node.get("kind") in NODE_KINDS, f"each node needs id, label, icon and a kind in {sorted(NODE_KINDS)}")
+            need(node["kind"] != "gate" or (node.get("stages") and isinstance(node.get("approve"), str)),
+                 f'gate {node["id"]} needs its stages and the approve button label')
+        ids = [node["id"] for node in self.nodes]
+        need(len(set(ids)) == len(ids), "node ids must be unique")
+        stages = [stage for node in self.nodes for stage in node.get("stages", [])]
+        gates = [stage for node in self.nodes if node["kind"] == "gate" for stage in node["stages"]]
+        need(len(set(stages)) == len(stages) and set(stages) == set(BOARD_STAGES) | set(gates),
+             f"every stage ({', '.join(BOARD_STAGES)} and each gate's) must rest on exactly one node")
+        need(not self.repair or (self.repair.get("from") in ids and self.repair.get("to") in ids
+                                 and isinstance(self.repair.get("node"), str) and self.repair["node"] not in ids),
+             "repair needs a node of its own and the from and to nodes")
+        need(isinstance(self.roles, dict) and self.roles and all(
+            isinstance(role, dict) and isinstance(role.get("skill"), str) and isinstance(role.get("label"), str)
+            and isinstance(role.get("result"), str) for role in self.roles.values()),
+             "each role needs skill, label and result")
+        need("diagnostician" not in self.roles, "diagnostician is the board's own role")
+        reportable = {node["id"] for node in self.nodes if node["kind"] == "work"} | (
+            {self.repair["node"]} if self.repair else set())
+        need(isinstance(self.steps, dict) and self.steps, "steps must be a non-empty object")
+        for name, step in self.steps.items():
+            need(step.get("role") in self.roles, f"step {name} names an unknown role")
+            need(step.get("node") in reportable, f"step {name} must run on a work node")
+            need(all(isinstance(step.get(key), str) for key in ("task", "text")), f"step {name} needs task and text")
+            need(isinstance(step.get("on"), dict) and step["on"], f"step {name} needs its outcomes in on")
+            for outcome, move in step["on"].items():
+                where = f"step {name}, outcome {outcome}"
+                need(sum(key in move for key in ("next", "end", "block")) == 1, f"{where}: use one of next, end or block")
+                need("next" not in move or move["next"] in self.steps, f"{where}: unknown next step")
+                need("end" not in move or move["end"] in gates, f"{where}: end must be a gate stage")
+                need("count" not in move or (isinstance(move.get("max"), int) and isinstance(move.get("limit"), str)),
+                     f"{where}: a count needs max and limit")
+                need("require" not in move or move["require"].get("type") in CHECKS, f"{where}: unknown require")
+        need(isinstance(self.actions, dict) and "plan" in self.actions, "actions must include plan, the start")
+        for stage in gates:
+            need({f"{stage}:approve", f"{stage}:revise"} <= set(self.actions), f"gate {stage} needs approve and revise actions")
+        for name, action in self.actions.items():
+            if action.get("close"):
+                need(isinstance(action.get("progress"), str), f"action {name} needs the progress line it records")
+            else:
+                need(action.get("start") and all(item.get("step") in self.steps for item in action["start"]),
+                     f"action {name} needs start steps")
+            need("revalidate" not in action or action["revalidate"] in self.actions, f"action {name}: unknown revalidate")
+        need(isinstance(self.checks, dict) and set(self.checks) <= set(gates)
+             and all(item.get("type") in CHECKS for items in self.checks.values() for item in items),
+             f"checks are per gate stage and of type {sorted(CHECKS)}")
+
+    def reachable(self, action):
+        pending = [item["step"] for item in self.actions.get(action, {}).get("start", [])]
+        seen = []
+        while pending:
+            name = pending.pop()
+            if name in seen:
+                continue
+            seen.append(name)
+            pending += [move["next"] for move in self.steps[name]["on"].values() if "next" in move]
+        return seen
+
+    def node_of(self, step):
+        node = self.steps[step]["node"]
+        return self.repair["to"] if self.repair and node == self.repair["node"] else node
+
+    def closes(self, action):
+        return action == "integrate" or self.actions.get(action, {}).get("close", False)
+
+    def run_node(self, action):
+        """The node where an action starts."""
+        if self.closes(action):
+            return self.rest["integration"]
+        return self.node_of(self.actions[action]["start"][0]["step"])
+
+    def run_end(self, action):
+        """The furthest node an action can reach; gates belong to the user."""
+        if self.closes(action) or action not in self.actions:
+            return self.rest["integration"]
+        return max((self.node_of(step) for step in self.reachable(action)), key=self.order.index)
+
+    def allowed(self, action):
+        if self.closes(action):
+            return {"integration"}
+        return {move["end"] for step in self.reachable(action) for move in self.steps[step]["on"].values()
+                if "end" in move}
+
+    def opening(self, action, status):
+        """The first step of an action for the feature's status, and the task that replaces its own, if any."""
+        for item in self.actions[action]["start"]:
+            if status in item.get("status", [status]) and status not in item.get("not_status", []):
+                return item["step"], item.get("task")
+        raise WorkflowError(f"La acción {action} no tiene un paso para una feature en «{status}»")
+
+    def label(self, role):
+        return DIAGNOSTICIAN["label"] if role == "diagnostician" else self.roles[role]["label"]
+
+    def role(self, role):
+        return DIAGNOSTICIAN if role == "diagnostician" else self.roles[role]
+
+    def later(self, first, second):
+        return first if self.order.index(first) >= self.order.index(second) else second
+
+    def clamp(self, action, start, node):
+        if node not in self.work:
+            return start
+        end = self.run_end(action)
+        node = self.later(node, start)
+        return node if self.order.index(node) <= self.order.index(end) else self.later(end, start)
+
+    def walk(self, action, start, events):
+        """Replay a stage's reported activity and observed statuses into the nodes it went through."""
+        node, steps, repairs, validated = start, [], 0, False
+        repair = self.repair or {}
+        for event in events:
+            if "status" in event:
+                target, text = self.status_node.get(event["status"]), ""
+                validated = validated or (target is not None and target == repair.get("from"))
+                again = validated and target is not None and target == repair.get("to")
+            else:
+                target, text = event.get("node"), event.get("text", "")
+                again = bool(repair) and target == repair["node"]
+            if again and action in self.repair_actions and node == repair["from"]:
+                repairs += 1
+                validated = False
+                node = repair["to"]
+                steps.append({"at": event["at"], "event": "repair", "node": node, "kind": "back", "repair": repairs,
+                              "reason": fill(repair["reason"], count=repairs) + (f" · {text}" if text else "")})
+                continue
+            moved = self.clamp(action, node, target)
+            if moved != node:
+                node = moved
+                steps.append({"at": event["at"], "event": "progress", "node": node, "kind": "forward", "reason": text})
+        return node, steps, repairs
+
+    def entry_kind(self, previous, node):
+        return "back" if previous and self.order.index(node) < self.order.index(previous) else "forward"
+
+
+def role_prompt(state, role, task, resumed, flow):
+    spec = flow.role(role)
     if resumed:
         head = f'Continue as the {role} of feature {state["id"]}.'
     else:
-        head = (f'Read {skills / ROLE_SKILLS[role] / "SKILL.md"} and act' if role in ROLE_SKILLS else "Act") \
+        head = (f'Read {flow.folder.parent / spec["skill"] / "SKILL.md"} and act' if "skill" in spec else "Act") \
             + f' as the {role} of feature {state["id"]} in this worktree.'
     head += f' The worktree is {state["path"]}, on branch {state["branch"]}.'
     return (f"{head} {BOARD_RULES}\n\nTask: {task.replace('<id>', state['id'])}\n\n"
-            f"Return these string fields. {ROLE_RESULTS[role]}")
+            f"Return these string fields. {fill(spec['result'], subject_rule=SUBJECT_RULE)}")
 
 
 # Agent activity: the executors' event streams, normalized into short Spanish steps.
 
-ROLES = (("diagnos", "Diagnóstico", None), ("valid", "Validador", "validacion"), ("implement", "Implementador", "implementacion"),
-         ("planner", "Planner", "delta"), ("feature-delta", "Planner", "delta"), ("plan", "Planner", "delta"))
 CHILD = re.compile(r"(ses_[A-Za-z0-9]{12,})")
 
 
-def role_of(text):
+def role_of(text, matchers):
     lowered = text.lower()
-    for key, who, node in ROLES:
+    for key, who, node in matchers:
         if key in lowered:
             return who, node
     return "Subagente", None
@@ -509,7 +570,7 @@ def step(at, who, what, node=None, child=None):
     return {"at": at, "who": who, "what": what.strip(), "node": node, "child": child}
 
 
-def parse_agent_line(executor, event, now, roles):
+def parse_agent_line(executor, event, now, roles, matchers=()):
     """Translate one line of an executor's event stream into board steps."""
     steps = []
     if executor == "opencode":
@@ -519,7 +580,7 @@ def parse_agent_line(executor, event, now, roles):
             state = part.get("state") or {}
             data = state.get("input") or {}
             if part.get("tool") in {"subagent", "task"}:
-                who, node = role_of(f'{data.get("description", "")} {data.get("prompt", "")[:400]}')
+                who, node = role_of(f'{data.get("description", "")} {data.get("prompt", "")[:400]}', matchers)
                 output = json.dumps(state.get("output") or state.get("content") or "")
                 child = CHILD.search(output)
                 steps.append(step(at, "Orquestador", f"Lanza al {who.lower()}: {data.get('description', '')}", node,
@@ -537,7 +598,7 @@ def parse_agent_line(executor, event, now, roles):
                 if item.get("type") == "tool_use":
                     data = item.get("input") or {}
                     if item.get("name") in {"Task", "Agent"}:
-                        role = role_of(f'{data.get("subagent_type", "")} {data.get("description", "")} {data.get("prompt", "")[:400]}')
+                        role = role_of(f'{data.get("subagent_type", "")} {data.get("description", "")} {data.get("prompt", "")[:400]}', matchers)
                         roles[item.get("id")] = role
                         steps.append(step(now, who, f"Lanza al {role[0].lower()}: {data.get('description', '')}", role[1]))
                     else:
@@ -612,7 +673,7 @@ class Board:
         self.activity = activity_dir(self.root)
         self.args = args
         self.base = args.base
-        self.flow, self.manifest = load_workflow(args.workflow)
+        self.flow = Flow(args.workflow)
         self.worktrees = (args.worktrees or self.root.parent / f"{self.root.name}-worktrees").resolve()
         self.locks = {}
         self.jobs = {}
@@ -630,7 +691,7 @@ class Board:
         return command("git", *args, cwd=cwd or self.root)
 
     def workflow(self, path, *args):
-        return command(sys.executable, str(self.flow / "scripts/workflow.py"), *args, cwd=path)
+        return command(sys.executable, str(self.flow.folder / "scripts/workflow.py"), *args, cwd=path)
 
     def state_path(self, feature):
         return self.store / f"{feature}.json"
@@ -673,7 +734,7 @@ class Board:
                 continue
             missing = [dep for dep in entry.get("depends_on", []) if dep not in done]
             features.append({"id": entry["id"], "title": entry.get("title", entry["id"]),
-                             "node": "propuesta", "status": "waiting" if missing else "ready",
+                             "node": self.flow.rest["new"], "status": "waiting" if missing else "ready",
                              "detail": "Depende de " + ", ".join(missing) if missing else ""})
         titles = {entry["id"]: entry.get("title", entry["id"]) for entry in entries}
         for state in states.values():
@@ -695,7 +756,7 @@ class Board:
                     status, detail = "blocked", state["blocked"]
                 elif state["stage"] == "done":
                     status, detail = "done", ""
-                elif state["stage"] in {"design", "implementation"}:
+                elif state["stage"] in self.flow.gates:
                     status, detail = "approval", ""
                 else:
                     status, detail = "idle", ""
@@ -717,7 +778,7 @@ class Board:
                 for dep in by_id.get(feature["id"], {}).get("depends_on", [])]
             feature["blocks"] = [entry["id"] for entry in entries
                                  if feature["id"] in entry.get("depends_on", []) and entry.get("status") != "done"]
-        return {"base": self.base, "executor": self.args.executor, "nodes": self.manifest["nodes"], "features": features,
+        return {"base": self.base, "executor": self.args.executor, "nodes": self.flow.nodes, "features": features,
                 "closing": self.closing}
 
     def activity_of(self, feature):
@@ -731,7 +792,7 @@ class Board:
         # Within a stage the board only moves forward, except for implementer-validator repairs.
         started = state.get("started", 0)
         self.observe_status(state)
-        node, _, repairs = walk(state["running"], state.get("start_node") or RUN_NODE[state["running"]],
+        node, _, repairs = self.flow.walk(state["running"], state.get("start_node") or self.flow.run_node(state["running"]),
                                 self.job_events(state, started, float("inf")))
         activity = self.activity_of(state["id"])
         return {"node": node, "repairs": repairs,
@@ -756,8 +817,8 @@ class Board:
                        for item in self.feed(state)["steps"] if item["node"] and item["at"] >= start]
             # Code edits during the running stage mean implementation has started.
             code = [mtime for path, mtime in self.pulse(state) if not path.startswith("docs/") and mtime >= start]
-            if code:
-                events.append({"at": min(code), "node": "implementacion", "text": ""})
+            if code and self.flow.edits_node:
+                events.append({"at": min(code), "node": self.flow.edits_node, "text": ""})
         return sorted(events, key=lambda item: item["at"])
 
     def feed(self, state):
@@ -782,7 +843,7 @@ class Board:
                 feed["offset"] += end
                 now = time.time()
                 for event in json_lines(chunk[:end].decode("utf-8", "replace")):
-                    for item in parse_agent_line(self.args.executor, event, now, feed["roles"]):
+                    for item in parse_agent_line(self.args.executor, event, now, feed["roles"], self.flow.matchers):
                         # Each role runs in its own session: its top-level steps belong to that role.
                         if item["who"] in {"Orquestador", "Agente"} and state["id"] in self.roles:
                             item["who"] = self.roles[state["id"]]
@@ -804,10 +865,11 @@ class Board:
                     child["seen"] = max(item["at"] for item in steps)
 
     def add_step(self, feed, item):
-        # A new implementer after a validator in the same stage is a repair round.
-        if item["node"] == "implementacion" and feed["validated"]:
-            item["node"], feed["validated"] = "reparacion", False
-        elif item["node"] == "validacion":
+        # Going back to the repair's target after its source in the same stage is a repair round.
+        repair = self.flow.repair
+        if repair and item["node"] == repair["to"] and feed["validated"]:
+            item["node"], feed["validated"] = repair["node"], False
+        elif repair and item["node"] == repair["from"]:
             feed["validated"] = True
         if item.get("child"):
             feed["children"].setdefault(item["child"]["id"], {"who": item["child"]["who"], "seen": item["at"]})
@@ -854,10 +916,10 @@ class Board:
     def resume_node(self, state, action, node):
         # A resumed stage starts where the worktree already is, not where the stage began.
         status = self.worktree_status(state)
-        if status and status[0] in STATUS_NODE:
-            node = clamp(action, node, STATUS_NODE[status[0]])
-        if any(not path.startswith("docs/") for path, _ in self.pulse(state)):
-            node = clamp(action, node, "implementacion")
+        if status and status[0] in self.flow.status_node:
+            node = self.flow.clamp(action, node, self.flow.status_node[status[0]])
+        if self.flow.edits_node and any(not path.startswith("docs/") for path, _ in self.pulse(state)):
+            node = self.flow.clamp(action, node, self.flow.edits_node)
         return node
 
     def last_news(self, state):
@@ -876,7 +938,7 @@ class Board:
     def rest_node(self, state):
         if (state.get("error") or state.get("blocked")) and state.get("halt_node"):
             return state["halt_node"]
-        return REST_NODE[state["stage"]]
+        return self.flow.rest[state["stage"]]
 
     def shown_node(self, state):
         return self.live_node(state)[0] if state.get("running") else self.rest_node(state)
@@ -887,7 +949,7 @@ class Board:
         if event == "start" and history:
             previous = self.rest_node(state)
         history.append({"at": time.time(), "event": event, "node": node, "action": action,
-                        "kind": entry_kind(previous, node), "reason": reason[:200]})
+                        "kind": self.flow.entry_kind(previous, node), "reason": reason[:200]})
         del history[:-80]
 
     def trail(self, state):
@@ -897,7 +959,7 @@ class Board:
             events.append(dict(item))
             if item["event"] == "start":
                 end = history[position + 1]["at"] if position + 1 < len(history) else float("inf")
-                events += walk(item.get("action"), item["node"], self.job_events(state, item["at"], end))[1]
+                events += self.flow.walk(item.get("action"), item["node"], self.job_events(state, item["at"], end))[1]
         trail = []
         for item in events:
             if trail and trail[-1]["node"] == item["node"] and item["kind"] != "back":
@@ -914,7 +976,7 @@ class Board:
             return 0
         start = history[starts[-1]]
         end = history[starts[-1] + 1]["at"] if starts[-1] + 1 < len(history) else float("inf")
-        return walk(start.get("action"), start["node"], self.job_events(state, start["at"], end))[2]
+        return self.flow.walk(start.get("action"), start["node"], self.job_events(state, start["at"], end))[2]
 
     def returned(self, state):
         history = state.get("history", [])
@@ -923,16 +985,19 @@ class Board:
         return {"returned": False, "reason": ""}
 
     def sketch(self, state):
-        # The sketch only serves the design gate; the final review shows the real result.
-        if state["stage"] not in {"new", "design"} or not state.get("path"):
+        # The manifest says in which stages the sketch serves; the final review shows the real result.
+        spec = self.flow.artifacts.get("sketch", {})
+        if state["stage"] not in spec.get("stages", []) or not state.get("path"):
             return None
-        folder = Path(state["path"]) / f'docs/features/{state["id"]}'
-        return next((folder / name for name in ("sketch.html", "sketch.md") if (folder / name).is_file()), None)
+        root = Path(state["path"])
+        return next((root / name for name in (fill(item, id=state["id"]) for item in spec["files"])
+                     if (root / name).is_file()), None)
 
     def screenshots(self, state):
-        if state["stage"] != "implementation" or not state.get("path"):
+        spec = self.flow.artifacts.get("screenshots", {})
+        if state["stage"] not in spec.get("stages", []) or not state.get("path"):
             return []
-        folder = Path(state["path"]) / f'docs/features/{state["id"]}/screenshots'
+        folder = Path(state["path"]) / fill(spec["folder"], id=state["id"])
         if not folder.is_dir():
             return []
         return sorted(shot for shot in folder.iterdir()
@@ -993,12 +1058,12 @@ class Board:
             state = self.load(feature)
             reason = {"approve": "", "start": "", "retry": "Reintento", "diagnose": "Diagnóstico del error", "revise": "Cambios pedidos: " + feedback,
                       "answer": "Respuesta: " + feedback}.get(action, "")
-            node = RUN_NODE[job[0]]
+            node = self.flow.run_node(job[0])
             if action in {"answer", "retry", "diagnose"}:
                 node = self.resume_node(state, job[0], state.get("halt_node") or node)
             self.record(state, "start", node, reason, job[0])
             state.update(running=job[0], started=time.time(), last=[job[0], job[1]], start_node=node)
-            for key in ("error", "blocked", "halt_node", "conflict"):
+            for key in ("error", "blocked", "halt_node", "conflict", "finish_reason"):
                 state.pop(key, None)
             if action not in {"retry", "diagnose"}:
                 state.pop("diagnosis", None)
@@ -1017,7 +1082,7 @@ class Board:
             require(state.get("blocked") and state.get("last") and feedback.strip(), "Escribe una respuesta")
             last, previous = state["last"]
             return (last, f'{previous}\nPregunta: {state["blocked"]}\nRespuesta: {feedback}'.strip(), True)
-        require(stage in {"design", "implementation"} and not state.get("error") and not state.get("blocked"),
+        require(stage in self.flow.gates and not state.get("error") and not state.get("blocked"),
                 "La feature no está esperando una revisión")
         require(action in {"approve", "revise"}, "Acción desconocida")
         require(action == "approve" or feedback.strip(), "Describe los cambios que pides")
@@ -1051,12 +1116,11 @@ class Board:
                     self.integrate(state)
                 else:
                     self.advance(state, action, feedback, resume)
-                node = REST_NODE[state["stage"]]
-                replanned = state["stage"] == "design" and action not in {"plan", "design:revise"}
+                node = self.flow.rest[state["stage"]]
                 previous = self.live_node(state)[0]
                 state.setdefault("history", []).append({
-                    "at": time.time(), "event": "finish", "node": node, "kind": entry_kind(previous, node),
-                    "reason": "Vuelve a planificar: cambia el comportamiento acordado" if replanned else ""})
+                    "at": time.time(), "event": "finish", "node": node, "kind": self.flow.entry_kind(previous, node),
+                    "reason": state.pop("finish_reason", "")})
                 state.pop("diagnoses", None)
             except Blocked as question:
                 state["blocked"] = str(question)
@@ -1080,7 +1144,7 @@ class Board:
         log.parent.mkdir(parents=True, exist_ok=True)
         log.write_text("", encoding="utf-8")
         result = self.stage(state, action, feedback)
-        require(result["stage"] in ALLOWED[action], "Executor returned an unexpected stage")
+        require(result["stage"] in self.flow.allowed(action), "Executor returned an unexpected stage")
         if not SUBJECT.fullmatch(result["subject"]):
             result["subject"] = self.fix_subject(state)
         state.pop("rejected_subject", None)
@@ -1090,7 +1154,7 @@ class Board:
         """Ask the role that wrote the stage's commit subject, once, to correct it."""
         rejected = state.get("rejected_subject") or {}
         sessions = state.get("sessions", {})
-        role = rejected.get("role") or ("implementer" if "implementer" in sessions else "planner")
+        role = rejected.get("role") or state.get("subject_role") or next(reversed(list(sessions)), "")
         bad = rejected.get("subject", "")
         message = f"Asunto de commit no válido: «{bad}»" if bad else "El agente no devolvió asunto de commit"
         require(role in sessions, message)
@@ -1109,123 +1173,110 @@ class Board:
         return subject
 
     def stage(self, state, action, feedback):
-        """Run the roles of one stage: planner, implementer and a fresh validator, with the repair loop."""
+        """Run one action: the steps the manifest declares, following the transition of each role's outcome."""
         ident, path = state["id"], Path(state["path"])
-        note = f" User feedback from the board: {feedback}" if feedback else ""
-        if action == "implementation:approve":
+        spec = self.flow.actions[action]
+        if spec.get("close"):
             with (path / f"docs/features/{ident}/progress.md").open("a", encoding="utf-8") as output:
-                output.write(f"\n- Implementation approved on the board ({date.today()}): `{state['head']}`\n")
+                output.write("\n" + fill(spec["progress"], date=date.today(), head=state["head"]) + "\n")
             return {"stage": "integration", "summary": state.get("summary", ""), "subject": state.get("subject", "")}
-        if action == "plan":
-            return self.proposal(state, self.role(state, "planner", PLAN_TASK + note))
-        if action == "design:revise":
-            return self.proposal(state, self.role(state, "planner", (
-                "The user asked for changes to the proposal. Revise the delta, client summary and sketch as "
-                "applicable and stop again at the contract gate." + note)))
-        status = self.feature_status(path, ident)
-        subject = state.get("subject", "")
-        if action == "design:approve":
+        if spec.get("confirm_contract"):
             revision = json.loads(self.workflow(path, "revision", ident))["revision"]
             self.workflow(path, "revision", ident, "--confirm", revision)
-            if status == "draft":
-                planned = self.role(state, "planner", FINISH_TASK + note, "plan", "Completa el plan técnico")
-                if planned["outcome"] != "planned":
-                    return self.proposal(state, planned)
-                state["plan_summary"] = planned["summary"]
-                subject = planned["subject"] or subject
-            task = None if status == "implemented" else IMPLEMENT_TASK
-            return self.build(state, task, subject)
-        if action == "implementation:revise":
-            return self.build(state, (
-                "The user reviewed the implementation and asked for changes. Apply the in-scope adjustments, update "
-                "the evidence and screenshots and set the status to implemented again. If they change the agreed "
-                "behavior or the approved design, return replan instead." + note), subject)
-        return self.build(state, None, subject, (
-            "The principal branch moved and was merged into this worktree. Recheck the feature against the "
-            "updated base with current evidence."))
+        name, task = self.flow.opening(action, self.feature_status(path, ident))
+        note = f" User feedback from the board: {feedback}" if feedback else ""
+        values = {"id": ident, "details": "", "summary": ""}
+        counts, subject = {}, state.get("subject", "")
+        while True:
+            step = self.flow.steps[name]
+            values.update(counts)
+            prompt = fill(step["task"] if task is None else task, **values) + note
+            note = ""
+            result = self.role(state, step["role"], prompt, step["node"], fill(step["text"], **values))
+            move = step["on"].get(result["outcome"])
+            require(move, f'El {self.flow.label(step["role"]).lower()} terminó en «{result["outcome"]}», '
+                          f"que el paso {name} no admite")
+            values.update(details=result["details"], summary=result["summary"])
+            if move.get("block"):
+                raise Blocked(result["details"] or result["summary"])
+            if "count" in move:
+                counts[move["count"]] = counts.get(move["count"], 0) + 1
+                if counts[move["count"]] > move["max"]:
+                    message = fill(move["limit"], max=move["max"], details=result["details"] or result["summary"])
+                    raise (Blocked if move.get("blocks") else WorkflowError)(message)
+            if "require" in move:
+                self.check(state, path, move["require"])
+            if move.get("subject") and result["subject"]:
+                subject, state["subject_role"] = result["subject"], step["role"]
+            if "save" in move:
+                state[f'{move["save"]}_summary'] = result["summary"]
+            if "append" in move:
+                key = f'{move["append"]}_summary'
+                state[key] = review_summary(self.flow.review, state.get(key, ""), result["summary"])
+            if "write" in move:
+                (path / fill(move["write"], id=ident)).write_text(result["details"].strip() + "\n", encoding="utf-8")
+            if "end" in move:
+                parts = [result["summary"] if part == "result" else state.get(f"{part}_summary", "")
+                         for part in move.get("summary", ["result"])]
+                state["finish_reason"] = move.get("reason", "")
+                summary = review_summary(self.flow.review, *parts) if "summary" in move else result["summary"]
+                return {"stage": move["end"], "summary": summary, "subject": subject}
+            name, task = move["next"], None
+
+    def check(self, state, path, item, files=()):
+        """Run one check the manifest declares for a stage; return the contract revision for check-delta."""
+        ident, kind = state["id"], item["type"]
+        if kind == "check-delta":
+            return json.loads(self.workflow(path, "check-delta", ident))["revision"]
+        if kind == "contract-confirmed":
+            require(json.loads(self.workflow(path, "revision", ident))["confirmed"],
+                    item.get("message", "The contract has no current approval"))
+        elif kind == "status":
+            current = self.feature_status(path, ident)
+            require(current == item["status"], fill(item.get("message", "La feature está en «{current}»; esta "
+                                                                       "revisión requiere «{status}» en {index}"),
+                                                    current=current, status=item["status"], index=INDEX))
+        elif kind == "accepted":
+            record = fill(item["file"], id=ident)
+            require((path / record).is_file(), f"Falta {record} (registro del validador)")
+            require_accept((path / record).read_text(encoding="utf-8"))
+        elif kind == "only-paths":
+            prefixes = tuple(fill(prefix, id=ident) for prefix in item["paths"])
+            require(all(any(name == prefix or name.startswith(prefix) for prefix in prefixes) for name in files),
+                    item.get("message", "The stage changed files outside its allowed paths"))
+        return None
 
     def feature_status(self, path, ident):
         entries = json.loads((path / INDEX).read_text(encoding="utf-8"))
         return next((entry.get("status") for entry in entries if entry.get("id") == ident), None)
 
-    def proposal(self, state, result):
-        if result["outcome"] == "blocked":
-            raise Blocked(result["details"] or result["summary"])
-        require(result["outcome"] == "design", f'El planner terminó en «{result["outcome"]}» sin volver a la propuesta')
-        return {"stage": "design", "summary": result["summary"], "subject": result["subject"]}
-
-    def build(self, state, task, subject, check=VALIDATE_TASK):
-        repairs = amendments = 0
-        while True:
-            if task:
-                done = self.role(state, "implementer", task, "reparacion" if repairs else "implementacion",
-                                 f"Repara: ronda {repairs}" if repairs else "Implementa la feature")
-                if done["outcome"] == "blocked":
-                    raise Blocked(done["details"] or done["summary"])
-                if done["outcome"] == "replan":
-                    amendments += 1
-                    require(amendments <= MAX_AMENDMENTS, f"El delta cambió más de {MAX_AMENDMENTS} veces en una etapa")
-                    change = self.role(state, "planner", (
-                        f'The implementer needs the delta to change: {done["details"]} Check the current diff and '
-                        "follow the skill's delta changes during implementation: amend it yourself when it keeps the "
-                        "agreed behavior, or revise the delta, client summary and sketch and stop again at the "
-                        "contract gate when it changes that behavior or needs a user decision."),
-                        "delta", "Revisa el cambio del delta")
-                    if change["outcome"] != "amended":
-                        return self.proposal(state, change)
-                    require(json.loads(self.workflow(Path(state["path"]), "revision", state["id"]))["confirmed"],
-                            "El planner modificó el delta sin registrar la enmienda con revision --amend")
-                    state["plan_summary"] = review_summary(state.get("plan_summary", ""), change["summary"])
-                    task = ("The planner amended the delta without changing the agreed behavior: "
-                            f'{change["summary"]} Continue the implementation and set the status to implemented.')
-                    continue
-                subject = done["subject"] or subject
-                state["build_summary"] = done["summary"]
-            verdict = self.role(state, "validator", check, "validacion", "Valida de forma independiente")
-            if verdict["outcome"] == "accept":
-                record = Path(state["path"]) / f'docs/features/{state["id"]}/validation.md'
-                record.write_text(verdict["details"].strip() + "\n", encoding="utf-8")
-                summary = review_summary(verdict["summary"], state.get("plan_summary", ""),
-                                         state.get("build_summary", ""))
-                return {"stage": "implementation", "summary": summary, "subject": subject}
-            if verdict["outcome"] == "block":
-                raise Blocked(verdict["details"] or verdict["summary"])
-            repairs += 1
-            if repairs > MAX_REPAIRS:
-                raise Blocked(f"El validador sigue pidiendo cambios tras {MAX_REPAIRS} reparaciones: "
-                              + (verdict["details"] or verdict["summary"]))
-            task = ("The independent validator returned revise. Apply this repair brief and set the status to "
-                    f'implemented again: {verdict["details"]}')
-            check = VALIDATE_TASK
-
-    def role(self, state, role, task, node="delta", text="Prepara el delta y el boceto"):
-        """Run one role in its own session, resuming the planner's or implementer's previous one."""
+    def role(self, state, role, task, node, text):
+        """Run one role in its own session, resuming its previous one unless the role is fresh."""
         path = Path(state["path"])
+        spec = self.flow.role(role)
         sessions = state.setdefault("sessions", {})
-        previous = sessions.get(role) if role not in FRESH_ROLES else None
+        previous = sessions.get(role) if not spec.get("fresh") else None
         resume = previous["id"] if previous and previous.get("uses", 0) < REUSE_LIMIT else None
-        if role == "validator":
-            task += (" Judge it independently: you did not implement it. The task baseline is commit "
-                     f'{state.get("initial_head")}.')
-        self.roles[state["id"]] = ROLE_WHO[role]
-        record_activity(state["id"], node, text, cwd=path)
+        if spec.get("task_suffix"):
+            task += " " + fill(spec["task_suffix"], baseline=state.get("initial_head"))
+        self.roles[state["id"]] = spec["label"]
+        record_activity(state["id"], node, text, self.flow.reportable, cwd=path)
         schema = {"type": "object", "additionalProperties": False,
                   "properties": {field: {"type": "string"} for field in ROLE_FIELDS}, "required": list(ROLE_FIELDS)}
-        result, session = execute(self.args.executor, role_prompt(state, role, task, bool(resume), self.flow.parent), schema, path,
+        result, session = execute(self.args.executor, role_prompt(state, role, task, bool(resume), self.flow), schema, path,
                                   self.args.timeout, self.store / f'{state["id"]}.agent.jsonl',
                                   f'Feature board · {state["id"]} · {role}', resume=resume, fields=ROLE_FIELDS,
                                   protect=self.root)
         require(all(isinstance(result.get(field), str) for field in ROLE_FIELDS),
-                f"El {ROLE_WHO[role].lower()} devolvió un resultado inválido")
+                f'El {spec["label"].lower()} devolvió un resultado inválido')
         result["outcome"] = result["outcome"].strip().casefold()
         raw = result["subject"].strip()
         result["subject"] = clean_subject(raw)
         if raw and not result["subject"]:
             # A later valid subject or one correction request replaces it; it never replaces a valid one.
             state["rejected_subject"] = {"role": role, "subject": raw}
-        require(result["outcome"] in ROLE_OUTCOMES[role],
-                f'El {ROLE_WHO[role].lower()} devolvió «{result["outcome"]}»')
-        if role not in FRESH_ROLES and session:
+        require(result["outcome"] in spec["outcomes"], f'El {spec["label"].lower()} devolvió «{result["outcome"]}»')
+        if not spec.get("fresh") and session:
             uses = previous.get("uses", 0) + 1 if resume and previous.get("id") == session else 1
             sessions[role] = {"id": session, "uses": uses}
             self.save(state)
@@ -1248,7 +1299,7 @@ class Board:
         # A failed diagnosis of a conflict stays a conflict, so the next one starts the merge again.
         failure = Conflict if diagnosis["conflict"] else WorkflowError
         try:
-            result = self.role(state, "diagnostician", task, state.get("start_node") or "delta",
+            result = self.role(state, "diagnostician", task, state.get("start_node") or self.flow.work[0],
                                "Investiga el error")
         except WorkflowError as error:
             if conflict:
@@ -1314,14 +1365,14 @@ class Board:
         require(previous == state["head"], "El HEAD del worktree no coincide con el último candidato")
         require(resume or self.git("status", "--porcelain", cwd=path) == "",
                 "El worktree tiene cambios sin registrar. Revísalos: Reintentar continuará con ellos.")
-        if action in {"refresh", "implementation:approve", "implementation:revise"} and not resume \
-                and self.behind(path):
+        spec = self.flow.actions.get(action, {})
+        if spec.get("update_base") and not resume and self.behind(path):
             self.update_base(path)
-            if action == "implementation:approve":
-                action = "refresh"
-                state.update(running=action, started=time.time(), start_node=RUN_NODE[action])
-                self.record(state, "start", RUN_NODE[action],
-                            f"{self.base} avanzó: se revalida antes de cerrar", action)
+            if spec.get("revalidate"):
+                action = spec["revalidate"]
+                start = self.flow.run_node(action)
+                state.update(running=action, started=time.time(), start_node=start)
+                self.record(state, "start", start, f"{self.base} avanzó: se revalida antes de cerrar", action)
                 self.save(state)
         agent_head = self.git("rev-parse", "HEAD", cwd=path)
         result = self.agent(state, action, feedback)
@@ -1337,21 +1388,16 @@ class Board:
         require([entry for entry in entries if entry["id"] != state["id"]]
                 == [entry for entry in previous_entries if entry["id"] != state["id"]],
                 "Executor changed unrelated feature entries")
-        validation = state.get("validation")
-        if stage in {"design", "implementation"}:
-            delta = json.loads(self.workflow(path, "check-delta", state["id"]))
-            validation = delta["revision"] if stage == "implementation" else None
-        if stage == "implementation":
-            require(current.get("status") == "implemented",
-                    f'La feature está en «{current.get("status")}»; la revisión de implementación requiere '
-                    f'«implemented» en {INDEX}')
-            review = f'docs/features/{state["id"]}/validation.md'
-            require((path / review).is_file(), f"Falta {review} (registro del validador)")
-            require_accept((path / review).read_text(encoding="utf-8"))
-            require(json.loads(self.workflow(path, "revision", state["id"]))["confirmed"],
-                    "The implementation contract has no current approval")
         self.git("add", "--all", cwd=path)
         files = self.git("diff", "--cached", "--no-renames", "--name-only", cwd=path).splitlines()
+        validation = state.get("validation")
+        if stage in self.flow.gates:
+            # The manifest's checks for the review stage; one of them may record the validated revision.
+            validation = None
+            for item in self.flow.checks.get(stage, []):
+                revision = self.check(state, path, item, files)
+                if item.get("record") == "validation":
+                    validation = revision
         if stage == "integration":
             prefixes = (f'docs/features/{state["id"]}/', f'docs/features/archive/{state["id"]}/', "docs/specs/")
             require(all(name == INDEX or name.startswith(prefixes) for name in files),
@@ -1361,10 +1407,6 @@ class Board:
                     "Closing did not archive the feature")
         else:
             require(not any(name.startswith("docs/specs/") for name in files), "Only closing may update specs")
-        if stage == "design":
-            folder = f'docs/features/{state["id"]}/'
-            require(all(name == INDEX or name.startswith(folder) for name in files),
-                    "Design review may only change the selected feature's planning artifacts")
         subject = state.get("subject", result["subject"]) if stage == "integration" else result["subject"]
         if files:
             self.git("commit", "-m", subject, cwd=path)
@@ -1539,7 +1581,7 @@ def serve(args):
     server = ThreadingHTTPServer(("127.0.0.1", args.port), handler(board, token))
     server.daemon_threads = True
     info = {"pid": os.getpid(), "port": server.server_address[1], "token": token,
-            "base": board.base, "executor": args.executor, "workflow": str(board.flow), "root": str(board.root)}
+            "base": board.base, "executor": args.executor, "workflow": str(board.flow.folder), "root": str(board.root)}
     write_json(info_path, info)
     board.on_close = lambda: threading.Thread(target=server.shutdown).start()
     signal.signal(signal.SIGTERM, lambda *_: board.close("now"))
@@ -1624,10 +1666,9 @@ def stop_board():
     print(f'Stopped board PID {info["pid"]}.', flush=True)
 
 
-def record_activity(feature, node, text, cwd=None):
+def record_activity(feature, node, text, nodes, cwd=None):
     require(ID.fullmatch(feature), "Invalid feature ID")
-    require(node in WORK_NODES + ("reparacion",),
-            "Report the node of the work in progress: " + ", ".join(WORK_NODES + ("reparacion",)))
+    require(node in nodes, "Report the node of the work in progress: " + ", ".join(nodes))
     path = activity_dir(cwd or Path.cwd()) / f"{feature}.json"
     entry = {"node": node, "text": text[:160], "at": time.time()}
     log = (read_json(path, {}) or {}).get("log", [])[-199:] + [entry]
@@ -1666,14 +1707,16 @@ def main():
     activity.add_argument("text")
     args = parser.parse_args()
     if args.action == "activity":
-        return record_activity(args.feature, args.node, args.text)
+        folder = args.workflow or (read_json(git_store(Path.cwd()) / "board.json") or {}).get("workflow")
+        require(folder, "Pass --workflow or open the board first")
+        return record_activity(args.feature, args.node, args.text, Flow(folder).reportable)
     if args.action == "stop":
         return stop_board()
     if args.base:
         command("git", "check-ref-format", "--branch", args.base, cwd=Path.cwd())
     require(min(args.jobs, args.timeout) > 0 and args.port >= 0, "Limits must be positive")
     require(args.workflow, "Pass --workflow with the folder of the installed feature-flow skill")
-    load_workflow(args.workflow)
+    Flow(args.workflow)
     if args.action == "open":
         return open_board(args)
     args.base = args.base or default_base()

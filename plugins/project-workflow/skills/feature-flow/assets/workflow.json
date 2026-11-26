@@ -1,13 +1,395 @@
 {
-  "contract": 1,
+  "contract": 2,
   "nodes": [
-    {"id": "propuesta", "label": "Propuesta", "kind": "rest", "icon": "<path d=\"M12 5v14M5 12h14\"/>"},
-    {"id": "delta", "label": "Delta y boceto", "kind": "work", "icon": "<path d=\"M4 20h16M7 16l5-11 5 11\"/>"},
-    {"id": "boceto", "label": "Aprobar boceto", "kind": "gate", "icon": "<path d=\"M9 12l2 2 4-4\"/><circle cx=\"12\" cy=\"12\" r=\"8\"/>"},
-    {"id": "plan", "label": "Plan técnico", "kind": "work", "icon": "<path d=\"M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01\"/>"},
-    {"id": "implementacion", "label": "Implementación", "kind": "work", "icon": "<path d=\"M8 8l-4 4 4 4M16 8l4 4-4 4M13 6l-2 12\"/>"},
-    {"id": "validacion", "label": "Validación", "kind": "work", "icon": "<path d=\"M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z\"/><path d=\"M9 12l2 2 4-4\"/>"},
-    {"id": "revision", "label": "Revisión final", "kind": "gate", "icon": "<circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z\"/>"},
-    {"id": "cierre", "label": "Cierre", "kind": "work", "icon": "<path d=\"M6 3v12M18 9a3 3 0 1 0 0-.01M6 21a3 3 0 1 0 0-.01M18 12c0 4-6 3-12 6\"/>"}
-  ]
+    {
+      "id": "propuesta",
+      "label": "Propuesta",
+      "kind": "rest",
+      "icon": "<path d=\"M12 5v14M5 12h14\"/>",
+      "stages": [
+        "new"
+      ]
+    },
+    {
+      "id": "delta",
+      "label": "Delta y boceto",
+      "kind": "work",
+      "icon": "<path d=\"M4 20h16M7 16l5-11 5 11\"/>"
+    },
+    {
+      "id": "boceto",
+      "label": "Aprobar boceto",
+      "kind": "gate",
+      "icon": "<path d=\"M9 12l2 2 4-4\"/><circle cx=\"12\" cy=\"12\" r=\"8\"/>",
+      "stages": [
+        "design"
+      ],
+      "approve": "Aprobar boceto"
+    },
+    {
+      "id": "plan",
+      "label": "Plan técnico",
+      "kind": "work",
+      "icon": "<path d=\"M9 6h11M9 12h11M9 18h11M4 6h.01M4 12h.01M4 18h.01\"/>"
+    },
+    {
+      "id": "implementacion",
+      "label": "Implementación",
+      "kind": "work",
+      "icon": "<path d=\"M8 8l-4 4 4 4M16 8l4 4-4 4M13 6l-2 12\"/>",
+      "statuses": [
+        "specified",
+        "in_progress"
+      ],
+      "edits": true
+    },
+    {
+      "id": "validacion",
+      "label": "Validación",
+      "kind": "work",
+      "icon": "<path d=\"M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z\"/><path d=\"M9 12l2 2 4-4\"/>",
+      "statuses": [
+        "implemented"
+      ]
+    },
+    {
+      "id": "revision",
+      "label": "Revisión final",
+      "kind": "gate",
+      "icon": "<circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z\"/>",
+      "stages": [
+        "implementation"
+      ],
+      "approve": "Aprobar y cerrar"
+    },
+    {
+      "id": "cierre",
+      "label": "Cierre",
+      "kind": "work",
+      "icon": "<path d=\"M6 3v12M18 9a3 3 0 1 0 0-.01M6 21a3 3 0 1 0 0-.01M18 12c0 4-6 3-12 6\"/>",
+      "statuses": [
+        "done"
+      ],
+      "stages": [
+        "integration",
+        "done"
+      ]
+    }
+  ],
+  "repair": {
+    "node": "reparacion",
+    "from": "validacion",
+    "to": "implementacion",
+    "reason": "Reparación {count}: el validador pidió cambios"
+  },
+  "roles": {
+    "validator": {
+      "skill": "feature-validator",
+      "label": "Validador",
+      "node": "validacion",
+      "fresh": true,
+      "match": [
+        "valid"
+      ],
+      "task_suffix": "Judge it independently: you did not implement it. The task baseline is commit {baseline}.",
+      "result": "outcome: accept, revise or block. summary: on accept, Spanish Markdown for the user's final review in these sections: `### Qué cambia para el usuario` (what was actually built, in plain words, and any difference from the confirmed client summary), `### Criterios de aceptación` (each criterion with its result) and `### Validación` (verdict, checks rerun and evidence). subject: empty. details: on accept, the validation record for validation.md following the rubric template with exactly one `- Verdict: accept` line; on revise, the repair brief; on block, the blocker."
+    },
+    "implementer": {
+      "skill": "feature-implementer",
+      "label": "Implementador",
+      "node": "implementacion",
+      "match": [
+        "implement"
+      ],
+      "result": "outcome: implemented (status implemented, evidence in progress.md), replan (the delta must change: you never edit feature.md; details has the proposed change, its reason and the options, and application code is left as it is for it) or blocked. summary: Spanish Markdown covering the whole feature so far, not only this round, in these sections: `### Qué se ha hecho a nivel técnico` (components, files and approach), `### Decisiones de implementación` (decisions and deviations from the plan, each with its reason) and `### Cómo probarlo` (command, route and steps). subject: {subject_rule}. details: the reason when replanning or the question when blocked."
+    },
+    "planner": {
+      "skill": "feature-delta",
+      "label": "Planner",
+      "node": "delta",
+      "match": [
+        "planner",
+        "feature-delta",
+        "plan"
+      ],
+      "result": "outcome: design (stopped at the contract gate), planned (plan.md complete and status specified), amended (delta adjusted without changing the agreed behavior and recorded with revision --amend) or blocked. summary: when design, Spanish Markdown for the user's review: client summary, acceptance criteria, decisions and open points; when planned or amended, a `### Decisiones del plan` section listing the decisions taken, each with its reason. subject: {subject_rule}. details: the question when blocked, otherwise empty."
+    }
+  },
+  "review": [
+    "Qué cambia para el usuario",
+    "Criterios de aceptación",
+    "Qué se ha hecho a nivel técnico",
+    "Decisiones del plan",
+    "Decisiones de implementación",
+    "Validación",
+    "Cómo probarlo"
+  ],
+  "actions": {
+    "plan": {
+      "start": [
+        {
+          "step": "draft"
+        }
+      ]
+    },
+    "design:revise": {
+      "start": [
+        {
+          "step": "draft",
+          "task": "The user asked for changes to the proposal. Revise the delta, client summary and sketch as applicable and stop again at the contract gate."
+        }
+      ]
+    },
+    "design:approve": {
+      "confirm_contract": true,
+      "start": [
+        {
+          "step": "finish",
+          "status": [
+            "draft"
+          ]
+        },
+        {
+          "step": "implement",
+          "not_status": [
+            "implemented"
+          ]
+        },
+        {
+          "step": "validate"
+        }
+      ]
+    },
+    "implementation:revise": {
+      "update_base": true,
+      "start": [
+        {
+          "step": "implement",
+          "task": "The user reviewed the implementation and asked for changes. Apply the in-scope adjustments, update the evidence and screenshots and set the status to implemented again. If they change the agreed behavior or the approved design, return replan instead."
+        }
+      ]
+    },
+    "refresh": {
+      "update_base": true,
+      "start": [
+        {
+          "step": "validate",
+          "task": "The principal branch moved and was merged into this worktree. Recheck the feature against the updated base with current evidence."
+        }
+      ]
+    },
+    "implementation:approve": {
+      "update_base": true,
+      "revalidate": "refresh",
+      "close": true,
+      "progress": "- Implementation approved on the board ({date}): `{head}`"
+    }
+  },
+  "steps": {
+    "draft": {
+      "role": "planner",
+      "node": "delta",
+      "text": "Prepara el delta y el boceto",
+      "task": "Prepare the delta and the client summary and, for visible UI changes, the sketch in docs/features/<id>/sketch.html (self-contained, no external requests) or sketch.md; the board shows it. Stop at the contract gate and record the pending review in progress.md.",
+      "on": {
+        "design": {
+          "subject": true,
+          "end": "design"
+        },
+        "blocked": {
+          "block": true
+        }
+      }
+    },
+    "finish": {
+      "role": "planner",
+      "node": "plan",
+      "text": "Completa el plan técnico",
+      "task": "The user approved the contract and the sketch on the board; the approval of the contract revision is already recorded. Record the approved sketch and its decisions in plan.md, complete the technical plan and set the status to specified.",
+      "on": {
+        "planned": {
+          "subject": true,
+          "save": "plan",
+          "next": "implement"
+        },
+        "design": {
+          "subject": true,
+          "end": "design",
+          "reason": "Vuelve a planificar: cambia el comportamiento acordado"
+        },
+        "blocked": {
+          "block": true
+        }
+      }
+    },
+    "implement": {
+      "role": "implementer",
+      "node": "implementacion",
+      "text": "Implementa la feature",
+      "task": "Implement the feature following plan.md and set the status to implemented. For visible changes, save screenshots of the real implementation in docs/features/<id>/screenshots/ (PNG, JPEG or WebP) and record the preview route and steps in progress.md.",
+      "on": {
+        "implemented": {
+          "subject": true,
+          "save": "build",
+          "next": "validate"
+        },
+        "replan": {
+          "next": "replan",
+          "count": "amendments",
+          "max": 3,
+          "limit": "El delta cambió más de {max} veces en una etapa"
+        },
+        "blocked": {
+          "block": true
+        }
+      }
+    },
+    "replan": {
+      "role": "planner",
+      "node": "delta",
+      "text": "Revisa el cambio del delta",
+      "task": "The implementer needs the delta to change: {details} Check the current diff and follow the skill's delta changes during implementation: amend it yourself when it keeps the agreed behavior, or revise the delta, client summary and sketch and stop again at the contract gate when it changes that behavior or needs a user decision.",
+      "on": {
+        "amended": {
+          "require": {
+            "type": "contract-confirmed",
+            "message": "El planner modificó el delta sin registrar la enmienda con revision --amend"
+          },
+          "append": "plan",
+          "next": "resume"
+        },
+        "design": {
+          "subject": true,
+          "end": "design",
+          "reason": "Vuelve a planificar: cambia el comportamiento acordado"
+        },
+        "blocked": {
+          "block": true
+        }
+      }
+    },
+    "resume": {
+      "role": "implementer",
+      "node": "implementacion",
+      "text": "Implementa la feature",
+      "task": "The planner amended the delta without changing the agreed behavior: {summary} Continue the implementation and set the status to implemented.",
+      "on": {
+        "implemented": {
+          "subject": true,
+          "save": "build",
+          "next": "validate"
+        },
+        "replan": {
+          "next": "replan",
+          "count": "amendments",
+          "max": 3,
+          "limit": "El delta cambió más de {max} veces en una etapa"
+        },
+        "blocked": {
+          "block": true
+        }
+      }
+    },
+    "validate": {
+      "role": "validator",
+      "node": "validacion",
+      "text": "Valida de forma independiente",
+      "task": "Validate the feature against its contract and return your verdict.",
+      "on": {
+        "accept": {
+          "write": "docs/features/{id}/validation.md",
+          "end": "implementation",
+          "summary": [
+            "result",
+            "plan",
+            "build"
+          ]
+        },
+        "revise": {
+          "next": "repair",
+          "count": "repairs",
+          "max": 3,
+          "limit": "El validador sigue pidiendo cambios tras {max} reparaciones: {details}",
+          "blocks": true
+        },
+        "block": {
+          "block": true
+        }
+      }
+    },
+    "repair": {
+      "role": "implementer",
+      "node": "reparacion",
+      "text": "Repara: ronda {repairs}",
+      "task": "The independent validator returned revise. Apply this repair brief and set the status to implemented again: {details}",
+      "on": {
+        "implemented": {
+          "subject": true,
+          "save": "build",
+          "next": "validate"
+        },
+        "replan": {
+          "next": "replan",
+          "count": "amendments",
+          "max": 3,
+          "limit": "El delta cambió más de {max} veces en una etapa"
+        },
+        "blocked": {
+          "block": true
+        }
+      }
+    }
+  },
+  "checks": {
+    "design": [
+      {
+        "type": "check-delta"
+      },
+      {
+        "type": "only-paths",
+        "paths": [
+          "docs/features/{id}/",
+          "docs/features/feature_list.json"
+        ],
+        "message": "Design review may only change the selected feature's planning artifacts"
+      }
+    ],
+    "implementation": [
+      {
+        "type": "check-delta",
+        "record": "validation"
+      },
+      {
+        "type": "status",
+        "status": "implemented",
+        "message": "La feature está en «{current}»; la revisión de implementación requiere «{status}» en {index}"
+      },
+      {
+        "type": "accepted",
+        "file": "docs/features/{id}/validation.md"
+      },
+      {
+        "type": "contract-confirmed",
+        "message": "The implementation contract has no current approval"
+      }
+    ]
+  },
+  "artifacts": {
+    "sketch": {
+      "stages": [
+        "new",
+        "design"
+      ],
+      "files": [
+        "docs/features/{id}/sketch.html",
+        "docs/features/{id}/sketch.md"
+      ]
+    },
+    "screenshots": {
+      "stages": [
+        "implementation"
+      ],
+      "folder": "docs/features/{id}/screenshots"
+    }
+  }
 }
