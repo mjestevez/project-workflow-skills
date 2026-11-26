@@ -731,7 +731,7 @@ elif command == "publish":
 
 DOC_MANIFEST = {
     "contract": 3,
-    "ui": {"title": "Doc review", "item": "documento", "ready": "Listo para redactar."},
+    "ui": {"title": "Doc review", "ready": "Listo para redactar."},
     "items": {"index": "reviews/index.json", "folder": "reviews/{id}",
               "fields": {"id": "slug", "title": "name", "status": "state", "depends_on": "after"},
               "ready": ["todo"], "done": ["published"]},

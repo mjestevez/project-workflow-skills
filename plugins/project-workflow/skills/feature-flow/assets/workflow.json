@@ -2,7 +2,6 @@
   "contract": 3,
   "ui": {
     "title": "Feature flow",
-    "item": "feature",
     "ready": "Lista para empezar. El agente preparará el delta y el boceto."
   },
   "items": {

@@ -22,7 +22,7 @@ import webbrowser
 SCRIPT = Path(__file__).resolve()
 SKILL = SCRIPT.parents[1]
 PAGE = SKILL / "assets/board.html"
-# The board runs the flow that Project Workflow's feature-flow skill publishes in this manifest.
+# The board runs the flow that a workflow skill, such as Project Workflow's feature-flow, publishes in this manifest.
 MANIFEST = "assets/workflow.json"
 CONTRACT = 3
 NODE_KINDS = {"rest", "work", "gate"}
@@ -35,11 +35,11 @@ RESULT_FIELDS = ("stage", "summary", "subject")
 IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
 QUIET_AFTER = 300
 CHILD_POLL = 8
-# Diagnoses in a row for one feature before the user has to look at the error.
+# Diagnoses in a row for one item before the user has to look at the error.
 MAX_DIAGNOSES = 2
 ROLE_FIELDS = ("outcome", "summary", "subject", "details")
 # The board runs each role in its own agent session. Roles not marked fresh in the manifest resume their
-# previous session, up to this many uses, so a revision or repair does not reload the feature.
+# previous session, up to this many uses, so a revision or repair does not reload the item.
 REUSE_LIMIT = 4
 BOARD_RULES = (
     "You run noninteractively for the board. The user reviews and approves on the board, which replaces "
@@ -56,14 +56,14 @@ DIAGNOSTICIAN = {
               "you changed. subject: empty. details: when blocked, in Spanish, what the user has to do.",
 }
 DIAGNOSE_TASK = (
-    "The board's last stage of this feature failed and the user asked you to investigate and fix it before the board "
-    "runs the stage again. Find the root cause from the error, the recent agent steps, the feature documents and the "
-    "worktree, and fix it here when it is in the feature's code, documents or the worktree's state: leave the worktree "
+    "The board's last stage of this item failed and the user asked you to investigate and fix it before the board "
+    "runs the stage again. Find the root cause from the error, the recent agent steps, the item's documents and the "
+    "worktree, and fix it here when it is in the item's code, documents or the worktree's state: leave the worktree "
     "ready for the failed stage to run again, with checked changes and nothing half done. Do not do the stage's work "
     "itself. When the cause is outside this worktree (the executor CLI, its authentication, the network, the "
     "board itself or the main checkout), change nothing and return blocked with what the user has to do.")
 DIAGNOSE_CONFLICT = (
-    " The error is a conflict updating the feature with the principal branch: the board has started that merge again "
+    " The error is a conflict updating the item's branch with the principal branch: the board has started that merge again "
     "and left it in progress. Resolve every conflicted file keeping both sides' intent, check the result and stage "
     "the files with git add; this is the only Git command you may run that changes the repository. The board "
     "commits the merge.")
@@ -78,7 +78,7 @@ class Blocked(WorkflowError):
 
 
 class Conflict(WorkflowError):
-    """Updating the feature branch with the principal branch conflicts beyond the feature index."""
+    """Updating the item's branch with the principal branch conflicts beyond the item index."""
 
 
 def require(condition, message):
@@ -327,7 +327,7 @@ def fill(template, **values):
 
 
 class Flow:
-    """The workflow the board runs, read from the manifest that the feature-flow skill publishes.
+    """The workflow the board runs, read from the manifest that its workflow skill publishes.
 
     The manifest declares the nodes the page draws, the roles and their skills, the steps each action runs with
     the transition for every outcome, the checks of each review stage and the order of the final review. The board
@@ -476,11 +476,11 @@ class Flow:
                 if "end" in move}
 
     def opening(self, action, status):
-        """The first step of an action for the feature's status, and the task that replaces its own, if any."""
+        """The first step of an action for the item's status, and the task that replaces its own, if any."""
         for item in self.actions[action]["start"]:
             if status in item.get("status", [status]) and status not in item.get("not_status", []):
                 return item["step"], item.get("task")
-        raise WorkflowError(f"La acción {action} no tiene un paso para una feature en «{status}»")
+        raise WorkflowError(f"La acción {action} no tiene un paso para el estado «{status}»")
 
     def values(self, ident, **extra):
         """The placeholders every template of the manifest can use for one item."""
@@ -537,10 +537,10 @@ class Flow:
 def role_prompt(state, role, task, resumed, flow):
     spec = flow.role(role)
     if resumed:
-        head = f'Continue as the {role} of feature {state["id"]}.'
+        head = f'Continue as the {role} of {state["id"]}.'
     else:
         head = (f'Read {flow.folder.parent / spec["skill"] / "SKILL.md"} and act' if "skill" in spec else "Act") \
-            + f' as the {role} of feature {state["id"]} in this worktree.'
+            + f' as the {role} of {state["id"]} in this worktree.'
     head += f' The worktree is {state["path"]}, on branch {state["branch"]}.'
     rules = " ".join(filter(None, [BOARD_RULES, flow.rules, f'Do not edit {", ".join(flow.protected)}: only closing '
                                                              "changes it." if flow.protected else ""]))
@@ -736,7 +736,7 @@ class Board:
 
     def load(self, feature):
         state = read_json(self.state_path(feature))
-        require(state is not None, f"Feature {feature} is not on the board")
+        require(state is not None, f"{feature} is not on the board")
         return state
 
     def save(self, state):
@@ -931,7 +931,7 @@ class Board:
         return {"agent": steps[-1] if steps and state.get("running") else None, "feed": steps[-40:]}
 
     def pulse(self, state):
-        """Changed files in the feature worktree with their modification times, cached briefly."""
+        """Changed files in the item's worktree with their modification times, cached briefly."""
         cached = self.pulses.get(state["id"])
         if cached and time.time() - cached[0] < 3:
             return cached[1]
@@ -1089,7 +1089,7 @@ class Board:
         require(not self.closing, "El tablero se está cerrando")
         with self.guard:
             task = self.jobs.get(feature)
-            require(task is None or task.done(), "La feature ya está trabajando")
+            require(task is None or task.done(), f"{feature} ya está trabajando")
             if action == "start":
                 self.register(feature)
                 job = ("plan", "", False)
@@ -1134,21 +1134,20 @@ class Board:
             last, previous = state["last"]
             return (last, f'{previous}\nPregunta: {state["blocked"]}\nRespuesta: {feedback}'.strip(), True)
         require(stage in self.flow.gates and not state.get("error") and not state.get("blocked"),
-                "La feature no está esperando una revisión")
+                f'{state["id"]} no está esperando una revisión')
         require(action in {"approve", "revise"}, "Acción desconocida")
         require(action == "approve" or feedback.strip(), "Describe los cambios que pides")
         return (f"{stage}:{action}", feedback, False)
 
     def register(self, feature):
-        require(ID.fullmatch(feature), "Invalid feature ID")
-        require(not self.state_path(feature).exists(), "La feature ya está en el tablero")
+        require(ID.fullmatch(feature), "Invalid item ID")
+        require(not self.state_path(feature).exists(), f"{feature} ya está en el tablero")
         index = {entry["id"]: entry for entry in map(self.item, self.index())}
         items = self.flow.items
         require(feature in index and index[feature]["status"] in items["ready"],
-                f'Registra la {self.flow.ui.get("item", "feature")} como {" o ".join(items["ready"])} en {self.base} '
-                "antes de iniciarla")
+                f'Para iniciar {feature}, regístralo como {" o ".join(items["ready"])} en {self.base}')
         require(all(index.get(dep, {}).get("status") in items["done"] for dep in index[feature]["depends_on"]),
-                "Tiene dependencias sin terminar")
+                f"{feature} tiene dependencias sin terminar")
         branch = fill(self.flow.git["branch"], id=feature)
         path = self.worktrees / feature
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -1373,7 +1372,7 @@ class Board:
                     "El diagnóstico dejó conflictos sin resolver")
             self.git("commit", "--no-edit", cwd=path)
         head = self.git("rev-parse", "HEAD", cwd=path)
-        require(conflict or head == state["head"], "El diagnóstico hizo commits en la rama de la feature")
+        require(conflict or head == state["head"], "El diagnóstico hizo commits en la rama")
         state["head"] = head
         self.save(state)
 
@@ -1531,7 +1530,7 @@ class Board:
 
     def archive(self, feature):
         state = self.load(feature)
-        require(state["stage"] == "done", "Solo se pueden quitar features cerradas")
+        require(state["stage"] == "done", "Solo se puede quitar del tablero lo que ya está cerrado")
         self.state_path(feature).unlink()
         (self.activity / f"{feature}.json").unlink(missing_ok=True)
 
@@ -1578,7 +1577,7 @@ def handler(board, token):
                     if match[2] == "diff":
                         return self.reply(200, board.diff(match[1]), "text/plain")
                     sketch = board.sketch(board.load(match[1]))
-                    require(sketch is not None, "La feature no tiene boceto")
+                    require(sketch is not None, "No hay boceto")
                     kind = "text/html" if sketch.suffix == ".html" else "text/plain"
                     return self.reply(200, sketch.read_bytes(), kind)
                 return self.reply(404, {"error": "No encontrado"})
@@ -1738,7 +1737,7 @@ def stop_board():
 
 
 def record_activity(feature, node, text, nodes, cwd=None):
-    require(ID.fullmatch(feature), "Invalid feature ID")
+    require(ID.fullmatch(feature), "Invalid item ID")
     require(node in nodes, "Report the node of the work in progress: " + ", ".join(nodes))
     path = activity_dir(cwd or Path.cwd()) / f"{feature}.json"
     entry = {"node": node, "text": text[:160], "at": time.time()}
@@ -1758,8 +1757,8 @@ def default_base():
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Run the Project Workflow feature board")
-    parser.add_argument("--workflow", type=Path, help="Folder of the installed feature-flow skill (required to open)")
+    parser = argparse.ArgumentParser(description="Run the feature board for a workflow skill")
+    parser.add_argument("--workflow", type=Path, help="Folder of the skill that publishes the board manifest, such as feature-flow (required to open)")
     parser.add_argument("--base", help="Principal branch (default: develop, main or master)")
     parser.add_argument("--worktrees", type=Path)
     parser.add_argument("--executor", choices=("codex", "claude", "opencode"), help="Default: codex")
@@ -1786,7 +1785,7 @@ def main():
     if args.base:
         command("git", "check-ref-format", "--branch", args.base, cwd=Path.cwd())
     require(min(args.jobs, args.timeout) > 0 and args.port >= 0, "Limits must be positive")
-    require(args.workflow, "Pass --workflow with the folder of the installed feature-flow skill")
+    require(args.workflow, "Pass --workflow with the folder of the skill that publishes the board manifest")
     Flow(args.workflow)
     if args.action == "open":
         return open_board(args)

@@ -7,7 +7,7 @@ Update the manifest whenever a role's skill changes its outcomes, the result it 
 ## Fields
 
 - `contract`: the manifest format version. The board refuses a version it does not support.
-- `ui`: the board's `title`, the `item` noun used in messages and the `ready` text of an item that can start.
+- `ui`: the board's `title` and the `ready` text of an item that can start.
 - `items`: the registry. `index` is the JSON list of items in the repository, `folder` each item's folder, `fields` the names of its `id`, `title`, `status` and `depends_on` fields, `ready` the statuses that can start and `done` the ones that count as finished. The board merges concurrent edits to different entries of the index.
 - `cli`: the skill's `script`, run with the worktree as working directory, and its `commands` as argument lists with placeholders. Checks, `before` steps and the close refer to them by name; their JSON output can be read.
 - `git`: the `branch` pattern (with `{id}`), `squash` the item into one commit, `integrate` it into the principal branch (otherwise the closed branch stays) and the commit `subject` `pattern` and `rule` the roles must follow. Without a pattern any one-line subject is valid.
