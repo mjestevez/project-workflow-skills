@@ -893,6 +893,7 @@ class Board:
         self.pulses = {}
         self.feeds = {}
         self.roles = {}
+        self.role_keys = {}
         self.threads = {}
         self.branch_threads = {}
         self.saving = threading.RLock()
@@ -1003,6 +1004,7 @@ class Board:
                 "trail": self.trail(state), **self.returned(state),
                 "quiet": quiet // 60 if quiet >= QUIET_AFTER else 0, "repairs": self.repairs(state), "editing": editing,
                 "branches": self.branch_view(state), **self.agent_view(state),
+                "role": self.role_keys.get(state["id"]) if running or status == "blocked" else None,
             })
         by_id = {entry["id"]: entry for entry in entries}
         for feature in features:
@@ -1155,6 +1157,7 @@ class Board:
             node = self.flow.repair["to"] if self.flow.repair and node == self.flow.repair["node"] else node
             steps = (self.feeds.get(f'{state["id"]}--{key}') or {}).get("steps", [])
             view.append({"key": key, "node": node or self.flow.node_of(info["step"]), "status": info["status"],
+                         "role": self.role_keys.get(f'{state["id"]}--{key}'),
                          "detail": info.get("question") or info.get("error") or activity.get("text", ""),
                          "agent": {"at": steps[-1]["at"], "who": steps[-1]["who"], "what": steps[-1]["what"]}
                          if steps else None})
@@ -1835,6 +1838,7 @@ class Board:
         if spec.get("task_suffix"):
             task += " " + fill(spec["task_suffix"], baseline=state.get("initial_head"))
         self.roles[name] = spec["label"]
+        self.role_keys[name] = role
         record_activity(name, node, text, self.flow.reportable, cwd=path)
         schema = {"type": "object", "additionalProperties": False,
                   "properties": {field: {"type": "string"} for field in fields}, "required": list(fields)}

@@ -190,6 +190,17 @@ textarea:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 1px
 @keyframes warn { 50% { box-shadow: 0 0 18px rgba(255,197,61,.45); } }
 @keyframes scan { from { left: -40%; } to { left: 100%; } }
 @keyframes blink { 50% { opacity: 0; } }
+/* Pixel buddies: one per role, animated by what its agent is doing. */
+.chip.buddied .t, .chip.buddied .id { margin-right: 40px; }
+.chip.buddied { min-height: 52px; }
+.buddy { position: absolute; top: 6px; right: 6px; width: 36px; height: 36px; image-rendering: pixelated; pointer-events: none; }
+.buddy svg { width: 100%; height: 100%; display: block; shape-rendering: crispEdges; }
+.buddy .f { opacity: 0; }
+.buddy .f:only-child { opacity: 1; }
+@keyframes f2 { 0%, 49.99% { opacity: 1; } 50%, 100% { opacity: 0; } }
+@keyframes f3 { 0%, 33.32% { opacity: 1; } 33.33%, 100% { opacity: 0; } }
+@keyframes f4 { 0%, 24.99% { opacity: 1; } 25%, 100% { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .buddy .f { opacity: 0 !important; } .buddy .f:first-child { opacity: 1 !important; } }
 @media (max-width: 640px) { header, main { padding-left: 16px; padding-right: 16px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
@@ -384,9 +395,205 @@ const BRANCH_BADGES = { running: "trabajando", done: "lista", blocked: "pregunta
 
 function branchChip(f, b) {
   const kind = b.status === "running" ? "working" : b.status === "done" ? "done" : b.status === "blocked" ? "blocked" : "error";
-  return `<button class="chip ${kind} branch${selected === f.id ? " sel" : ""}" data-id="${esc(f.id)}">
+  const pal = b.status === "running" || b.status === "blocked" ? buddy(b.role, activityOf(b.status, b.agent)) : "";
+  return `<button class="chip ${kind} branch${pal ? " buddied" : ""}${selected === f.id ? " sel" : ""}" data-id="${esc(f.id)}">${pal}
     <div class="t">⑂ ${esc(f.title)}</div><div class="id">${esc(f.id)} · ${esc(b.key)}</div>
     ${b.detail ? `<div class="d">${esc(b.detail)}</div>` : ""}${b.agent ? agentLine(b.agent, "agent") : ""}<span class="badge">${BRANCH_BADGES[b.status] || b.status}</span></button>`;
+}
+
+// ---- Pixel buddies -------------------------------------------------------------------------------------------
+// Sprites are 16×16 strings, one character per pixel ('.' is transparent). Each role has a base drawing and, per
+// activity, a few frames that patch it as [x, y, colour] pixels and loop.
+const PALETTE = { K: "#14101f", H: "#6b3f2a", B: "#e8b84a", S: "#f4c39a", C: "#3dff9e", c: "#1fae66", V: "#8b5cff",
+  v: "#5b3cc4", P: "#ff3df2", L: "#4a4f6e", l: "#6c7299", g: "#bfe9ff", G: "#3dff9e", W: "#ffffff", A: "#2ef2ff",
+  b: "#a0703c", R: "#ff4d6d", Y: "#ffc53d", k: "#b5482b", O: "#ff9f43", o: "#c46a1a",
+  N: "#2a3f9e", U: "#3d5afe", u: "#2536a8" };
+const DOTS = (n) => [13, 14, 15].slice(0, n).map((x) => [x, 1, "W"]);
+const QUESTION = (c) => [[13, 0, c], [14, 0, c], [15, 0, c], [15, 1, c], [14, 2, c], [15, 2, c], [14, 4, c]];
+const blink = (eyes) => ["R", "Y"].map((c) => [...eyes, ...QUESTION(c)]);
+// Eyes on row 5 at columns 5 and 10, moved by dx and dy, over the given skin or lens colour.
+const eyesAt = (under, rows = [5]) => (dx = 0, dy = 0) => [...rows.flatMap((y) => [[5, y, under], [10, y, under]]),
+  [5 + dx, 5 + dy, "K"], [10 + dx, 5 + dy, "K"]];
+const LENS = (dx = 0) => [[4, 5, "g"], [5, 5, "g"], [6, 5, "g"], [9, 5, "g"], [10, 5, "g"], [11, 5, "g"], [5 + dx, 5, "K"], [10 + dx, 5, "K"]];
+const EYES = eyesAt("S", [4, 5, 6]);
+// Under a police cap only row 4 is free above the eyes.
+const COP = eyesAt("S", [4, 5]);
+const CAP = ["................", ".....NNNNNN.....", "....NNNYYNNN....", "...KKKKKKKKKK...", "....SSSSSSSS....", "....SKSSSSKS...."];
+const HANDS = (left, right) => [[1, 13, "."], [2, 13, "."], [13, 13, "."], [14, 13, "."], [1, 14, "."], [2, 14, "."], [13, 14, "."], [14, 14, "."],
+  [1, left, "S"], [2, left, "S"], [13, right, "S"], [14, right, "S"]];
+
+const BUDDIES = {
+  // Green hoodie, glasses and a laptop.
+  implementer: {
+    rows: [
+      "................",
+      ".....HHHHHH.....",
+      "....HHHHHHHH....",
+      "....HSSSSSSH....",
+      "...KKKKKKKKKK...",
+      "...KgKgSSgKgK...",
+      "....SSSSSSSS....",
+      ".....SSKKSS.....",
+      "...cCCCCCCCCc...",
+      "..cCCCCCCCCCCc..",
+      "..LLLLLLLLLLLL..",
+      "..LllllllllllL..",
+      "..LllllGGllllL..",
+      "..LllllllllllL..",
+      ".SSLLLLLLLLLLSS.",
+      "..KKKKKKKKKKKK..",
+    ],
+    acts: {
+      edit: [.5, [[...LENS(), ...HANDS(13, 14), [7, 12, "W"]], [...LENS(), ...HANDS(14, 13), [8, 12, "W"]]]],
+      read: [2, [LENS(), LENS(1), LENS(1), LENS()]],
+      run: [1.2, [0, 1, 2, 3].map((n) => [...LENS(), ...Array.from({ length: 10 }, (_, i) => [3 + i, 13, i <= n * 3 ? "A" : "l"])])],
+      search: [1.6, [LENS(-1), LENS(1)]],
+      think: [1.8, [1, 2, 3].map((n) => [...LENS(1), ...DOTS(n)])],
+      blocked: [1, blink(LENS())],
+    },
+  },
+  // Blond hair, violet shirt and a clipboard.
+  planner: {
+    rows: [
+      "................",
+      ".....BBBBBB.....",
+      "....BBBBBBBB....",
+      "....BSSSSSSB....",
+      "....SSSSSSSS....",
+      "....SKSSSSKS....",
+      "....SSSSSSSS....",
+      ".....SSKKSS.....",
+      "...vVVVVVVVVv...",
+      "..vVVVVVVVVVVv..",
+      "..vVbbbLLbbbVv..",
+      "..vVbWWWWWWbVv..",
+      "..vVbWKKKKWbVv..",
+      "..SSbWWWWWWbSS..",
+      "....bWKKKWWb....",
+      "....bbbbbbbb....",
+    ],
+    acts: {
+      edit: [1.6, [0, 1, 2, 3].map((n) => [...EYES(0, 1), ...[6, 7, 8, 9].map((x, i) => [x, 14, i <= n ? "K" : "W"]), [7 + n, 13, "P"]])],
+      read: [2, [EYES(0, 1), EYES(1, 1), EYES(1, 1), EYES(0, 1)]],
+      run: [1.2, [0, 1, 2, 3].map((n) => [...EYES(0, 1), ...[6, 7, 8, 9].map((x, i) => [x, 12, i <= n ? "A" : "K"])])],
+      search: [1.6, [EYES(-1), EYES(1)]],
+      think: [1.8, [1, 2, 3].map((n) => [...EYES(1, -1), ...DOTS(n)])],
+      blocked: [1, blink(EYES())],
+    },
+  },
+  // Magenta beret, orange shirt and a canvas with a screen being drawn.
+  prototyper: {
+    rows: [
+      "......PPPP......",
+      ".....PPPPPPP....",
+      "....kkkkkkkk....",
+      "....kSSSSSSk....",
+      "....SSSSSSSS....",
+      "....SKSSSSKS....",
+      "....SSSSSSSS....",
+      ".....SSKKSS.....",
+      "...oOOOOOOOOo...",
+      "..oOOOOOOOOOOo..",
+      "..oKKKKKKKKKKo..",
+      "...KAAAAAAAAK...",
+      "...KWWWWWWWWK...",
+      "...KWPPWWGGWKSS.",
+      "...KWWWWWWWWK...",
+      "...KKKKKKKKKK...",
+    ],
+    acts: {
+      edit: [1.6, [0, 1, 2, 3].map((n) => [...EYES(0, 1), [5, 13, n > 0 ? "P" : "W"], [6, 13, n > 0 ? "P" : "W"],
+        [9, 13, n > 1 ? "G" : "W"], [10, 13, n > 1 ? "G" : "W"], ...[5, 6, 7, 8, 9, 10].map((x) => [x, 14, n > 2 ? "l" : "W"]),
+        [[6, 13], [10, 13], [9, 14], [11, 12]][n].concat("Y")])],
+      read: [2, [EYES(0, 1), EYES(1, 1), EYES(1, 1), EYES(0, 1)]],
+      run: [1.2, [0, 1, 2, 3].map((n) => [...EYES(0, 1), ...[4, 5, 6, 7, 8, 9, 10, 11].map((x, i) => [x, 14, i < (n + 1) * 2 ? "A" : "W"])])],
+      search: [1.6, [EYES(-1), EYES(1)]],
+      think: [1.8, [1, 2, 3].map((n) => [...EYES(1, -1), ...DOTS(n)])],
+      blocked: [1, blink(EYES())],
+    },
+  },
+  // Police officer with a moustache, a magnifying glass and a ticket book.
+  validator: {
+    rows: [
+      ...CAP,
+      "....SHHHHHHS....",
+      ".....SSSSSS.....",
+      "...uUUUUUUUUu...",
+      "..uUUUUYUUUlll..",
+      "..uUUUUUUUUlgl..",
+      "..uWWWUUUUUlll..",
+      "..uWKWUUUUbUUu..",
+      "..uWWWUUUSUUUu..",
+      "..uSSUUUUUUUUu..",
+      "..uuuuuuuuuuuu..",
+    ],
+    acts: {
+      edit: [1.6, [0, 1, 2, 3].map((n) => [...COP(-1), ...[[3, 13], [4, 13], [5, 13], [3, 12]].slice(0, n + 1).map(([x, y]) => [x, y, "K"])])],
+      read: [2, [COP(), [...COP(1), [12, 10, "W"]], [...COP(1), [12, 10, "W"]], COP()]],
+      run: [1.2, [[...COP(1), [4, 12, "K"]], [...COP(1), [4, 12, "G"], [12, 10, "W"]]]],
+      search: [1.6, [[...COP(-1), [12, 10, "W"]], COP(1)]],
+      think: [1.8, [1, 2, 3].map((n) => [...COP(1), ...DOTS(n)])],
+      blocked: [1, blink(COP())],
+    },
+  },
+  // Police officer with a camera.
+  visual: {
+    rows: [
+      ...CAP,
+      "....SSSSSSSS....",
+      ".....SSKKSS.....",
+      "...uUUUUUUUUu...",
+      "..uUUUUYUUUUUu..",
+      "..uLWLLLLLLLLu..",
+      "..SLLLKKKLLLLS..",
+      "..SLLLKgKLLLLS..",
+      "..uLLLKKKLLLLu..",
+      "..uUUUUUUUUUUu..",
+      "..uuuuuuuuuuuu..",
+    ],
+    acts: {
+      edit: [1.6, [0, 1, 2, 3].map((n) => [...COP(), [7, 12, n % 2 ? "G" : "g"]])],
+      read: [2, [COP(), COP(1), COP(1), COP()]],
+      run: [1.2, [[...COP()], [...COP(), [4, 10, "Y"], [4, 9, "W"], [3, 10, "W"], [5, 10, "W"], [7, 12, "W"]], [...COP()]]],
+      search: [1.6, [COP(-1), COP(1)]],
+      think: [1.8, [1, 2, 3].map((n) => [...COP(1), ...DOTS(n)])],
+      blocked: [1, blink(COP())],
+    },
+  },
+};
+
+function activityOf(status, agent) {
+  if (status === "blocked") return "blocked";
+  if (!agent || Date.now() / 1000 - agent.at > 30) return "think";
+  const verb = (agent.what || "").split(" ")[0];
+  return { Edita: "edit", Lee: "read", Ejecuta: "run", Lanza: "run", Busca: "search", Consulta: "search" }[verb] || "think";
+}
+
+function pixels(rows) {
+  let rects = "";
+  rows.forEach((row, y) => {
+    for (let x = 0; x < row.length;) {
+      const colour = row[x];
+      let end = x;
+      while (end < row.length && row[end] === colour) end++;
+      if (colour !== ".") rects += `<rect x="${x}" y="${y}" width="${end - x}" height="1" fill="${PALETTE[colour]}"/>`;
+      x = end;
+    }
+  });
+  return rects;
+}
+
+function buddy(role, activity) {
+  const sprite = BUDDIES[role];
+  if (!sprite) return "";
+  const [seconds, frames] = sprite.acts[activity];
+  const groups = frames.map((patch, i) => {
+    const rows = sprite.rows.map((row) => row.split(""));
+    patch.forEach(([x, y, colour]) => { if (rows[y] && x >= 0 && x < 16) rows[y][x] = colour; });
+    const style = frames.length > 1 ? ` style="animation: f${frames.length} ${seconds}s step-end infinite; animation-delay: ${-(frames.length - i) % frames.length * seconds / frames.length}s"` : "";
+    return `<g class="f"${style}>${pixels(rows.map((row) => row.join("")))}</g>`;
+  }).join("");
+  return `<span class="buddy" title="${activity}"><svg viewBox="0 0 16 16" aria-hidden="true">${groups}</svg></span>`;
 }
 
 function chip(f) {
@@ -394,7 +601,8 @@ function chip(f) {
   const detail = f.status === "working" ? f.detail : "";
   const deps = (f.depends_on || []).length ? `<div class="deps">${f.depends_on.map((d) =>
     `<span class="dep${d.done ? " ok" : ""}" title="${d.done ? "Integrada" : "Sin terminar"}">${d.done ? "✔" : "⛓"} ${esc(d.id)}</span>`).join("")}</div>` : "";
-  return `<button class="chip ${f.status}${selected === f.id ? " sel" : ""}" data-id="${esc(f.id)}">
+  const pal = f.role && !(f.branches || []).length ? buddy(f.role, activityOf(f.status, f.agent)) : "";
+  return `<button class="chip ${f.status}${pal ? " buddied" : ""}${selected === f.id ? " sel" : ""}" data-id="${esc(f.id)}">${pal}
     <div class="t">${icon}${esc(f.title)}</div><div class="id">${esc(f.id)}</div>
     ${detail ? `<div class="d">${esc(detail)}</div>` : ""}${f.agent ? agentLine(f.agent, "agent") : editing(f, "edit")}${f.quiet ? `<div class="quiet">Sin actividad del agente hace ${f.quiet} min</div>` : ""}${deps}<span class="badge">${BADGES[f.status] || f.status}</span>${f.returned ? `<span class="back" title="${esc(f.reason)}">↺ cambios</span>` : ""}${f.repairs ? `<span class="back repair" title="El validador pidió cambios ${f.repairs} ${f.repairs === 1 ? "vez" : "veces"}">⟳ reparación ${f.repairs}</span>` : ""}</button>`;
 }
