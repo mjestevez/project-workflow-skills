@@ -36,6 +36,9 @@ main { padding: 8px 24px 32px; position: relative; }
 .stack .node .lane { min-height: 60px; max-height: 236px; overflow-y: auto; overscroll-behavior: contain;
   scrollbar-width: thin; scrollbar-color: rgba(139,92,255,.5) transparent; }
 .stack .node .lane > * { flex-shrink: 0; }
+/* The first parallel lane mirrors the second: its orb sits next to the axis and its cards go outwards. */
+.stack > .node:first-child { display: flex; flex-direction: column-reverse; }
+.stack > .node:first-child .node-head { flex-direction: column-reverse; margin: 14px 0 0; }
 .node { position: relative; padding: 0 8px; }
 .node-head { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-bottom: 14px; position: relative; }
 .orb { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--violet);
@@ -189,15 +192,22 @@ textarea:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 1px
 @keyframes blink { 50% { opacity: 0; } }
 /* Vertical layout: the flow runs downwards, parallel lanes sit side by side and cards wrap in rows. */
 .vertical .track { display: flex; flex-direction: column; gap: 30px; min-width: 0 !important; }
-.vertical .stack { flex-direction: row; gap: 16px; }
-.vertical .stack > .node { flex: 1 1 0; min-width: 0; }
-.vertical .node { display: grid; align-content: start; grid-template-columns: 46px minmax(0, 1fr); column-gap: 14px; row-gap: 8px; padding: 0; }
-.vertical .node-head { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 14px; margin: 0; }
-.vertical .label { text-align: left; }
-.vertical .lane, .vertical .stack .node .lane { grid-column: 2; flex-direction: row; flex-wrap: wrap; align-items: flex-start;
-  min-height: 56px; max-height: none; overflow: visible; }
+.vertical .track > .node { display: flex; flex-direction: column; align-items: center; padding: 0; }
+.vertical .track > .node .node-head { margin-bottom: 10px; }
+.vertical .lane, .vertical .stack .node .lane { width: 100%; flex-direction: row; flex-wrap: wrap; justify-content: center;
+  align-items: flex-start; min-height: 56px; max-height: none; overflow: visible; }
 .vertical .lane > * { width: 200px; flex: 0 0 auto; }
-@media (max-width: 640px) { .vertical .stack { flex-direction: column; } .vertical .lane > * { width: 100%; } }
+.vertical .stack { flex-direction: row; gap: 24px; }
+.vertical .stack > .node { flex: 1 1 0; min-width: 0; display: grid; align-content: start; grid-template-columns: 46px minmax(0, 1fr);
+  column-gap: 14px; row-gap: 8px; padding: 0; }
+.vertical .stack > .node .node-head { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 14px; margin: 0; }
+.vertical .stack > .node .label { text-align: left; }
+.vertical .stack > .node .lane { grid-column: 2; justify-content: flex-start; }
+.vertical .stack > .node:first-child { grid-template-columns: minmax(0, 1fr) 46px; }
+.vertical .stack > .node:first-child .node-head { flex-direction: row-reverse; }
+.vertical .stack > .node:first-child .label { text-align: right; }
+.vertical .stack > .node:first-child .lane { grid-column: 1; justify-content: flex-end; }
+@media (max-width: 640px) { .vertical .lane > * { width: 100%; } }
 @media (max-width: 640px) { header, main { padding-left: 16px; padding-right: 16px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
@@ -299,11 +309,22 @@ function renderBoard() {
 function drawWires() {
   const track = $("track");
   track.querySelector(".wires")?.remove();
+  const vertical = document.body.classList.contains("vertical");
+  // Keep the flow on one axis: shift each column so its orb, or the middle of its parallel orbs, lines up.
+  const groups = [...track.children];
+  groups.forEach((group) => { group.style.marginTop = ""; });
+  if (!vertical) {
+    const anchors = groups.map((group) => {
+      const ys = [...group.querySelectorAll(".orb")].map((orb) => { const r = orb.getBoundingClientRect(); return r.top + r.height / 2; });
+      return (Math.min(...ys) + Math.max(...ys)) / 2 - group.getBoundingClientRect().top;
+    });
+    const axis = Math.max(...anchors);
+    groups.forEach((group, i) => { if (axis > anchors[i]) group.style.marginTop = `${axis - anchors[i]}px`; });
+  }
   const box = track.getBoundingClientRect();
   const centre = (orb) => { const r = orb.getBoundingClientRect(); return [r.left + r.width / 2 - box.left, r.top + r.height / 2 - box.top]; };
   const columns = [...track.children].map((column) => [...column.querySelectorAll(".orb")].map(centre));
   let paths = "", dots = "";
-  const vertical = document.body.classList.contains("vertical");
   for (let i = 0; i + 1 < columns.length; i++) {
     const from = columns[i], to = columns[i + 1];
     if (vertical) {
