@@ -260,6 +260,71 @@
     "to": "implementacion",
     "reason": "Reparación {count}: los validadores pidieron cambios"
   },
+  "models": {
+    "default": "standard",
+    "profiles": {
+      "strong": {
+        "codex": {
+          "model": "gpt-6.2-sol",
+          "effort": "high"
+        },
+        "claude": {
+          "model": "opus",
+          "effort": "medium"
+        }
+      },
+      "standard": {
+        "codex": {
+          "model": "gpt-6.2-sol",
+          "effort": "medium"
+        },
+        "claude": {
+          "model": "sonnet",
+          "effort": "high"
+        }
+      },
+      "visual": {
+        "codex": {
+          "model": "gpt-6.1-terra",
+          "effort": "medium"
+        },
+        "claude": {
+          "model": "sonnet",
+          "effort": "high"
+        }
+      },
+      "visual-light": {
+        "codex": {
+          "model": "gpt-6.1-terra",
+          "effort": "low"
+        },
+        "claude": {
+          "model": "sonnet",
+          "effort": "medium"
+        }
+      },
+      "repair": {
+        "codex": {
+          "model": "gpt-6.1-terra",
+          "effort": "medium"
+        },
+        "claude": {
+          "model": "sonnet",
+          "effort": "medium"
+        }
+      },
+      "light": {
+        "codex": {
+          "model": "gpt-6-luna",
+          "effort": "medium"
+        },
+        "claude": {
+          "model": "haiku",
+          "effort": "medium"
+        }
+      }
+    }
+  },
   "roles": {
     "visual": {
       "skill": "feature-visual-validator",
@@ -271,7 +336,8 @@
         "visual"
       ],
       "task_suffix": "Judge it independently: you did not implement it. The task baseline is commit {baseline}.",
-      "result": "outcome: accept (score at least 9 out of 10 and no blocking finding), polish or block. summary: Spanish Markdown in a `### Revisión visual` section: the score as `Nota: N/10`, each criterion with its points, the findings and the screenshots taken. subject: empty. details: on accept or polish, the record for visual-review.md with exactly one `- Score: N/10` line and one verdict line, the criteria and the findings with their fixes; on block, the reason."
+      "result": "outcome: accept (score at least 9 out of 10 and no blocking finding), polish or block. summary: Spanish Markdown in a `### Revisión visual` section: the score as `Nota: N/10`, each criterion with its points, the findings and the screenshots taken. subject: empty. details: on accept or polish, the record for visual-review.md with exactly one `- Score: N/10` line and one verdict line, the criteria and the findings with their fixes; on block, the reason.",
+      "profile": "visual"
     },
     "validator": {
       "skill": "feature-validator",
@@ -283,7 +349,8 @@
         "valid"
       ],
       "task_suffix": "Judge it independently: you did not implement it. The task baseline is commit {baseline}.",
-      "result": "outcome: accept, revise or block. summary: on accept, Spanish Markdown for the user's final review in these sections: `### Qué cambia para el usuario` (what was actually built, in plain words, and any difference from the confirmed client summary), `### Criterios de aceptación` (each criterion with its result) and `### Validación` (verdict, checks rerun and evidence). subject: empty. details: on accept, the validation record for validation.md following the rubric template with exactly one `- Verdict: accept` line; on revise, the repair brief; on block, the blocker."
+      "result": "outcome: accept, revise or block. summary: on accept, Spanish Markdown for the user's final review in these sections: `### Qué cambia para el usuario` (what was actually built, in plain words, and any difference from the confirmed client summary), `### Criterios de aceptación` (each criterion with its result) and `### Validación` (verdict, checks rerun and evidence). subject: empty. details: on accept, the validation record for validation.md following the rubric template with exactly one `- Verdict: accept` line; on revise, the repair brief; on block, the blocker.",
+      "profile": "standard"
     },
     "implementer": {
       "skill": "feature-implementer",
@@ -294,7 +361,8 @@
       "match": [
         "implement"
       ],
-      "result": "outcome: implemented (status implemented, evidence in progress.md), phase (one phase of plan.md done and checked with more pending: status in_progress, the next phase as the next step in progress.md), replan (the delta must change: you never edit feature.md; details has the proposed change, its reason and the options, and application code is left as it is for it) or blocked. summary: Spanish Markdown covering the whole feature so far, not only this round, in these sections: `### Qué se ha hecho a nivel técnico` (components, files and approach), `### Decisiones de implementación` (decisions and deviations from the plan, each with its reason) and `### Cómo probarlo` (command, route and steps). subject: {subject_rule}. details: the reason when replanning or the question when blocked."
+      "result": "outcome: implemented (status implemented, evidence in progress.md), phase (one phase of plan.md done and checked with more pending: status in_progress, the next phase as the next step in progress.md), replan (the delta must change: you never edit feature.md; details has the proposed change, its reason and the options, and application code is left as it is for it) or blocked. summary: Spanish Markdown covering the whole feature so far, not only this round, in these sections: `### Qué se ha hecho a nivel técnico` (components, files and approach), `### Decisiones de implementación` (decisions and deviations from the plan, each with its reason) and `### Cómo probarlo` (command, route and steps). subject: {subject_rule}. details: the reason when replanning or the question when blocked.",
+      "profile": "standard"
     },
     "planner": {
       "skill": "feature-delta",
@@ -306,7 +374,8 @@
         "feature-delta",
         "plan"
       ],
-      "result": "outcome: drafted (feature.md with the delta, client summary and acceptance criteria, before the plan), design (plan.md complete and status specified, stopped at the proposal gate), amended (delta adjusted without changing the agreed behavior and recorded with revision --amend) or blocked. summary: when drafted, Spanish Markdown for the user's review: client summary, acceptance criteria and open points; when design or amended, the `### Decisiones del plan` section with each decision and its reason. subject: {subject_rule}. details: the question when blocked, otherwise empty."
+      "result": "outcome: drafted (feature.md with the delta, client summary and acceptance criteria, before the plan), design (plan.md complete and status specified, stopped at the proposal gate), amended (delta adjusted without changing the agreed behavior and recorded with revision --amend) or blocked. summary: when drafted, Spanish Markdown for the user's review: client summary, acceptance criteria and open points; when design or amended, the `### Decisiones del plan` section with each decision and its reason. subject: {subject_rule}. details: the question when blocked, otherwise empty.",
+      "profile": "standard"
     },
     "prototyper": {
       "skill": "feature-prototyper",
@@ -316,7 +385,8 @@
       "match": [
         "prototyp"
       ],
-      "result": "outcome: done or blocked. summary: Spanish Markdown in a `### Prototipo` section: screens, states and sizes shown, design decisions and what is approximate. subject: empty. details: the question when blocked, otherwise empty."
+      "result": "outcome: done or blocked. summary: Spanish Markdown in a `### Prototipo` section: screens, states and sizes shown, design decisions and what is approximate. subject: empty. details: the question when blocked, otherwise empty.",
+      "profile": "visual"
     }
   },
   "review": [
@@ -434,6 +504,7 @@
       "role": "planner",
       "node": "plan",
       "text": "Prepara el plan",
+      "profile": "strong",
       "fresh": true,
       "task": "Write only the plan part of the feature: plan.md from the delta in feature.md and, for a visual feature, the prototype in docs/features/<id>/prototype/. Then set the status to specified and stop at the proposal gate, recording the pending review in progress.md.",
       "on": {
@@ -648,6 +719,7 @@
       "role": "validator",
       "node": "validacion",
       "text": "Revalida lo que falló: ronda {repairs}",
+      "profile": "light",
       "task": "Revalidate the feature after a repair instead of reviewing it all again. Findings of the last validation: {code_findings}. Files the repair changed: {changed_code}. Check those findings, run the standard automated gate and the scenarios those files touch, and return the validation record with this round added. When the findings are none, the repair answered the visual review: run the gate and those scenarios only.",
       "on": {
         "accept": {
@@ -685,6 +757,7 @@
       "role": "visual",
       "node": "visual",
       "text": "Revisa de nuevo las pantallas",
+      "profile": "visual-light",
       "task": "Review the screens again after a repair. Findings of the last visual review: {look_findings}. Files the repair changed: {changed_look}. Capture again only the screens and states with findings and those the changed files affect, keep the score of the rest from visual-review.md, compare them with the approved prototype and return your verdict with the whole record. When the findings are none, the visual review has not run in this stage yet: do the full review.",
       "on": {
         "accept": {
@@ -726,6 +799,7 @@
       "role": "implementer",
       "node": "reparacion",
       "text": "Repara: ronda {repairs}",
+      "profile": "repair",
       "avatar": "mechanic",
       "task": "The validators asked for changes. Apply this repair brief and set the status to implemented again: {details}",
       "on": {

@@ -38,6 +38,8 @@ ACTIVITY_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*(?:--[a-z0-9]+(?:-[a-z0-9]+)*
 RESULT_FIELDS = ("stage", "summary", "subject")
 IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
 QUIET_AFTER = 300
+# Reasoning effort levels a model profile may ask for; Codex and Claude Code accept the same names.
+EFFORTS = ("low", "medium", "high", "xhigh", "max")
 # Subscription quota: no agent session starts while a window is at or above this percent (--pause-at). The board
 # reads the quota this often while an agent works and rechecks a pause this often.
 PAUSE_AT = 95
@@ -339,7 +341,7 @@ def opencode_environment(protect):
 
 
 def execute(executor, prompt, schema, path, timeout, log, title="Feature board", resume=None, fields=RESULT_FIELDS,
-            protect=None):
+            protect=None, model=None):
     """Run one agent session, new or resumed, and return its result object and session ID.
 
     Sessions get the same access as the board's own process: no sandbox and no approval prompts, so they can run
@@ -351,6 +353,10 @@ def execute(executor, prompt, schema, path, timeout, log, title="Feature board",
             answer = Path(temporary) / "answer.json"
             schema_file.write_text(json.dumps(schema), encoding="utf-8")
             output_args = ["--json", "--output-schema", str(schema_file), "--output-last-message", str(answer)]
+            # The step's model profile: a model and a reasoning effort, as config overrides valid when resuming too.
+            if model:
+                output_args += ["-c", f'model="{model["model"]}"']
+                output_args += ["-c", f'model_reasoning_effort="{model["effort"]}"'] if model.get("effort") else []
             args = (["resume", *output_args, "-c", 'sandbox_mode="danger-full-access"', resume, "-"] if resume
                     else [*output_args, "--sandbox", "danger-full-access", "-"])
             output = stream(["codex", "--ask-for-approval", "never", "exec", *args],
@@ -366,8 +372,10 @@ def execute(executor, prompt, schema, path, timeout, log, title="Feature board",
         nested = protect and Path(path).resolve().is_relative_to(Path(protect).resolve())
         guard = (["--settings", json.dumps({"permissions": {"deny": [edit_rule(protect)]}})]
                  if protect and not nested else [])
-        output = stream(["claude", "-p", "--permission-mode", "bypassPermissions", *guard, "--output-format", "stream-json",
-                         "--verbose",
+        chosen = (["--model", model["model"]] + (["--effort", model["effort"]] if model.get("effort") else [])
+                  if model else [])
+        output = stream(["claude", "-p", "--permission-mode", "bypassPermissions", *guard, *chosen,
+                         "--output-format", "stream-json", "--verbose",
                          "--json-schema", json.dumps(schema), "--resume" if resume else "--session-id", session],
                         path, timeout, log, stdin=prompt)
         result = [event for event in json_lines(output) if event.get("type") == "result"]
@@ -439,6 +447,9 @@ class Flow:
         self.close, self.rules = data.get("close"), data.get("rules", "")
         self.protected, self.edits = data.get("protected", []), data.get("edits", {})
         self.parallels = data.get("parallel", {})
+        # Model profiles: a model and an effort per executor, chosen by each role or step.
+        self.models = data.get("models") or {}
+        self.profiles = self.models.get("profiles", {})
         self.link_blocks(path)
         source = (self.repair or {}).get("from")
         # The nodes a repair can start from: one, or several when more than one validator can ask for changes.
@@ -511,6 +522,14 @@ class Flow:
             and isinstance(role.get("result"), str) for role in self.roles.values()),
              "each role needs skill, label and result")
         need("diagnostician" not in self.roles, "diagnostician is the board's own role")
+        need(isinstance(self.profiles, dict) and all(
+            isinstance(profile, dict) and all(
+                isinstance(choice, dict) and isinstance(choice.get("model"), str) and choice["model"]
+                and choice.get("effort", "medium") in EFFORTS for choice in profile.values())
+            for profile in self.profiles.values()), f"model profiles need a model and an effort in {', '.join(EFFORTS)} per executor")
+        need(self.models.get("default") in (None, *self.profiles), "models.default must name a profile")
+        for name, role in self.roles.items():
+            need(role.get("profile") in (None, *self.profiles), f"role {name} names an unknown model profile")
         for name, role in self.roles.items():
             need(role.get("avatar", "robot") in AVATARS, f"role {name} has an unknown avatar; use one of {', '.join(AVATARS)}")
         reportable = {node["id"] for node in self.nodes if node["kind"] == "work"} | (
@@ -520,6 +539,7 @@ class Flow:
         for name, step in self.steps.items():
             need(step.get("role") in self.roles, f"step {name} names an unknown role")
             need(step.get("avatar", "robot") in AVATARS, f"step {name} has an unknown avatar; use one of {', '.join(AVATARS)}")
+            need(step.get("profile") in (None, *self.profiles), f"step {name} names an unknown model profile")
             need(step.get("node") in reportable, f"step {name} must run on a work node")
             need(all(isinstance(step.get(key), str) for key in ("task", "text")), f"step {name} needs task and text")
             need(isinstance(step.get("on"), dict) and step["on"], f"step {name} needs its outcomes in on")
@@ -751,6 +771,27 @@ class Flow:
     def node_of(self, step):
         node = self.steps[step]["node"]
         return self.repair_shown if self.repair and node == self.repair["node"] else node
+
+    def model(self, profile, executor):
+        """The model and effort a profile gives an executor, or None to leave the executor's own default."""
+        return self.profiles.get(profile or self.models.get("default"), {}).get(executor)
+
+    def override_models(self, path):
+        """Replace profiles, or one executor's choice in them, from a JSON file with the manifest's models shape."""
+        data = read_json(path)
+        require(isinstance(data, dict) and isinstance(data.get("profiles", {}), dict),
+                f"{path}: needs profiles, as in the manifest's models")
+        for name, profile in data.get("profiles", {}).items():
+            require(isinstance(profile, dict), f"{path}: profile {name} must be an object")
+            for executor, choice in profile.items():
+                require(isinstance(choice, dict) and choice.get("effort", "medium") in EFFORTS
+                        and isinstance(choice.get("model", ""), str),
+                        f"{path}: {name}.{executor} needs a model and an effort in {', '.join(EFFORTS)}")
+                self.profiles.setdefault(name, {})[executor] = {**self.profiles.get(name, {}).get(executor, {}), **choice}
+        if data.get("default"):
+            require(data["default"] in self.profiles, f"{path}: default names an unknown profile")
+            self.models["default"] = data["default"]
+        self.models["profiles"] = self.profiles
 
     def closes(self, action):
         return action == "integrate" or self.actions.get(action, {}).get("close", False)
@@ -1036,6 +1077,9 @@ class Board:
         self.on_close = None
         self.pool = ThreadPoolExecutor(max_workers=args.jobs)
         self.pause_at = getattr(args, "pause_at", PAUSE_AT)
+        if getattr(args, "models", None):
+            self.flow.override_models(args.models)
+        self.model_view = {}
         self.codex_home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
         # The executor's last quota reading, shared by every item, and the user's choices about it per item.
         self.quota = None
@@ -1156,6 +1200,7 @@ class Board:
                 "branches": self.branch_view(state), **self.agent_view(state),
                 "avatar": self.avatars.get(state["id"]) if running or status == "blocked" else None,
                 "options": options, "paused_until": (state.get("paused") or {}).get("until"),
+                "model": self.model_view.get(state["id"]) if running else None,
                 "quota_notice": self.notices.get(state["id"], "") if running else "",
             })
         by_id = {entry["id"]: entry for entry in entries}
@@ -1623,7 +1668,7 @@ class Board:
             result, _ = self.agent_session(state, log, lambda: execute(
                 self.args.executor, prompt, schema, Path(state["path"]), self.args.timeout, log,
                 f'Feature board · {state["id"]} · {role}', resume=sessions[role]["id"], fields=("subject",),
-                protect=self.root))
+                protect=self.root, model=self.flow.model(sessions[role].get("profile"), self.args.executor)))
         except (WorkflowError, OSError, subprocess.SubprocessError, ValueError) as error:
             raise WorkflowError(f"{message}. No se pudo pedir la corrección: {error}") from error
         subject = clean_subject(result.get("subject") if isinstance(result, dict) else "", self.flow.subject.get("pattern"))
@@ -1690,7 +1735,7 @@ class Board:
             note = run.get("shared_note", "")
             result = self.role(state, step["role"], prompt, step["node"], fill(step["text"], **values),
                                branch=branch, cwd=path, extra=self.flow.extra_fields.get(name, []),
-                               fresh=step.get("fresh", False), avatar=step.get("avatar"))
+                               fresh=step.get("fresh", False), avatar=step.get("avatar"), profile=step.get("profile"))
             move = step["on"].get(result["outcome"])
             require(move, f'El {self.flow.label(step["role"]).lower()} terminó en «{result["outcome"]}», '
                           f"que el paso {name} no admite")
@@ -2023,7 +2068,8 @@ class Board:
         # Boards started before contract 3 kept the validated revision under "validation".
         return state.get("records") or ({"validation": state["validation"]} if state.get("validation") else {})
 
-    def role(self, state, role, task, node, text, branch=None, cwd=None, extra=(), fresh=False, avatar=None):
+    def role(self, state, role, task, node, text, branch=None, cwd=None, extra=(), fresh=False, avatar=None,
+             profile=None):
         """Run one role in its own session, resuming its previous one unless the role is fresh.
 
         In a parallel branch the role works in the branch's worktree with a session and a log of its own."""
@@ -2036,6 +2082,10 @@ class Board:
             sessions = state.setdefault("sessions", {})
         previous = sessions.get(session_key) if not (spec.get("fresh") or fresh) else None
         resume = previous["id"] if previous and previous.get("uses", 0) < REUSE_LIMIT else None
+        # A resumed session keeps the model it started with: changing it would resend the whole context uncached.
+        profile = (previous.get("profile") if resume and "profile" in previous else None) or profile or spec.get("profile")
+        model = self.flow.model(profile, self.args.executor)
+        self.model_view[name] = f'{model["model"]} · {model.get("effort", "")}'.rstrip(" ·") if model else None
         if spec.get("task_suffix"):
             task += " " + fill(spec["task_suffix"], baseline=state.get("initial_head"))
         self.roles[name] = spec["label"]
@@ -2048,7 +2098,7 @@ class Board:
             self.args.executor, role_prompt(state, role, task, bool(resume), self.flow, path,
                                             state["parallel"]["branches"][branch]["branch"] if branch else None),
             schema, path, self.args.timeout, log, f"Feature board · {name} · {role}", resume=resume, fields=fields,
-            protect=self.root))
+            protect=self.root, model=model))
         for field in OPTIONAL_FIELDS & set(fields):
             result.setdefault(field, "")
         require(all(isinstance(result.get(field), str) for field in fields),
@@ -2067,7 +2117,7 @@ class Board:
                 for move in self.flow.moves(step))):
             uses = previous.get("uses", 0) + 1 if resume and previous.get("id") == session else 1
             with self.saving:
-                sessions[session_key] = {"id": session, "uses": uses}
+                sessions[session_key] = {"id": session, "uses": uses, "profile": profile}
                 self.save(state)
         return result
 
@@ -2549,6 +2599,8 @@ def open_board(args):
                    "--workflow", str(args.workflow.resolve())]
         if args.worktrees:
             options += ["--worktrees", str(args.worktrees.resolve())]
+        if args.models:
+            options += ["--models", str(args.models.resolve())]
         if args.push:
             options.append("--push")
         platform = ({"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP}
@@ -2625,6 +2677,8 @@ def main():
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--agents", type=int, default=4, help="Parallel branches running at once on the board")
     parser.add_argument("--timeout", type=int, default=3600)
+    parser.add_argument("--models", type=Path,
+                        help="JSON file that replaces model profiles of the manifest, with its models shape")
     parser.add_argument("--pause-at", type=int, default=PAUSE_AT,
                         help="Pause agent sessions while the executor's quota is at or above this percent")
     parser.add_argument("--port", type=int, default=0)

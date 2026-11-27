@@ -17,6 +17,7 @@ python3 /path/to/feature-board/scripts/feature-board.py --workflow /path/to/feat
 - `--worktrees`: folder for the feature worktrees. Defaults to a sibling folder named after the checkout with a `-worktrees` suffix.
 - `--jobs` (2), `--agents` (4) and `--timeout` (3600 s) limit concurrent stages, parallel branches across the board and the duration of each stage.
 - `--pause-at` (95) is the quota percent at which the board pauses agent sessions (see *Quota pause*).
+- `--models` takes a JSON file with the manifest's `models` shape that replaces profiles, or one executor's model or effort in them, without editing the manifest: `{"profiles": {"light": {"codex": {"model": "gpt-reserve"}}}}`. Each step runs with its profile's model and effort (`codex exec -c model=… -c model_reasoning_effort=…`, `claude -p --model … --effort …`), and the card shows them while it works.
 - `--browser`: also open the board in the system browser.
 
 `open` starts the server in the background when needed and prints JSON with the URL and its access token, the PID and the log path. Show the URL in the host's built-in browser when there is one, such as the Claude desktop browser pane. Otherwise pass `--browser`. A running board keeps its startup settings; run `stop` and `open` again to change them.

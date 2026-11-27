@@ -471,7 +471,7 @@ class BoardTest(BoardCase):
                 status(path, "implemented")
             return write
 
-        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None):
+        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None):
             role = title.rsplit(" · ", 1)[1]
             expected, outcome, write, details = script.pop(0)
             self.assertEqual(role, expected)
@@ -545,8 +545,9 @@ class BoardTest(BoardCase):
         self.assertIn("Revalidate the feature after a repair", calls[5][2])
         self.assertIn("Findings of the last validation: Fix the label.", calls[5][2])
         self.assertIn("Files the repair changed: app.txt.", calls[5][2])
-        self.assertEqual(state["sessions"]["planner"], {"id": "planner-2", "uses": 3})
-        self.assertEqual(state["sessions"]["implementer"], {"id": "implementer-11", "uses": 1})
+        # The plan's session keeps its strong model when the planner resumes it to replan.
+        self.assertEqual(state["sessions"]["planner"], {"id": "planner-2", "uses": 3, "profile": "strong"})
+        self.assertEqual(state["sessions"]["implementer"], {"id": "implementer-11", "uses": 1, "profile": "standard"})
         self.assertNotIn("validator", state["sessions"])
 
     def run_phases(self, outcomes):
@@ -556,7 +557,7 @@ class BoardTest(BoardCase):
             + [("implementer", outcome) for outcome in outcomes] \
             + [("validator", "accept")]
 
-        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None):
+        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None):
             role = title.rsplit(" · ", 1)[1]
             expected, outcome = script.pop(0)
             self.assertEqual(role, expected)
@@ -683,12 +684,71 @@ class BoardTest(BoardCase):
         with self.assertRaises(board_module.WorkflowError):
             self.board.quota_choice("example", "stop")
 
+    def test_each_step_runs_with_its_model_profile(self):
+        self.board.register("example")
+        state = self.board.load("example")
+        models = []
+
+        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None):
+            role = title.rsplit(" · ", 1)[1]
+            models.append((role, resume, model))
+            outcome = {"planner": "design", "prototyper": "done"}.get(role, "accept")
+            return {"outcome": outcome, "summary": "", "subject": "", "details": ""}, "session-1"
+
+        with patch.object(board_module, "execute", side_effect=fake):
+            self.board.role(state, "planner", "Plan it.", "plan", "Prepara", profile="strong")
+            self.assertEqual(self.board.model_view["example"], "gpt-6.2-sol · high")
+            self.board.role(state, "planner", "Replan it.", "delta", "Revisa")
+            self.board.role(state, "validator", "Recheck it.", "validacion", "Revalida", profile="light")
+            self.board.role(state, "validator", "Validate it.", "validacion", "Valida")
+            self.board.role(state, "visual", "Look at it.", "visual", "Revisa")
+            override = Path(self.temporary.name) / "models.json"
+            override.write_text(json.dumps({"profiles": {"light": {"codex": {"model": "gpt-reserve"}}}}), encoding="utf-8")
+            self.board.flow.override_models(override)
+            self.board.role(state, "validator", "Recheck it.", "validacion", "Revalida", profile="light")
+            self.board.args.executor = "claude"
+            self.board.role(state, "prototyper", "Draw it.", "prototipo", "Prepara")
+        self.assertEqual(models, [
+            ("planner", None, {"model": "gpt-6.2-sol", "effort": "high"}),
+            ("planner", "session-1", {"model": "gpt-6.2-sol", "effort": "high"}),
+            ("validator", None, {"model": "gpt-6-luna", "effort": "medium"}),
+            ("validator", None, {"model": "gpt-6.2-sol", "effort": "medium"}),
+            ("visual", None, {"model": "gpt-6.1-terra", "effort": "medium"}),
+            ("validator", None, {"model": "gpt-reserve", "effort": "medium"}),
+            ("prototyper", None, {"model": "sonnet", "effort": "high"})])
+
+    def test_executors_receive_the_model_and_effort(self):
+        seen = []
+
+        def stream(args, cwd, timeout, log, stdin=None, env=None):
+            seen.append(args)
+            if args[0] == "codex":
+                Path(args[args.index("--output-last-message") + 1]).write_text('{"subject": "x"}', encoding="utf-8")
+                return '{"type": "thread.started", "thread_id": "t1"}\n'
+            return json.dumps({"type": "result", "structured_output": {"subject": "x"}, "session_id": "c1"}) + "\n"
+
+        log = Path(self.temporary.name) / "log.jsonl"
+        choice = {"model": "gpt-6.1-terra", "effort": "low"}
+        with patch.object(board_module, "stream", side_effect=stream):
+            board_module.execute("codex", "Hi", {}, self.root, 60, log, fields=("subject",), model=choice)
+            board_module.execute("codex", "Hi", {}, self.root, 60, log, resume="t1", fields=("subject",), model=choice)
+            board_module.execute("claude", "Hi", {}, self.root, 60, log, fields=("subject",),
+                                 model={"model": "haiku", "effort": "medium"})
+            board_module.execute("codex", "Hi", {}, self.root, 60, log, fields=("subject",))
+        for args in seen[:2]:
+            self.assertIn('model="gpt-6.1-terra"', args)
+            self.assertIn('model_reasoning_effort="low"', args)
+        self.assertEqual(seen[1][seen[1].index("exec") + 1], "resume")
+        claude = seen[2]
+        self.assertEqual(claude[claude.index("--model") + 1:claude.index("--model") + 4], ["haiku", "--effort", "medium"])
+        self.assertFalse(any("model=" in part for part in seen[3]))
+
     def test_a_fresh_role_still_corrects_its_rejected_subject(self):
         self.board.register("example")
         state = self.board.load("example")
         calls = []
 
-        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None):
+        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None):
             calls.append((resume, prompt))
             if fields == ("subject",):
                 return {"subject": "feat(app): add the label"}, resume
@@ -731,7 +791,7 @@ class BoardTest(BoardCase):
         (path / "docs/features/example/feature.md").write_text(SPEC_DELTA, encoding="utf-8")
         roles = []
 
-        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None):
+        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None):
             role = title.rsplit(" · ", 1)[1]
             roles.append((role, prompt))
             outcome = {"validator": "accept", "auditor": "clean"}[role]
@@ -762,6 +822,8 @@ class BoardTest(BoardCase):
                                 (lambda data: data["steps"]["validate"]["on"]["revise"].update(mark=7), "mark needs a name"),
                                 (lambda data: data["nodes"][2]["branch"].update(after="prototipo"), "branch prototipo needs after"),
                                 (lambda data: data["steps"]["repair"].update(avatar="pirate"), "step repair has an unknown avatar"),
+                                (lambda data: data["steps"]["repair"].update(profile="cheap"), "step repair names an unknown model profile"),
+                                (lambda data: data["models"]["profiles"]["light"]["codex"].update(effort="huge"), "model profiles need"),
                                 (lambda data: data["roles"]["planner"].update(avatar="pirate"), "unknown avatar")):
             data = json.loads(json.dumps(manifest))
             change(data)
@@ -855,7 +917,7 @@ class VisualFlowTest(BoardCase):
             entries[0]["areas"] = ["example"]
             self.write_index(entries, path)
 
-        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None):
+        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None):
             role, path = title.rsplit(" · ", 1)[1], Path(path)
             calls.append((role, prompt))
             folder = path / "docs/features/example"
@@ -1130,7 +1192,7 @@ class OtherFlowTest(unittest.TestCase):
                          [("intro", "Intro", "cola", "ready")])
         prompts = []
 
-        def write(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None):
+        def write(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None):
             prompts.append(prompt)
             path = Path(path)
             text = "Hello there, reader\n" if len(prompts) == 1 else "Hello, reader\n"
@@ -1161,7 +1223,7 @@ class OtherFlowTest(unittest.TestCase):
         self.assertEqual(board_module.command("git", "branch", "--list", "doc/intro", cwd=self.root), "")
 
     def test_only_the_close_may_change_protected_paths(self):
-        def write(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None):
+        def write(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None):
             path = Path(path)
             (path / "published").mkdir()
             (path / "published/intro.md").write_text("Too soon\n", encoding="utf-8")
@@ -1210,7 +1272,7 @@ class ParallelTest(OtherFlowTest):
         self.board.flow = board_module.Flow(flow)
 
     def fake(self, calls, behave):
-        def run(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None):
+        def run(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None):
             name, role = title.split(" · ")[1:]
             calls.append((name, role, prompt, Path(path)))
             if role == "lead":
@@ -1378,7 +1440,7 @@ class VerdictTest(OtherFlowTest):
         board_module.command("git", "commit", "-qam", "Describe the intro", cwd=self.root)
 
     def fake(self, calls, verdicts):
-        def run(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None):
+        def run(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None):
             name, role = title.split(" · ")[1:]
             calls.append((role, prompt))
             path = Path(path)
