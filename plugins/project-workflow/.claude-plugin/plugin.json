@@ -1,6 +1,6 @@
 {
   "name": "project-workflow",
-  "version": "0.5.33",
+  "version": "0.6.0",
   "description": "Guide project discovery, prepare a minimal harness, and plan, implement and independently validate one feature at a time.",
   "author": {
     "name": "mjestevez"
