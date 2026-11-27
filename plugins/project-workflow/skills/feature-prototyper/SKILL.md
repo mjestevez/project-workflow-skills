@@ -17,7 +17,7 @@ Use a synchronous dialog for workflow questions that need a user decision: `requ
 
 Resolve project files from the target repository and references from the installed skill. Resolve ../<skill>/ from the packaged sibling skills. Pass absolute project and skill paths when delegating. Clarify an ambiguous target before writing. In generated project instructions, refer to installed skills by name or resolved path.
 
-Use this skill, as a UI/UX expert, for a feature whose index entry has `visual: true`. It shows the user how the product will look once the feature is built, close enough to the real app that the user can approve it and the visual validator can later compare the implementation with it. It runs beside `feature-delta`, from the scope agreed in `feature-propose`, so it does not wait for the delta.
+Use this skill, as a UI/UX expert, for a feature whose index entry has `visual: true`. It shows the user how the product will look once the feature is built, close enough to the real app that the user can approve it and the visual validator can later compare the implementation with it. It runs after the delta part of `feature-delta` and before its plan, from the scope agreed in `feature-propose` and that delta; the plan then points to the prototype as the visual target.
 
 All paths are relative to the repository root.
 
@@ -32,7 +32,7 @@ All paths are relative to the repository root.
 
 1. `AGENTS.md`
 2. The selected entry from `select flow <id>` of the workflow CLI (`../feature-flow/scripts/workflow.py`).
-3. `docs/features/<id>/feature.md`: summary, motivation and, above all, the **Agreed Scope**, which names what the user can do, the cases that matter and the screens; the delta may still be in progress. Also the last `progress.md` entry.
+3. `docs/features/<id>/feature.md`: summary, motivation and, above all, the **Agreed Scope**, which names what the user can do, the cases that matter and the screens, and the delta with its scenarios; `plan.md` does not exist yet. Also the last `progress.md` entry.
 4. `DESIGN.md`, `CONTEXT.md` and `docs/design/` when present.
 5. The application code of the affected screens: layout, components, copy, styles and tokens.
 

@@ -19,8 +19,8 @@ Resolve project files from the target repository and references from the install
 
 Use this skill to let the main agent coordinate the roles of one feature:
 
-- `planner` runs `feature-delta` (delta, acceptance criteria, plan).
-- `prototyper` runs `feature-prototyper` (prototype of a visual feature), beside the planner.
+- `planner` runs `feature-delta`: first the delta and acceptance criteria, later the plan.
+- `prototyper` runs `feature-prototyper` (prototype of a visual feature), between the delta and the plan.
 - `implementer` runs `feature-implementer`.
 - `validator` runs `feature-validator`.
 - `visual validator` runs `feature-visual-validator` (screens of a visual feature against the prototype), beside the validator.
@@ -39,11 +39,11 @@ In this session, follow the rest of this skill.
 
 ## Hard Rules
 
-- Work on one feature per orchestrator. Only the planner and the prototyper, and the two validators, run in parallel for the same feature. Independent features can run in separate worktrees on the feature board.
+- Work on one feature per orchestrator, one role at a time. Independent features can run in separate worktrees on the feature board.
 - Do not skip roles unless the required artifact already exists and is current.
 - Do not do a role's work in the main agent. Delegate every role to its subagent and do not read application code or run builds in the orchestrator, so its context stays small.
 - `implemented` is not accepted: it means the implementer self-verified. Closing requires validator `accept`, for a visual feature a visual review, and explicit user approval of the reviewed implementation.
-- `revise` or `polish` → send the repair briefs back to `implementer`, then both validators again for the same feature.
+- `revise` or `polish` → send the repair brief back to `implementer`, then validate again: the validator, and for a visual feature the visual validator after its accept.
 - `block` → stop and report the blocker.
 - Subagents never commit, never close features and never edit `docs/specs/`. The orchestrator owns closing, verified local commit checkpoints and final publication.
 - Follow the applicable Git delivery policy after acceptance and closing. With `work-standards`, push automatically only after final checks; without a configured push policy, require an explicit user request.
@@ -63,12 +63,12 @@ Run `select flow [id]`. If it returns `resume_close`, use [closing.md](reference
 
 ## Role Selection
 
-`select flow [id]` returns in `next` the roles to run and the reason, from the status and the files: `propose`, `planner` and/or `prototyper`, `proposal` (the gate), `implementer`, `validator` and/or `visual`, `review` (verdicts recorded: reuse them only if they still match the implementation), or nothing for `done` and `blocked`. Resume a pending visual review or a requested revision recorded in the latest `progress.md` entry first, and send a stale plan back to the planner. The rules it applies:
+`select flow [id]` returns in `next` the roles to run and the reason, from the status and the files: `propose`, `planner`, `prototyper`, `proposal` (the gate), `implementer`, `validator`, `visual`, `review` (verdicts recorded: reuse them only if they still match the implementation), or nothing for `done` and `blocked`. Resume a pending visual review or a requested revision recorded in the latest `progress.md` entry first, and send a stale plan back to the planner. The rules it applies:
 
 - No `visual` field in the entry → settle it with `feature-propose` first.
-- `draft`, or `feature.md` without delta, or no `plan.md`, or the plan is stale → `planner`, with the `prototyper` for a visual feature without a current prototype.
+- `feature.md` without delta or client summary → `planner` for the delta; then, for a visual feature without a current prototype, `prototyper`; then, while there is no `plan.md`, the status is not `specified` or the plan is stale, `planner` for the plan.
 - `specified` or `in_progress` → `implementer`.
-- `implemented` → reuse a current validator acceptance and visual review to resume the final review or close; otherwise run the validators.
+- `implemented` → reuse a current validator acceptance and visual review to resume the final review or close; otherwise the validator, and for a visual feature the visual validator once the validator accepts.
 - `done` → report that it is closed; select the next feature if the user asked to continue.
 - `blocked` → report the reason from `progress.md` and stop.
 
@@ -76,17 +76,17 @@ Run `select flow [id]`. If it returns `resume_close`, use [closing.md](reference
 
 Launch the subagents configured for the active runtime for each role. If none are configured, launch a general-purpose subagent instructed to follow the role's skill (`../<skill>/SKILL.md`).
 
-Use fresh validators independent from the implementation agent. Launch the planner and prototyper together, and the validator and visual validator together. Resolve the packaged role skill path before delegation. If the runtime cannot launch independent subagents, stop and explain the requirement; the individual skills remain usable directly.
+Use fresh validators independent from the implementation agent. Launch one role at a time: planner for the delta, prototyper, planner for the plan in a new subagent, and after implementation the validator and then the visual validator. Resolve the packaged role skill path before delegation. If the runtime cannot launch independent subagents, stop and explain the requirement; the individual skills remain usable directly.
 
 Send only dynamic handoff context: repository path, feature id, role, the feature folder path, the validator's repair brief when applicable, the task baseline revision, any verified local task commit, expected existing task changes, applicable project exceptions and the expected output summary. Do not duplicate the role instructions here.
 
 ## Orchestration Loop
 
-- **Until-accepted (default)**: planner (with prototyper) → proposal gate → implementer → validator (with visual validator) → final review, then close. Pause for pending user decisions, `block`, or a subagent that cannot continue.
-- **Proposal gate**: follow [confirmation.md](../feature-delta/references/confirmation.md). The planner writes the delta, client summary and plan; present them, with the prototype of a visual feature, for one approval. Route corrections back to the planner or the prototyper and wait for the updated artifacts before presenting them again. Record the approval for that revision before implementing. Resolve any open functional question before requesting approval.
+- **Until-accepted (default)**: planner (delta) → prototyper (visual feature) → planner (plan) → proposal gate → implementer → validator → visual validator (visual feature) → final review, then close. Pause for pending user decisions, `block`, or a subagent that cannot continue.
+- **Proposal gate**: follow [confirmation.md](../feature-delta/references/confirmation.md). The planner writes the delta, client summary and plan; present them, with the prototype of a visual feature, for one approval. Route corrections back through the planner (delta), the prototyper and the planner (plan), each updating only what the feedback changes, and wait for the updated artifacts before presenting them again. Record the approval for that revision before implementing. Resolve any open functional question before requesting approval.
 - **Visual review**: for a visual feature, follow `references/visual-review.md`: the prototype before implementation and the visual validator after it. Closing deletes the prototype and screenshots.
 - **Delta change**: when the implementer reports that the delta must change, send it to the planner. If the planner amends it without changing the agreed behavior, resume the implementer; otherwise present the revised summary for confirmation.
-- **Repair loop**: on `revise` or `polish`, implementer with the repair briefs, then fresh validators; after three `polish` rounds go to the final review with the score. When the runtime can resume subagents, continue the same implementer instead of launching a new one, up to three rounds; likewise continue the same planner when a design revision sends feedback back to it. Never resume a validator or visual validator.
+- **Repair loop**: on `revise` or `polish`, a new implementer subagent with the repair brief, then fresh validators in the same order; after three `polish` rounds go to the final review with the score. A new implementer resumes from `progress.md`, so it does not resend a long session's context. Continue the same planner when a design revision sends feedback back to it. Never resume a validator or visual validator.
 - **One-step**: run only the next required role when the user asks for a single step, dry run, preview or next-role-only execution.
 - **Next feature**: after closing, select the next feature and report its next role; do not start it unless asked.
 

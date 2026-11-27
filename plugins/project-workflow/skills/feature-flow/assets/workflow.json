@@ -2,7 +2,7 @@
   "contract": 5,
   "ui": {
     "title": "Feature flow",
-    "ready": "Lista para empezar. El planner preparará el delta y el plan y, si tiene cambios visibles, el prototipista un prototipo."
+    "ready": "Lista para empezar. El planner preparará el delta, el prototipista un prototipo si tiene cambios visibles y, después, el planner el plan."
   },
   "items": {
     "index": "docs/features/feature_list.json",
@@ -141,17 +141,21 @@
     },
     {
       "id": "delta",
-      "label": "Delta y plan",
+      "label": "Delta",
       "kind": "work",
-      "icon": "<path d=\"M4 20h16M7 16l5-11 5 11\"/>",
-      "lane": "design"
+      "icon": "<path d=\"M4 20h16M7 16l5-11 5 11\"/>"
     },
     {
       "id": "prototipo",
       "label": "Prototipo",
       "kind": "work",
-      "lane": "design",
       "icon": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"14\" rx=\"2\"/><path d=\"M3 9h18M8 21h8\"/>"
+    },
+    {
+      "id": "plan",
+      "label": "Plan",
+      "kind": "work",
+      "icon": "<path d=\"M9 6h11M9 12h11M9 18h11\"/><path d=\"M4 6h.01M4 12h.01M4 18h.01\"/>"
     },
     {
       "id": "aprobacion",
@@ -180,14 +184,12 @@
       "icon": "<path d=\"M12 3l7 3v6c0 4-3 7-7 9-4-2-7-5-7-9V6z\"/><path d=\"M9 12l2 2 4-4\"/>",
       "statuses": [
         "implemented"
-      ],
-      "lane": "validate"
+      ]
     },
     {
       "id": "visual",
       "label": "Validación visual",
       "kind": "work",
-      "lane": "validate",
       "icon": "<circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z\"/>"
     },
     {
@@ -216,7 +218,10 @@
   ],
   "repair": {
     "node": "reparacion",
-    "from": "validacion",
+    "from": [
+      "validacion",
+      "visual"
+    ],
     "to": "implementacion",
     "reason": "Reparación {count}: los validadores pidieron cambios"
   },
@@ -266,7 +271,7 @@
         "feature-delta",
         "plan"
       ],
-      "result": "outcome: design (delta, client summary and plan.md complete, stopped at the proposal gate), amended (delta adjusted without changing the agreed behavior and recorded with revision --amend) or blocked. summary: when design, Spanish Markdown for the user's review: client summary, acceptance criteria, open points and a `### Decisiones del plan` section with each decision and its reason; when amended, the `### Decisiones del plan` section only. subject: {subject_rule}. details: the question when blocked, otherwise empty."
+      "result": "outcome: drafted (feature.md with the delta, client summary and acceptance criteria, before the plan), design (plan.md complete and status specified, stopped at the proposal gate), amended (delta adjusted without changing the agreed behavior and recorded with revision --amend) or blocked. summary: when drafted, Spanish Markdown for the user's review: client summary, acceptance criteria and open points; when design or amended, the `### Decisiones del plan` section with each decision and its reason. subject: {subject_rule}. details: the question when blocked, otherwise empty."
     },
     "prototyper": {
       "skill": "feature-prototyper",
@@ -293,16 +298,17 @@
     "plan": {
       "start": [
         {
-          "parallel": "design"
+          "step": "draft"
         }
       ]
     },
     "design:revise": {
       "start": [
         {
-          "parallel": "design"
+          "step": "draft"
         }
-      ]
+      ],
+      "share_feedback": true
     },
     "design:approve": {
       "start": [
@@ -313,7 +319,7 @@
           ]
         },
         {
-          "parallel": "validate"
+          "step": "validate"
         }
       ],
       "before": [
@@ -341,7 +347,7 @@
       "update_base": true,
       "start": [
         {
-          "parallel": "validate"
+          "step": "validate"
         }
       ]
     },
@@ -351,75 +357,23 @@
       "close": true
     }
   },
-  "parallel": {
-    "design": {
-      "branches": {
-        "plan": "draft",
-        "prototype": {
-          "step": "prototype",
-          "when": {
-            "field": "visual",
-            "is": true
-          }
-        }
-      },
-      "status": "specified",
-      "end": "design"
-    },
-    "validate": {
-      "branches": {
-        "code": "validate",
-        "look": {
-          "step": "review-visual",
-          "when": {
-            "field": "visual",
-            "is": true
-          }
-        }
-      },
-      "on": {
-        "revise": {
-          "next": "repair",
-          "count": "repairs",
-          "max": 3,
-          "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
-          "blocks": true
-        },
-        "polish": {
-          "next": "repair",
-          "count": "polish",
-          "max": 3,
-          "over": {
-            "end": "implementation",
-            "summary": [
-              "result",
-              "plan",
-              "build"
-            ],
-            "reason": "La revisión visual sigue por debajo de 9 tras 3 arreglos"
-          }
-        },
-        "accept": {
-          "end": "implementation",
-          "summary": [
-            "result",
-            "plan",
-            "build"
-          ]
-        }
-      }
-    }
-  },
   "steps": {
     "draft": {
       "role": "planner",
       "node": "delta",
-      "text": "Prepara el delta y el plan",
-      "task": "Prepare the delta, the client summary and the technical plan, set the status to specified and stop at the proposal gate, recording the pending review in progress.md. A visual feature's prototype is built at the same time by the prototyper, in docs/features/<id>/prototype/.",
+      "text": "Prepara el delta",
+      "task": "Write only the delta part of the feature in feature.md: the delta, the client summary and the acceptance criteria. Do not write plan.md yet: a visual feature's prototype is drawn from your delta next, and the plan comes after it in a new session.",
       "on": {
-        "design": {
-          "subject": true,
-          "join": true
+        "drafted": {
+          "save": "delta",
+          "next": "prototype",
+          "when": {
+            "field": "visual",
+            "is": true
+          },
+          "else": {
+            "next": "plan"
+          }
         },
         "blocked": {
           "block": true
@@ -430,13 +384,32 @@
       "role": "prototyper",
       "node": "prototipo",
       "text": "Prepara el prototipo",
-      "scope": [
-        "{folder}/prototype/"
-      ],
-      "task": "Build the prototype of the feature's visible change from its agreed scope in docs/features/<id>/prototype/: capture the current screens, write prototype.html and render its images. The planner writes the delta and plan at the same time.",
+      "task": "Build the prototype of the feature's visible change from its agreed scope and the delta in feature.md, in docs/features/<id>/prototype/: capture the current screens, write prototype.html and render its images. The planner writes the plan after you, from the delta and this prototype.",
       "on": {
         "done": {
-          "join": true
+          "save": "prototype",
+          "next": "plan"
+        },
+        "blocked": {
+          "block": true
+        }
+      }
+    },
+    "plan": {
+      "role": "planner",
+      "node": "plan",
+      "text": "Prepara el plan",
+      "fresh": true,
+      "task": "Write only the plan part of the feature: plan.md from the delta in feature.md and, for a visual feature, the prototype in docs/features/<id>/prototype/. Then set the status to specified and stop at the proposal gate, recording the pending review in progress.md.",
+      "on": {
+        "design": {
+          "subject": true,
+          "end": "design",
+          "summary": [
+            "delta",
+            "prototype",
+            "result"
+          ]
         },
         "blocked": {
           "block": true
@@ -452,7 +425,7 @@
         "implemented": {
           "subject": true,
           "save": "build",
-          "parallel": "validate"
+          "next": "validate"
         },
         "phase": {
           "next": "implement-phase",
@@ -481,7 +454,7 @@
         "implemented": {
           "subject": true,
           "save": "build",
-          "parallel": "validate"
+          "next": "validate"
         },
         "phase": {
           "next": "implement-phase",
@@ -538,7 +511,7 @@
         "implemented": {
           "subject": true,
           "save": "build",
-          "parallel": "validate"
+          "next": "validate"
         },
         "phase": {
           "next": "implement-phase",
@@ -562,17 +535,30 @@
       "role": "validator",
       "node": "validacion",
       "text": "Valida el código de forma independiente",
-      "scope": [
-        "{folder}/validation.md"
-      ],
       "task": "Validate the feature against its contract and return your verdict.",
       "on": {
         "accept": {
           "write": "{folder}/validation.md",
-          "join": "accept"
+          "next": "review-visual",
+          "when": {
+            "field": "visual",
+            "is": true
+          },
+          "else": {
+            "end": "implementation",
+            "summary": [
+              "result",
+              "plan",
+              "build"
+            ]
+          }
         },
         "revise": {
-          "join": "revise"
+          "next": "repair",
+          "count": "repairs",
+          "max": 3,
+          "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+          "blocks": true
         },
         "block": {
           "block": true
@@ -583,19 +569,32 @@
       "role": "visual",
       "node": "visual",
       "text": "Revisa las pantallas",
-      "scope": [
-        "{folder}/screenshots/",
-        "{folder}/visual-review.md"
-      ],
       "task": "Capture the implemented screens, compare them with the approved prototype, score them and return your verdict.",
       "on": {
         "accept": {
           "write": "{folder}/visual-review.md",
-          "join": "accept"
+          "end": "implementation",
+          "summary": [
+            "result",
+            "plan",
+            "build"
+          ]
         },
         "polish": {
           "write": "{folder}/visual-review.md",
-          "join": "polish"
+          "next": "repair",
+          "count": "polish",
+          "max": 3,
+          "over": {
+            "write": "{folder}/visual-review.md",
+            "end": "implementation",
+            "summary": [
+              "result",
+              "plan",
+              "build"
+            ],
+            "reason": "La revisión visual sigue por debajo de 9 tras 3 arreglos"
+          }
         },
         "block": {
           "block": true
@@ -611,7 +610,7 @@
         "implemented": {
           "subject": true,
           "save": "build",
-          "parallel": "validate"
+          "next": "validate"
         },
         "replan": {
           "next": "replan",

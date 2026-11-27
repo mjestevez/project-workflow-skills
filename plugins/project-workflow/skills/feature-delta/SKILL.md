@@ -62,6 +62,11 @@ If `docs/features/feature_list.json` is missing, stop and tell the user to run `
 
 ## Workflow
 
+The work has two parts: the delta (steps 1 to 4b) and the plan (steps 5 to 8). In a session, do both in order. When the task asks for only one part, as the feature board does, do that part and stop:
+
+- **Delta only**: steps 1 to 4b, then the delta checks of step 8. Leave the status at `draft`, do not write `plan.md`, and return outcome `drafted`. A visual feature's prototype is drawn from this delta next.
+- **Plan only**: read the delta already in `feature.md` and, for a visual feature, the prototype in `docs/features/<id>/prototype/`, then steps 5 to 8. If the delta needs to change, change it first and say so in the summary.
+
 ### 1. Select The Feature
 
 Run `python3` with the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root. Commands below refer to this CLI and return compact JSON. Run `select delta [id]`. Report skipped drafts with incomplete dependencies.
@@ -84,7 +89,7 @@ Non-blocking unknowns go to the "Open Questions" section instead of a question.
 
 ### 4. Write The Delta And Acceptance Criteria
 
-Fill `docs/features/<id>/feature.md` using `references/feature-templates.md`. Keep the summary, motivation and agreed scope written by `feature-propose`; adjust the first two only if they were wrong. The agreed scope is the contract the user approved: the delta covers every bullet of it, what it leaves out goes to the non-goals, and changing it is a user decision, so ask instead of widening or narrowing it. The prototyper draws from the same scope at the same time. Use the "Impact On Specs" section as the starting point and replace it with the delta.
+Fill `docs/features/<id>/feature.md` using `references/feature-templates.md`. Keep the summary, motivation and agreed scope written by `feature-propose`; adjust the first two only if they were wrong. The agreed scope is the contract the user approved: the delta covers every bullet of it, what it leaves out goes to the non-goals, and changing it is a user decision, so ask instead of widening or narrowing it. The prototyper draws from the same scope and this delta after you. Use the "Impact On Specs" section as the starting point and replace it with the delta.
 
 The delta is grouped by spec file and, inside each, by operation:
 
@@ -106,7 +111,7 @@ Write the "Client Summary" section of `feature.md`: the delta explained as if to
 - Mention the important limits and what stays out ("de momento no…") when they could surprise the user.
 - Derived only from the delta: no promises the delta does not contain.
 
-Do not draw how it looks: when the entry has `visual: true`, `feature-prototyper` builds the prototype at the same time from the agreed scope, in `docs/features/<id>/prototype/`. Return any open functional question before writing the plan.
+Do not draw how it looks: when the entry has `visual: true`, `feature-prototyper` builds the prototype from the agreed scope and the delta, in `docs/features/<id>/prototype/`, before the plan. Return any open functional question before writing the plan.
 
 ### 5. Research The Repository
 
@@ -128,7 +133,7 @@ If research shows the delta is wrong or infeasible, fix it before writing the pl
 
 Create or update `docs/features/<id>/plan.md` using `references/feature-templates.md`: repository research, technical approach, expected file changes, visual design impact, durable documentation impact, implementation phases with their tasks and checks, verification plan mapped to the delta's scenarios, and evidence to capture in `progress.md`.
 
-For a visual feature, use the Visual Design Impact section to list the affected screens and states and how to run them for the visual review, and point to the prototype as the visual target instead of redesigning it. When revising an open feature at the orchestrator’s explicit request, incorporate the requested changes into the delta, summary and plan.
+For a visual feature, use the Visual Design Impact section to list the affected screens and states and how to run them for the visual review, and point to the prototype, already built, as the visual target instead of redesigning it. When revising an open feature at the orchestrator’s explicit request, incorporate the requested changes into the delta, summary and plan.
 
 Keep it operational. A good default target is 80-200 lines.
 

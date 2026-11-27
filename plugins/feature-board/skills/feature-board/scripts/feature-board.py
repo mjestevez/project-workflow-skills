@@ -440,6 +440,9 @@ class Flow:
         self.protected, self.edits = data.get("protected", []), data.get("edits", {})
         self.parallels = data.get("parallel", {})
         self.link_blocks(path)
+        source = (self.repair or {}).get("from")
+        # The nodes a repair can start from: one, or several when more than one validator can ask for changes.
+        self.repair_from = set(source) if isinstance(source, list) else {source} if source else set()
         self.check_manifest(path)
         self.order = tuple(node["id"] for node in self.nodes)
         # Nodes stacked in one lane run side by side: they share the position of the lane's first node.
@@ -483,7 +486,7 @@ class Flow:
         gates = [stage for node in self.nodes if node["kind"] == "gate" for stage in node["stages"]]
         need(len(set(stages)) == len(stages) and set(stages) == set(BOARD_STAGES) | set(gates),
              f"every stage ({', '.join(BOARD_STAGES)} and each gate's) must rest on exactly one node")
-        need(not self.repair or (self.repair.get("from") in ids and self.repair.get("to") in ids
+        need(not self.repair or (self.repair_from and self.repair_from <= set(ids) and self.repair.get("to") in ids
                                  and isinstance(self.repair.get("node"), str) and self.repair["node"] not in ids),
              "repair needs a node of its own and the from and to nodes")
         need(isinstance(self.roles, dict) and self.roles and all(
@@ -596,6 +599,7 @@ class Flow:
                     for verdict, inner in (block.get("on") if isinstance(block.get("on"), dict) else {}).items():
                         link(inner, f'{block["_name"]}, {verdict}')
             link(move.get("over"), f"{where}, over")
+            link(move.get("else"), f"{where}, else")
 
         for name, block in self.parallels.items():
             block["_name"] = name
@@ -622,8 +626,14 @@ class Flow:
              f"{where}: a count needs max and a limit message or an over transition")
         need("over" not in move or "count" in move, f"{where}: over needs a count")
         need("require" not in move or move["require"].get("type") in CHECKS, f"{where}: unknown require")
+        when = move.get("when")
+        need(("when" in move) == ("else" in move), f"{where}: when needs an else transition, and else a when")
+        need(when is None or (isinstance(when, dict) and isinstance(when.get("field"), str) and "is" in when),
+             f"{where}: when needs the index field and the value it is")
         if "over" in move:
             self.check_move(move["over"], f"{where}, over", gates, need, checked)
+        if "else" in move:
+            self.check_move(move["else"], f"{where}, else", gates, need, checked)
 
     def check_block(self, block, where, gates, need, checked):
         if id(block) in checked:
@@ -655,12 +665,13 @@ class Flow:
 
     @staticmethod
     def expand(moves):
-        """Transitions with the over transitions they fall back to."""
-        found = []
-        for move in moves:
-            while isinstance(move, dict):
+        """Transitions with the over and else transitions they fall back to."""
+        found, pending = [], list(moves)
+        while pending:
+            move = pending.pop(0)
+            if isinstance(move, dict):
                 found.append(move)
-                move = move.get("over")
+                pending += [move.get("over"), move.get("else")]
         return found
 
     def moves(self, step):
@@ -741,6 +752,12 @@ class Flow:
                     if self.rank[node] == max(self.rank[other] for other in map(self.node_of, steps))),
                    key=self.order.index)
 
+    def reaches(self, action):
+        """The work nodes an action's steps run on, inside its parallel branches too."""
+        steps = self.reachable(action) + [step for block in self.blocks(action)
+                                          for step in self.follow(self.branch_starts(block))]
+        return set(map(self.node_of, steps))
+
     def allowed(self, action):
         if self.closes(action):
             return {"integration"}
@@ -772,7 +789,8 @@ class Flow:
         return first if self.rank[first] >= self.rank[second] else second
 
     def clamp(self, action, start, node):
-        if node not in self.work:
+        # A node the action can never reach, such as implementation edits during design, does not move the item.
+        if node not in self.work or (action in self.actions and node not in self.reaches(action)):
             return start
         end = self.run_end(action)
         node = self.later(node, start)
@@ -785,12 +803,12 @@ class Flow:
         for event in events:
             if "status" in event:
                 target, text = self.status_node.get(event["status"]), ""
-                validated = validated or (target is not None and target == repair.get("from"))
+                validated = validated or (target is not None and target in self.repair_from)
                 again = validated and target is not None and target == repair.get("to")
             else:
                 target, text = event.get("node"), event.get("text", "")
                 again = bool(repair) and target == repair["node"]
-            if again and action in self.repair_actions and node == repair["from"]:
+            if again and action in self.repair_actions and node in self.repair_from:
                 repairs += 1
                 validated = False
                 node = repair["to"]
@@ -1239,7 +1257,7 @@ class Board:
         repair = self.flow.repair
         if repair and item["node"] == repair["to"] and feed["validated"]:
             item["node"], feed["validated"] = repair["node"], False
-        elif repair and item["node"] == repair["from"]:
+        elif repair and item["node"] in self.flow.repair_from:
             feed["validated"] = True
         if item.get("child"):
             feed["children"].setdefault(item["child"]["id"], {"who": item["child"]["who"], "seen": item["at"]})
@@ -1601,6 +1619,9 @@ class Board:
         item, task = self.flow.opening(action, self.item_status(path, ident))
         note = f" User feedback from the board: {feedback}" if feedback else ""
         run = {"counts": {}, "subject": state.get("subject", "")}
+        if spec.get("share_feedback"):
+            # Every step of the action gets the feedback, not only the first.
+            run["shared_note"] = note
         if "step" in item:
             name, move = item["step"], None
         else:
@@ -1634,9 +1655,10 @@ class Board:
             step = self.flow.steps[name]
             values.update(run["counts"])
             prompt = fill(step["task"] if task is None else task, **values) + note
-            note = ""
+            note = run.get("shared_note", "")
             result = self.role(state, step["role"], prompt, step["node"], fill(step["text"], **values),
-                               branch=branch, cwd=path, extra=self.flow.extra_fields.get(name, []))
+                               branch=branch, cwd=path, extra=self.flow.extra_fields.get(name, []),
+                               fresh=step.get("fresh", False))
             move = step["on"].get(result["outcome"])
             require(move, f'El {self.flow.label(step["role"]).lower()} terminó en «{result["outcome"]}», '
                           f"que el paso {name} no admite")
@@ -1676,6 +1698,9 @@ class Board:
                 store[key] = review_summary(self.flow.review, store.get(key, ""), result["summary"])
         if "write" in move:
             (path / fill(move["write"], **values)).write_text(result["details"].strip() + "\n", encoding="utf-8")
+        # A conditional transition goes on only for items whose index field has the value; the rest take else.
+        if "when" in move and self.entry(path, state["id"]).get(move["when"]["field"]) != move["when"]["is"]:
+            return self.apply(state, path, move["else"], result, values, run, store, branch, role)
         return move
 
     def finish(self, state, move, result, run):
@@ -1944,7 +1969,7 @@ class Board:
         # Boards started before contract 3 kept the validated revision under "validation".
         return state.get("records") or ({"validation": state["validation"]} if state.get("validation") else {})
 
-    def role(self, state, role, task, node, text, branch=None, cwd=None, extra=()):
+    def role(self, state, role, task, node, text, branch=None, cwd=None, extra=(), fresh=False):
         """Run one role in its own session, resuming its previous one unless the role is fresh.
 
         In a parallel branch the role works in the branch's worktree with a session and a log of its own."""
@@ -1955,7 +1980,7 @@ class Board:
         fields = ROLE_FIELDS + tuple(extra)
         with self.saving:
             sessions = state.setdefault("sessions", {})
-        previous = sessions.get(session_key) if not spec.get("fresh") else None
+        previous = sessions.get(session_key) if not (spec.get("fresh") or fresh) else None
         resume = previous["id"] if previous and previous.get("uses", 0) < REUSE_LIMIT else None
         if spec.get("task_suffix"):
             task += " " + fill(spec["task_suffix"], baseline=state.get("initial_head"))

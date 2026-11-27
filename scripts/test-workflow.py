@@ -74,19 +74,22 @@ class WorkflowTest(unittest.TestCase):
         def next_roles():
             return self.run_cli("select", "flow", "example")["next"]
 
-        self.assertEqual(next_roles(), ["planner", "prototyper"])
-        self.plan()
-        self.run_cli("status", "example", "specified", "--role", "planner")
+        self.assertEqual(next_roles(), ["planner"])
+        (self.folder / "feature.md").write_text(DELTA, encoding="utf-8")
         self.assertEqual(next_roles(), ["prototyper"])
         self.prototype()
+        self.assertEqual(next_roles(), ["planner"])
+        self.plan()
+        self.run_cli("status", "example", "specified", "--role", "planner")
         self.assertEqual(next_roles(), ["proposal"])
         revision = self.run_cli("revision", "example")["revision"]
         self.run_cli("revision", "example", "--confirm", revision)
         self.assertEqual(next_roles(), ["implementer"])
         self.assertEqual(self.run_cli("select", "flow")["next"], ["implementer"])
         self.run_cli("status", "example", "implemented", "--role", "implementer")
-        self.assertEqual(next_roles(), ["validator", "visual"])
+        self.assertEqual(next_roles(), ["validator"])
         (self.folder / "validation.md").write_text("# V\n\n- Verdict: accept\n", encoding="utf-8")
+        self.assertEqual(next_roles(), ["visual"])
         (self.folder / "visual-review.md").write_text("- Score: 8/10\n- Verdict: polish\n", encoding="utf-8")
         self.assertEqual(next_roles(), ["review"])
         items = self.index()

@@ -13,7 +13,7 @@
     },
     {
       "name": "feature-delta",
-      "version": "2e81b134387792ce13a00f87115aca141bc7e65137aeb0ba133d0443c330ac0f",
+      "version": "4219c887ef9244caaf70113ee6bee60e78f8441d2362a96be423849719d3e096",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -23,7 +23,7 @@
     },
     {
       "name": "feature-flow",
-      "version": "d3409d8be4dad3871c659bb2500a7a364efc0653c6eaba9743863f2123596421",
+      "version": "b88c1d6f6b5cfafad893b1fd861afa36fcfa4d91cc33a78889c40b5b286b4fe7",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -45,7 +45,7 @@
     },
     {
       "name": "feature-propose",
-      "version": "8cd7c62409494cefe54417604fe6c4e6b5079447f72740005fbfb7aee3df4300",
+      "version": "49cf7b5962699335439004736de8c45f9c14108f695423556fb340b5b736cfc0",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -54,7 +54,7 @@
     },
     {
       "name": "feature-prototyper",
-      "version": "d04029fd564a4e1a1765d4fa495b5f0015a99f562a22382cc57ddef6be36b0b0",
+      "version": "dc5c78e37a5093bbc0f772b724bff290d88cfd9bf1d2fd27a4993c6b6c924ebc",
       "files": [
         "SKILL.md",
         "agents/openai.yaml"
@@ -62,7 +62,7 @@
     },
     {
       "name": "feature-validator",
-      "version": "49f243bf06a470b515d0058c1d0900553682eec0ffd19fb406388852e14b64d5",
+      "version": "d854f37ae9d651c06bfb30625ec2e73c719b869298cb125782fd4bdebbb6d033",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -76,7 +76,7 @@
     },
     {
       "name": "feature-visual-validator",
-      "version": "96315e7a68c384fa40d8685ba491125bb1ab6b220d6fd4d16cbcb9efa223ce1c",
+      "version": "48fa4de3384d293bf095f13a6ec6a16477a5831332ec8784d3477b19f10cac6a",
       "files": [
         "SKILL.md",
         "agents/openai.yaml"

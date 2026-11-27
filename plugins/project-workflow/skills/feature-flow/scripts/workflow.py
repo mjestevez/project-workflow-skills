@@ -442,19 +442,18 @@ def next_step(entry):
     visual = entry["visual"]
     prototyped = (folder / "prototype/prototype.html").is_file() and bool(images(folder / "prototype"))
     if status in {"draft", "specified"}:
-        roles = []
+        # One role at a time: the delta, then a visual feature's prototype drawn from it, then the plan.
         try:
             review_delta(ident)
-            planned = status == "specified" and (folder / "plan.md").is_file() \
-                and has_section(folder / "feature.md", *CLIENT_SUMMARY)
+            drafted = has_section(folder / "feature.md", *CLIENT_SUMMARY)
         except (OSError, ValueError):
-            planned = False
-        if not planned:
-            roles.append("planner")
+            drafted = False
+        if not drafted:
+            return {"next": ["planner"], "reason": "the delta is missing"}
         if visual and not prototyped:
-            roles.append("prototyper")
-        if roles:
-            return {"next": roles, "reason": "the proposal is incomplete"}
+            return {"next": ["prototyper"], "reason": "the prototype is missing"}
+        if status != "specified" or not (folder / "plan.md").is_file():
+            return {"next": ["planner"], "reason": "the plan is missing"}
         if not revision(argparse.Namespace(id=ident, confirm=None, amend=None))["confirmed"]:
             return {"next": ["proposal"], "reason": "the proposal waits for the user's approval"}
         return {"next": ["implementer"], "reason": "the proposal is approved"}
@@ -464,7 +463,9 @@ def next_step(entry):
     looked = not visual or verdict(folder / "visual-review.md") in {"accept", "polish"}
     if accepted and looked:
         return {"next": ["review"], "reason": "verdicts recorded; reuse them only if they still match the implementation"}
-    return {"next": ["validator", "visual"] if visual else ["validator"], "reason": "implemented, not validated"}
+    if not accepted:
+        return {"next": ["validator"], "reason": "implemented, not validated"}
+    return {"next": ["visual"], "reason": "validated, the visual review is missing"}
 
 
 def changed(*paths):
