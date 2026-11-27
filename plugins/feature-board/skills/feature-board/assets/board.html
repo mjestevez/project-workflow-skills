@@ -560,6 +560,35 @@ const BUDDIES = {
       blocked: [1, blink(COP())],
     },
   },
+  // Doctor with grey hair, a head mirror, a white coat and a stethoscope.
+  diagnostician: {
+    rows: [
+      "................",
+      ".....llllll.....",
+      "....lKKKKKKl....",
+      "....lSSggSSl....",
+      "....SSSSSSSS....",
+      "....SKSSSSKS....",
+      "....SSSSSSSS....",
+      ".....SSKKSS.....",
+      "...WWWCCCCWWW...",
+      "..WWWWWCCWWWWW..",
+      "..WWKWWWWWWKWW..",
+      "..WWKWWWWWWKWW..",
+      "..WWWKWWWWKWWW..",
+      "..WWWWKKKKWWWW..",
+      "..WSSWWlgWWWWW..",
+      "..WWWWWWWWWWWW..",
+    ],
+    acts: {
+      edit: [1, [[...EYES(0, 1)], [...EYES(0, 1), [11, 9, "R"], [10, 10, "R"], [11, 10, "R"], [12, 10, "R"], [11, 11, "R"]]]],
+      read: [2, [EYES(0, 1), [...EYES(1, 1), [7, 3, "W"]], [...EYES(1, 1), [7, 3, "W"]], EYES(0, 1)]],
+      run: [.9, [[...EYES(), [13, 1, "R"], [15, 1, "R"], [13, 2, "R"], [14, 2, "R"], [15, 2, "R"], [14, 3, "R"]], EYES()]],
+      search: [1.6, [[...EYES(-1), [8, 3, "W"]], [...EYES(1), [7, 3, "W"]]]],
+      think: [1.8, [1, 2, 3].map((n) => [...EYES(1, -1), ...DOTS(n)])],
+      blocked: [1, blink(EYES())],
+    },
+  },
 };
 
 function activityOf(status, agent) {
