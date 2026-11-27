@@ -761,6 +761,7 @@ class BoardTest(BoardCase):
                                 (lambda data: data["steps"]["validate"]["on"]["accept"].pop("else"), "when needs an else"),
                                 (lambda data: data["steps"]["validate"]["on"]["revise"].update(mark=7), "mark needs a name"),
                                 (lambda data: data["nodes"][2]["branch"].update(after="prototipo"), "branch prototipo needs after"),
+                                (lambda data: data["steps"]["repair"].update(avatar="pirate"), "step repair has an unknown avatar"),
                                 (lambda data: data["roles"]["planner"].update(avatar="pirate"), "unknown avatar")):
             data = json.loads(json.dumps(manifest))
             change(data)
@@ -775,6 +776,15 @@ class BoardTest(BoardCase):
         self.assertEqual(nodes["prototipo"]["branch"], {"after": "delta", "from": ["delta"], "to": ["plan"]})
         self.assertEqual(nodes["reparacion"]["branch"]["from"], ["validacion", "visual"])
         self.assertEqual(self.board.flow.node_of("repair"), "reparacion")
+        self.assertEqual(self.board.flow.steps["repair"]["avatar"], "mechanic")
+        self.board.register("example")
+        state = self.board.load("example")
+        result = {"outcome": "implemented", "summary": "", "subject": "", "details": ""}
+        with patch.object(board_module, "execute", return_value=(result, None)):
+            self.board.role(state, "implementer", "Repair it.", "reparacion", "Repara", avatar="mechanic")
+            self.assertEqual(self.board.avatars["example"], "mechanic")
+            self.board.role(state, "implementer", "Implement it.", "implementacion", "Implementa")
+        self.assertEqual(self.board.avatars["example"], "developer")
 
     def test_agent_streams_become_readable_steps(self):
         roles = {}

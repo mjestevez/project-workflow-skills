@@ -592,6 +592,35 @@ const BUDDIES = {
       blocked: [1, blink(COP())],
     },
   },
+  // Orange cap, moustache, blue overalls and a raised spanner.
+  mechanic: {
+    rows: [
+      "................",
+      ".....OOOOOO.....",
+      "....OOOOOOOO....",
+      "...oooooooooo...",
+      "....SSSSSSSS....",
+      "....SKSSSSKS....",
+      "....SSSSSSSS....",
+      "....SHHHHHHS.l.l",
+      "..uUUYUUUUYUUlll",
+      "..uUUUUUUUUUU.l.",
+      "..uUUUUKKUUUU.l.",
+      "..SUUUUUUUUUUSl.",
+      "...UUUUUUUUUU...",
+      "...UUUU..UUUU...",
+      "...UUUU..UUUU...",
+      "..KKKKK..KKKKK..",
+    ],
+    acts: {
+      edit: [.6, [COP(), [...COP(0, 1), [13, 7, "."], [15, 7, "."], [14, 7, "l"], [12, 6, "Y"], [15, 6, "Y"]]]],
+      read: [2, [COP(), COP(1), COP(1), COP()]],
+      run: [1, [[...COP(), [15, 6, "Y"]], [...COP(), [12, 6, "Y"], [13, 5, "O"]], [...COP()]]],
+      search: [1.6, [COP(-1), COP(1)]],
+      think: [1.8, [1, 2, 3].map((n) => [...COP(1), ...DOTS(n)])],
+      blocked: [1, blink(COP())],
+    },
+  },
   // The default for a role that names no avatar: a robot with an antenna and a lit chest panel.
   robot: {
     rows: [

@@ -726,6 +726,7 @@
       "role": "implementer",
       "node": "reparacion",
       "text": "Repara: ronda {repairs}",
+      "avatar": "mechanic",
       "task": "The validators asked for changes. Apply this repair brief and set the status to implemented again: {details}",
       "on": {
         "implemented": {

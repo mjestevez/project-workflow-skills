@@ -71,7 +71,7 @@ BOARD_RULES = (
 # Without a subject rule in the manifest, any one-line subject is valid.
 SUBJECT_RULE = "a one-line commit subject that summarizes the change"
 # Pixel characters the board can draw for a role's agent; a role without avatar gets the robot.
-AVATARS = ("developer", "planner", "designer", "inspector", "photographer", "doctor", "archivist", "robot")
+AVATARS = ("developer", "planner", "designer", "inspector", "photographer", "doctor", "archivist", "mechanic", "robot")
 DIAGNOSTICIAN = {
     "label": "Diagnóstico", "avatar": "doctor", "fresh": True, "match": ["diagnos"], "outcomes": {"fixed", "blocked"},
     "result": "outcome: fixed (the cause is solved in this worktree and the stage can run again) or blocked "
@@ -519,6 +519,7 @@ class Flow:
         checked = set()
         for name, step in self.steps.items():
             need(step.get("role") in self.roles, f"step {name} names an unknown role")
+            need(step.get("avatar", "robot") in AVATARS, f"step {name} has an unknown avatar; use one of {', '.join(AVATARS)}")
             need(step.get("node") in reportable, f"step {name} must run on a work node")
             need(all(isinstance(step.get(key), str) for key in ("task", "text")), f"step {name} needs task and text")
             need(isinstance(step.get("on"), dict) and step["on"], f"step {name} needs its outcomes in on")
@@ -1689,7 +1690,7 @@ class Board:
             note = run.get("shared_note", "")
             result = self.role(state, step["role"], prompt, step["node"], fill(step["text"], **values),
                                branch=branch, cwd=path, extra=self.flow.extra_fields.get(name, []),
-                               fresh=step.get("fresh", False))
+                               fresh=step.get("fresh", False), avatar=step.get("avatar"))
             move = step["on"].get(result["outcome"])
             require(move, f'El {self.flow.label(step["role"]).lower()} terminó en «{result["outcome"]}», '
                           f"que el paso {name} no admite")
@@ -2022,7 +2023,7 @@ class Board:
         # Boards started before contract 3 kept the validated revision under "validation".
         return state.get("records") or ({"validation": state["validation"]} if state.get("validation") else {})
 
-    def role(self, state, role, task, node, text, branch=None, cwd=None, extra=(), fresh=False):
+    def role(self, state, role, task, node, text, branch=None, cwd=None, extra=(), fresh=False, avatar=None):
         """Run one role in its own session, resuming its previous one unless the role is fresh.
 
         In a parallel branch the role works in the branch's worktree with a session and a log of its own."""
@@ -2038,7 +2039,7 @@ class Board:
         if spec.get("task_suffix"):
             task += " " + fill(spec["task_suffix"], baseline=state.get("initial_head"))
         self.roles[name] = spec["label"]
-        self.avatars[name] = spec.get("avatar", "robot")
+        self.avatars[name] = avatar or spec.get("avatar", "robot")
         record_activity(name, node, text, self.flow.reportable, cwd=path)
         schema = {"type": "object", "additionalProperties": False,
                   "properties": {field: {"type": "string"} for field in fields}, "required": list(fields)}
