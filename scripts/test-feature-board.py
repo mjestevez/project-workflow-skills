@@ -524,9 +524,9 @@ class BoardTest(BoardCase):
             self.assertEqual(state["stage"], "design", state.get("error"))
         roles = [(role, resume) for role, resume, _ in calls]
         self.assertEqual(roles, [("planner", None), ("implementer", None), ("validator", None),
-                                 ("implementer", "implementer-2"), ("validator", None),
-                                 ("implementer", "implementer-2"), ("planner", None),
-                                 ("implementer", "implementer-2"), ("validator", None),
+                                 ("implementer", None), ("validator", None),
+                                 ("implementer", None), ("planner", None),
+                                 ("implementer", None), ("validator", None),
                                  ("implementer", None), ("planner", "planner-7")])
         self.assertIn("feature-delta/SKILL.md", calls[0][2])
         self.assertIn("Part plan of this item.", calls[0][2])
@@ -536,6 +536,27 @@ class BoardTest(BoardCase):
         self.assertIn("The label wording is ambiguous", calls[6][2])
         self.assertIn("did not implement it", calls[2][2])
         self.assertEqual(state["sessions"]["planner"], {"id": "planner-7", "uses": 2})
+        self.assertEqual(state["sessions"]["implementer"], {"id": "implementer-10", "uses": 1})
+        self.assertNotIn("validator", state["sessions"])
+
+    def test_a_fresh_role_still_corrects_its_rejected_subject(self):
+        self.board.register("example")
+        state = self.board.load("example")
+        calls = []
+
+        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None):
+            calls.append((resume, prompt))
+            if fields == ("subject",):
+                return {"subject": "feat(app): add the label"}, resume
+            return {"outcome": "implemented", "summary": "", "subject": "Add the label", "details": ""}, "codex-1"
+
+        with patch.object(board_module, "execute", side_effect=fake):
+            self.board.role(state, "implementer", "Implement it.", "implementacion", "Implementa")
+            self.board.role(state, "implementer", "Implement it again.", "implementacion", "Implementa")
+            self.assertEqual(state["rejected_subject"], {"role": "implementer", "subject": "Add the label"})
+            self.assertEqual(self.board.fix_subject(state), "feat(app): add the label")
+        self.assertEqual([resume for resume, _ in calls], [None, None, "codex-1"])
+        self.assertIn("rejected the commit subject 'Add the label'", calls[-1][1])
 
     def test_a_new_role_in_the_manifest_runs_without_changing_the_board(self):
         flow = Path(self.temporary.name) / "skills/feature-flow"

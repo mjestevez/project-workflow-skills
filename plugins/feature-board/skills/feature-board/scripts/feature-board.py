@@ -46,7 +46,8 @@ ROLE_FIELDS = ("outcome", "summary", "subject", "details", "options")
 # Fields a role may leave out of its result; they count as empty.
 OPTIONAL_FIELDS = {"options"}
 # The board runs each role in its own agent session. Roles not marked fresh in the manifest resume their
-# previous session, up to this many uses, so a revision or repair does not reload the item.
+# previous session, up to this many uses, so a revision does not reload the item. Fresh roles, such as the
+# implementer, start a new session each time so a long one does not keep resending its whole context.
 REUSE_LIMIT = 4
 BOARD_RULES = (
     "You run noninteractively for the board. The user reviews and approves on the board, which replaces "
@@ -1883,7 +1884,11 @@ class Board:
             # A later valid subject or one correction request replaces it; it never replaces a valid one.
             state["rejected_subject"] = {"role": role, "subject": raw}
         require(result["outcome"] in spec["outcomes"], f'El {spec["label"].lower()} devolvió «{result["outcome"]}»')
-        if not spec.get("fresh") and session:
+        # A fresh role never resumes for a task, but the board keeps the last session of one that writes commit
+        # subjects so it can ask it once to correct a rejected subject.
+        if session and (not spec.get("fresh") or any(
+                move.get("subject") for step in self.flow.steps.values() if step.get("role") == role
+                for move in self.flow.moves(step))):
             uses = previous.get("uses", 0) + 1 if resume and previous.get("id") == session else 1
             with self.saving:
                 sessions[session_key] = {"id": session, "uses": uses}

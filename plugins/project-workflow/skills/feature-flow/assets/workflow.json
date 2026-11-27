@@ -249,6 +249,7 @@
       "skill": "feature-implementer",
       "label": "Implementador",
       "avatar": "developer",
+      "fresh": true,
       "node": "implementacion",
       "match": [
         "implement"
