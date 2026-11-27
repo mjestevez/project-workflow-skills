@@ -187,6 +187,17 @@ textarea:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 1px
 @keyframes warn { 50% { box-shadow: 0 0 18px rgba(255,197,61,.45); } }
 @keyframes scan { from { left: -40%; } to { left: 100%; } }
 @keyframes blink { 50% { opacity: 0; } }
+/* Vertical layout: the flow runs downwards, parallel lanes sit side by side and cards wrap in rows. */
+.vertical .track { display: flex; flex-direction: column; gap: 30px; min-width: 0 !important; }
+.vertical .stack { flex-direction: row; gap: 16px; }
+.vertical .stack > .node { flex: 1 1 0; min-width: 0; }
+.vertical .node { display: grid; align-content: start; grid-template-columns: 46px minmax(0, 1fr); column-gap: 14px; row-gap: 8px; padding: 0; }
+.vertical .node-head { grid-column: 1 / -1; flex-direction: row; align-items: center; gap: 14px; margin: 0; }
+.vertical .label { text-align: left; }
+.vertical .lane, .vertical .stack .node .lane { grid-column: 2; flex-direction: row; flex-wrap: wrap; align-items: flex-start;
+  min-height: 56px; max-height: none; overflow: visible; }
+.vertical .lane > * { width: 200px; flex: 0 0 auto; }
+@media (max-width: 640px) { .vertical .stack { flex-direction: column; } .vertical .lane > * { width: 100%; } }
 @media (max-width: 640px) { header, main { padding-left: 16px; padding-right: 16px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
@@ -197,6 +208,7 @@ textarea:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 1px
   <span class="pill">rama <b id="base">…</b></span>
   <span class="pill">ejecutor <b id="executor">…</b></span>
   <div class="live" id="live"><i></i><span>conectando</span></div>
+  <button class="btn" id="layout" title="Cambiar la orientación del tablero"></button>
   <button class="btn power" id="close-board" title="Cerrar el tablero">⏻ Cerrar tablero</button>
 </header>
 <main>
@@ -291,8 +303,18 @@ function drawWires() {
   const centre = (orb) => { const r = orb.getBoundingClientRect(); return [r.left + r.width / 2 - box.left, r.top + r.height / 2 - box.top]; };
   const columns = [...track.children].map((column) => [...column.querySelectorAll(".orb")].map(centre));
   let paths = "", dots = "";
+  const vertical = document.body.classList.contains("vertical");
   for (let i = 0; i + 1 < columns.length; i++) {
     const from = columns[i], to = columns[i + 1];
+    if (vertical) {
+      // Run down beside the lanes and bend in the gap just above the next row.
+      const top = to[0][1] - 31, start = top - 24, mid = top - 12;
+      for (const [x1, y1] of from) for (const [x2, y2] of to)
+        paths += `<path d="M${x1} ${y1} V${start} C${x1} ${mid} ${x2} ${mid} ${x2} ${top} V${y2}"/>`;
+      if (to.length > 1) from.forEach(([x1]) => { dots += `<circle cx="${x1}" cy="${start}" r="4"/>`; });
+      if (from.length > 1) to.forEach(([x2]) => { dots += `<circle cx="${x2}" cy="${top}" r="4"/>`; });
+      continue;
+    }
     for (const [x1, y1] of from) for (const [x2, y2] of to) {
       const a = x1 + (x2 - x1) * .3, b = x2 - (x2 - x1) * .3, m = (a + b) / 2;
       paths += `<path d="M${x1} ${y1} H${a} C${m} ${y1} ${m} ${y2} ${b} ${y2} H${x2}"/>`;
@@ -302,6 +324,14 @@ function drawWires() {
   }
   track.insertAdjacentHTML("afterbegin", `<svg class="wires" aria-hidden="true">${paths}${dots}</svg>`);
 }
+function setLayout(vertical) {
+  document.body.classList.toggle("vertical", vertical);
+  $("layout").textContent = vertical ? "→ Horizontal" : "↓ Vertical";
+  try { localStorage.setItem("board-layout", vertical ? "vertical" : "horizontal"); } catch {}
+  if ($("track").children.length) drawWires();
+}
+$("layout").onclick = () => setLayout(!document.body.classList.contains("vertical"));
+setLayout((() => { try { return localStorage.getItem("board-layout") === "vertical"; } catch { return false; } })());
 new ResizeObserver(() => { if ($("track").children.length) drawWires(); }).observe($("track"));
 
 function editing(f, cls) {
