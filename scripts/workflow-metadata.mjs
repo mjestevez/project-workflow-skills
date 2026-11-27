@@ -17,7 +17,7 @@ Use \`work-standards\` when applicable. Respect project exceptions and the selec
 
 ## User decisions
 
-Use a synchronous dialog for workflow questions that need a user decision: \`request_user_input\` in Codex, \`AskUserQuestion\` in Claude Code, or \`question\` in OpenCode. If Codex does not expose the dialog in the current mode, ask the user to switch to Plan mode. In OpenCode, use a client that supports the interactive form and permits \`question\`. Wait until the dialog is available before posing the decision. After receiving the answer, resume in a mode that allows the next workflow step.
+Use a synchronous dialog for workflow questions that need a user decision: \`request_user_input\` in Codex, \`AskUserQuestion\` in Claude Code, or \`question\` in OpenCode. If Codex does not expose the dialog in the current mode, ask the user to switch to Plan mode. In OpenCode, use a client that supports the interactive form and permits \`question\`. Offer two to four concrete answers with your recommended one first and marked as recommended; the user can still write another. Wait until the dialog is available before posing the decision. After receiving the answer, resume in a mode that allows the next workflow step.
 
 ## Path resolution
 
