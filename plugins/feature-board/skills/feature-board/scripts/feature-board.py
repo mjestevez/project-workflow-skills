@@ -150,10 +150,10 @@ def require_accept(text):
     require(verdict == "accept", f"validation.md, línea {number}: «{line}»; se esperaba {expected}")
 
 
-def command(*args, cwd, stdin=None, timeout=120):
+def command(*args, cwd, stdin=None, timeout=120, env=None):
     result = subprocess.run(
         args, cwd=cwd, input=stdin, capture_output=True, encoding="utf-8",
-        errors="replace", timeout=timeout, creationflags=BACKGROUND_FLAGS,
+        errors="replace", timeout=timeout, creationflags=BACKGROUND_FLAGS, env=env,
     )
     require(result.returncode == 0, f"{args[0]} {args[1]}: {result.stderr.strip() or result.stdout.strip()}")
     return result.stdout.rstrip("\r\n")
@@ -465,6 +465,13 @@ class Flow:
             self.roles[step["role"]]["outcomes"] |= set(step["on"])
         self.matchers = [(key, DIAGNOSTICIAN["label"], None) for key in DIAGNOSTICIAN["match"]] + [
             (key, role["label"], role.get("node")) for role in self.roles.values() for key in role.get("match", [])]
+        # Findings a transition keeps for later tasks; they read "none" until a role returns some.
+        self.kept = {move["keep"] for step in self.steps.values() for move in self.moves(step) if "keep" in move}
+        # Worktree snapshots a transition takes; {changed_<name>} lists the files changed since the last one.
+        self.marks = {name for step in self.steps.values() for move in self.moves(step)
+                      for name in self.names(move.get("mark"))}
+        # Files the board itself writes from results; they are not part of what a repair changed.
+        self.writes = {move["write"] for step in self.steps.values() for move in self.moves(step) if "write" in move}
         self.extra_fields = {name: [move["parallel"]["each"]["from"] for move in self.moves(step)
                                     if "each" in move.get("parallel", {})] for name, step in self.steps.items()}
         self.repair_actions = {action for action in self.actions
@@ -626,6 +633,11 @@ class Flow:
              f"{where}: a count needs max and a limit message or an over transition")
         need("over" not in move or "count" in move, f"{where}: over needs a count")
         need("require" not in move or move["require"].get("type") in CHECKS, f"{where}: unknown require")
+        need("keep" not in move or (isinstance(move["keep"], str) and ID.fullmatch(move["keep"].replace("_", "-"))),
+             f"{where}: keep needs a name")
+        need("mark" not in move or (self.names(move["mark"]) and all(
+            isinstance(name, str) and ID.fullmatch(name.replace("_", "-")) for name in self.names(move["mark"]))),
+             f"{where}: mark needs a name or a list of names")
         when = move.get("when")
         need(("when" in move) == ("else" in move), f"{where}: when needs an else transition, and else a when")
         need(when is None or (isinstance(when, dict) and isinstance(when.get("field"), str) and "is" in when),
@@ -658,6 +670,10 @@ class Flow:
             for verdict, move in block["on"].items():
                 need(isinstance(move, dict) and "join" not in move, f"{where}: a verdict cannot join")
                 self.check_move(move, f"{where}, verdict {verdict}", gates, need, checked)
+
+    @staticmethod
+    def names(value):
+        return value if isinstance(value, list) else [] if value is None else [value]
 
     @staticmethod
     def verdict(move):
@@ -1607,7 +1623,8 @@ class Board:
         """Run one action: the steps the manifest declares, following the transition of each role's outcome."""
         ident, path = state["id"], Path(state["path"])
         spec = self.flow.actions[action]
-        values = self.flow.values(ident, details="", summary="")
+        values = self.flow.values(ident, details="", summary="", **dict.fromkeys(self.flow.kept, "none"),
+                                  **{f"changed_{name}": "none" for name in self.flow.marks})
         if spec.get("close"):
             record = self.flow.close["record"]
             with (path / fill(record["file"], **values)).open("a", encoding="utf-8") as output:
@@ -1654,7 +1671,11 @@ class Board:
         while True:
             step = self.flow.steps[name]
             values.update(run["counts"])
-            prompt = fill(step["task"] if task is None else task, **values) + note
+            template = step["task"] if task is None else task
+            for mark, tree in run.get("marks", {}).items():
+                if f"{{changed_{mark}}}" in template:
+                    values[f"changed_{mark}"] = self.changed_since(path, tree, {fill(item, **values) for item in self.flow.writes})
+            prompt = fill(template, **values) + note
             note = run.get("shared_note", "")
             result = self.role(state, step["role"], prompt, step["node"], fill(step["text"], **values),
                                branch=branch, cwd=path, extra=self.flow.extra_fields.get(name, []),
@@ -1698,10 +1719,32 @@ class Board:
                 store[key] = review_summary(self.flow.review, store.get(key, ""), result["summary"])
         if "write" in move:
             (path / fill(move["write"], **values)).write_text(result["details"].strip() + "\n", encoding="utf-8")
+        if "keep" in move:
+            values[move["keep"]] = result["details"].strip() or result["summary"].strip() or "none"
+        if "mark" in move:
+            # What the next validation of each named kind compares with: the worktree as this verdict saw it.
+            tree = self.tree(path)
+            run.setdefault("marks", {}).update(dict.fromkeys(self.flow.names(move["mark"]), tree))
         # A conditional transition goes on only for items whose index field has the value; the rest take else.
         if "when" in move and self.entry(path, state["id"]).get(move["when"]["field"]) != move["when"]["is"]:
             return self.apply(state, path, move["else"], result, values, run, store, branch, role)
         return move
+
+    def tree(self, path):
+        """The worktree as a Git tree, untracked files included, without touching its index."""
+        with tempfile.TemporaryDirectory() as temporary:
+            env = {**os.environ, "GIT_INDEX_FILE": str(Path(temporary) / "index")}
+            command("git", "read-tree", "HEAD", cwd=path, env=env)
+            command("git", "add", "--all", cwd=path, env=env)
+            return command("git", "write-tree", cwd=path, env=env)
+
+    def changed_since(self, path, tree, ignore=()):
+        """The files that changed in the worktree since a tree, for the task of the next validation."""
+        names = [name for name in self.git("diff", "--name-only", tree, self.tree(path), cwd=path).splitlines()
+                 if name not in ignore]
+        if not names:
+            return "none"
+        return ", ".join(names[:50]) + (f" and {len(names) - 50} more" if len(names) > 50 else "")
 
     def finish(self, state, move, result, run):
         parts = [result["summary"] if part == "result" else state.get(f"{part}_summary", "")

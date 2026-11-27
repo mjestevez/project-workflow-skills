@@ -120,6 +120,16 @@ With every verdict, write a "Client Summary": what the feature changes in the pr
 
 On `accept`, it is part of the validation record.
 
+## Revalidation After A Repair
+
+When the task says it is a revalidation after a repair, with the findings of the last validation and the files the repair changed, do not review the whole feature again:
+
+- check each earlier finding against the repair, and only those scenarios and acceptance criteria;
+- run the standard automated gate (`./init.sh` and the test commands of the plan) to catch regressions;
+- check the scenarios whose code the changed files touch, even when no finding named them; when the findings are none, the repair answered the visual review, so this and the gate are the whole check;
+- widen the review only when the repair changed shared code or the gate fails in an area it did not name;
+- keep `validation.md` as one record: add the round with its checks and verdict, and keep the earlier rounds.
+
 ## Output Summary
 
 Report:

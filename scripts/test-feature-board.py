@@ -540,6 +540,11 @@ class BoardTest(BoardCase):
         self.assertIn("Añade el campo", calls[10][2])
         self.assertIn("The label wording is ambiguous", calls[7][2])
         self.assertIn("did not implement it", calls[3][2])
+        # The validation after the repair checks the findings and what the repair changed, not everything again.
+        self.assertIn("Validate the feature against its contract", calls[3][2])
+        self.assertIn("Revalidate the feature after a repair", calls[5][2])
+        self.assertIn("Findings of the last validation: Fix the label.", calls[5][2])
+        self.assertIn("Files the repair changed: app.txt.", calls[5][2])
         self.assertEqual(state["sessions"]["planner"], {"id": "planner-2", "uses": 3})
         self.assertEqual(state["sessions"]["implementer"], {"id": "implementer-11", "uses": 1})
         self.assertNotIn("validator", state["sessions"])
@@ -754,6 +759,7 @@ class BoardTest(BoardCase):
                                 (lambda data: data["steps"]["draft"].update(role="reviewer"), "unknown role"),
                                 (lambda data: data["steps"]["plan"]["on"]["design"].update(end="nowhere"), "gate stage"),
                                 (lambda data: data["steps"]["validate"]["on"]["accept"].pop("else"), "when needs an else"),
+                                (lambda data: data["steps"]["validate"]["on"]["revise"].update(mark=7), "mark needs a name"),
                                 (lambda data: data["roles"]["planner"].update(avatar="pirate"), "unknown avatar")):
             data = json.loads(json.dumps(manifest))
             change(data)
@@ -898,6 +904,13 @@ class VisualFlowTest(BoardCase):
         repair = [prompt for role, prompt in calls if role == "implementer"][1]
         self.assertIn("# Visual review", repair)
         self.assertEqual(roles, ["implementer", "validator", "visual", "implementer", "validator", "visual"])
+        prompts = [prompt for _, prompt in calls]
+        self.assertIn("Capture the implemented screens", prompts[2])
+        self.assertIn("Findings of the last validation: none.", prompts[4])
+        self.assertIn("Files the repair changed: app.txt.", prompts[4])
+        self.assertIn("Review the screens again after a repair", prompts[5])
+        self.assertIn("- Texto cortado en la lista", prompts[5])
+        self.assertIn("Files the repair changed: app.txt.", prompts[5])
         self.assertIn("Texto cortado en la lista", repair)
         self.assertIn("- Score: 9/10", (path / "docs/features/example/visual-review.md").read_text())
         self.assertIn("### Revisión visual\n\n- Nota: 9/10", state["summary"])

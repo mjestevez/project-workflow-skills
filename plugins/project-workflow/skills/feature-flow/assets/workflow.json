@@ -539,6 +539,7 @@
       "on": {
         "accept": {
           "write": "{folder}/validation.md",
+          "mark": "code",
           "next": "review-visual",
           "when": {
             "field": "visual",
@@ -554,6 +555,8 @@
           }
         },
         "revise": {
+          "keep": "code_findings",
+          "mark": "code",
           "next": "repair",
           "count": "repairs",
           "max": 3,
@@ -582,6 +585,89 @@
         },
         "polish": {
           "write": "{folder}/visual-review.md",
+          "keep": "look_findings",
+          "mark": [
+            "code",
+            "look"
+          ],
+          "next": "repair",
+          "count": "polish",
+          "max": 3,
+          "over": {
+            "write": "{folder}/visual-review.md",
+            "end": "implementation",
+            "summary": [
+              "result",
+              "plan",
+              "build"
+            ],
+            "reason": "La revisión visual sigue por debajo de 9 tras 3 arreglos"
+          }
+        },
+        "block": {
+          "block": true
+        }
+      }
+    },
+    "revalidate": {
+      "role": "validator",
+      "node": "validacion",
+      "text": "Revalida lo que falló: ronda {repairs}",
+      "task": "Revalidate the feature after a repair instead of reviewing it all again. Findings of the last validation: {code_findings}. Files the repair changed: {changed_code}. Check those findings, run the standard automated gate and the scenarios those files touch, and return the validation record with this round added. When the findings are none, the repair answered the visual review: run the gate and those scenarios only.",
+      "on": {
+        "accept": {
+          "write": "{folder}/validation.md",
+          "mark": "code",
+          "next": "recheck-visual",
+          "when": {
+            "field": "visual",
+            "is": true
+          },
+          "else": {
+            "end": "implementation",
+            "summary": [
+              "result",
+              "plan",
+              "build"
+            ]
+          }
+        },
+        "revise": {
+          "keep": "code_findings",
+          "mark": "code",
+          "next": "repair",
+          "count": "repairs",
+          "max": 3,
+          "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+          "blocks": true
+        },
+        "block": {
+          "block": true
+        }
+      }
+    },
+    "recheck-visual": {
+      "role": "visual",
+      "node": "visual",
+      "text": "Revisa de nuevo las pantallas",
+      "task": "Review the screens again after a repair. Findings of the last visual review: {look_findings}. Files the repair changed: {changed_look}. Capture again only the screens and states with findings and those the changed files affect, keep the score of the rest from visual-review.md, compare them with the approved prototype and return your verdict with the whole record. When the findings are none, the visual review has not run in this stage yet: do the full review.",
+      "on": {
+        "accept": {
+          "write": "{folder}/visual-review.md",
+          "end": "implementation",
+          "summary": [
+            "result",
+            "plan",
+            "build"
+          ]
+        },
+        "polish": {
+          "write": "{folder}/visual-review.md",
+          "keep": "look_findings",
+          "mark": [
+            "code",
+            "look"
+          ],
           "next": "repair",
           "count": "polish",
           "max": 3,
@@ -610,7 +696,7 @@
         "implemented": {
           "subject": true,
           "save": "build",
-          "next": "validate"
+          "next": "revalidate"
         },
         "replan": {
           "next": "replan",

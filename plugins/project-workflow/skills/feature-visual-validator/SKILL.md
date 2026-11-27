@@ -63,6 +63,10 @@ Every lost point names its finding: screen, state, size, what is wrong, where, a
 
 `accept` when the score is at least 9 out of 10 (or the minimum the task gives) and there is no blocking finding; otherwise `polish`. `block` only when you cannot capture or compare.
 
+## Recheck After A Repair
+
+When the task lists the findings of the last visual review and the files the repair changed, capture again only the screens and states with findings and those the changed files affect. Keep the other screenshots and their scores from `visual-review.md`, rescore the five criteria with the new captures and return the whole record with the round added. When the findings are none, the visual review has not run in this stage yet: do the full review.
+
 ## Output Summary
 
 Return:
