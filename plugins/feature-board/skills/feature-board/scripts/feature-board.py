@@ -458,7 +458,9 @@ class Flow:
         self.edits_node = self.edits.get("node")
         self.fields = self.items["fields"]
         self.subject = self.git.get("subject") or {}
-        self.reportable = self.work + ((self.repair["node"],) if self.repair else ())
+        self.reportable = self.work + ((self.repair["node"],) if self.repair and self.repair["node"] not in self.work else ())
+        # Where an item shows while it is repaired: the repair's own node when the manifest draws it, else its target.
+        self.repair_shown = (self.repair["node"] if self.repair["node"] in self.order else self.repair["to"]) if self.repair else None
         for role in self.roles.values():
             role["outcomes"] = set()
         for step in self.steps.values():
@@ -489,13 +491,21 @@ class Flow:
                  f'gate {node["id"]} needs its stages and the approve button label')
         ids = [node["id"] for node in self.nodes]
         need(len(set(ids)) == len(ids), "node ids must be unique")
+        kinds = {node["id"]: node["kind"] for node in self.nodes}
+        main = [node["id"] for node in self.nodes if "branch" not in node]
+        for node in self.nodes:
+            branch = node.get("branch")
+            need(branch is None or (isinstance(branch, dict) and branch.get("after") in main and all(
+                isinstance(branch.get(key), list) and branch[key] and set(branch[key]) <= set(ids) for key in ("from", "to"))),
+                 f'branch {node["id"]} needs after, a node of the main lane, and the from and to nodes it joins')
         stages = [stage for node in self.nodes for stage in node.get("stages", [])]
         gates = [stage for node in self.nodes if node["kind"] == "gate" for stage in node["stages"]]
         need(len(set(stages)) == len(stages) and set(stages) == set(BOARD_STAGES) | set(gates),
              f"every stage ({', '.join(BOARD_STAGES)} and each gate's) must rest on exactly one node")
         need(not self.repair or (self.repair_from and self.repair_from <= set(ids) and self.repair.get("to") in ids
-                                 and isinstance(self.repair.get("node"), str) and self.repair["node"] not in ids),
-             "repair needs a node of its own and the from and to nodes")
+                                 and isinstance(self.repair.get("node"), str)
+                                 and (self.repair["node"] not in ids or kinds[self.repair["node"]] == "work")),
+             "repair needs a node of its own, a pseudo-node or a work node, and the from and to nodes")
         need(isinstance(self.roles, dict) and self.roles and all(
             isinstance(role, dict) and isinstance(role.get("skill"), str) and isinstance(role.get("label"), str)
             and isinstance(role.get("result"), str) for role in self.roles.values()),
@@ -739,7 +749,7 @@ class Flow:
 
     def node_of(self, step):
         node = self.steps[step]["node"]
-        return self.repair["to"] if self.repair and node == self.repair["node"] else node
+        return self.repair_shown if self.repair and node == self.repair["node"] else node
 
     def closes(self, action):
         return action == "integrate" or self.actions.get(action, {}).get("close", False)
@@ -827,7 +837,7 @@ class Flow:
             if again and action in self.repair_actions and node in self.repair_from:
                 repairs += 1
                 validated = False
-                node = repair["to"]
+                node = self.repair_shown
                 steps.append({"at": event["at"], "event": "repair", "node": node, "kind": "back", "repair": repairs,
                               "reason": fill(repair["reason"], count=repairs) + (f" · {text}" if text else "")})
                 continue
@@ -1295,7 +1305,7 @@ class Board:
         for key, info in state.get("parallel", {}).get("branches", {}).items():
             activity = self.activity_of(f'{state["id"]}--{key}')
             node = activity.get("node") if activity.get("at", 0) >= info.get("started", 0) else None
-            node = self.flow.repair["to"] if self.flow.repair and node == self.flow.repair["node"] else node
+            node = self.flow.repair_shown if self.flow.repair and node == self.flow.repair["node"] else node
             steps = (self.feeds.get(f'{state["id"]}--{key}') or {}).get("steps", [])
             view.append({"key": key, "node": node or self.flow.node_of(info["step"]), "status": info["status"],
                          "avatar": self.avatars.get(f'{state["id"]}--{key}'),

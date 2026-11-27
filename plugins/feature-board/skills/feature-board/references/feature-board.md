@@ -25,6 +25,8 @@ Close the board with *Cerrar tablero* or `stop`. With no agent working it closes
 
 ## Flow
 
+The steps every feature goes through form a straight main lane. Optional nodes branch off above it and come back: the prototype between the delta and the plan, the visual review between validation and the final review, and the repair as a loop that leaves validation or the visual review and returns to validation. A card in a branch shows there, and during a repair it shows on the repair node.
+
 The board shows drafts registered on the principal branch in the proposal node. The user starts the ones without unfinished dependencies with *Iniciar*; the others wait there until their dependencies are integrated. A draft without the `visual` field also waits, until `feature-propose` settles whether it changes anything visible. Starting a feature creates the worktree and the `feature/<id>` branch from the principal branch.
 
 1. **Delta, prototype and plan.** One role at a time: the planner writes the delta and client summary; for a visual feature, the prototyper builds the prototype from that delta; then the planner writes the plan in a new session. The feature waits at the proposal approval with a warning.

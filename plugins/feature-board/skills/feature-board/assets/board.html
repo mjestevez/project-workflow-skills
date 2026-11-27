@@ -38,6 +38,12 @@ main { padding: 8px 24px 32px; position: relative; }
 .stack > .node:last-child { display: flex; flex-direction: column-reverse; }
 .stack > .node:last-child .node-head { flex-direction: column-reverse; margin: 14px 0 0; }
 .node { position: relative; padding: 0 8px; }
+/* An optional node sits above the main lane with its cards above its orb, mirrored so the orb faces the lane. */
+.branch { align-self: end; margin-bottom: 18px; }
+.branch .node { display: flex; flex-direction: column-reverse; }
+.branch .node-head { flex-direction: column-reverse; margin: 14px 0 0; }
+.branch .lane { min-height: 60px; }
+.branch.repair .orb { border-color: var(--magenta); color: var(--magenta); box-shadow: 0 0 14px rgba(255,61,242,.4), inset 0 0 10px rgba(255,61,242,.25); }
 .node-head { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-bottom: 14px; position: relative; }
 .orb { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--violet);
   background: var(--panel); color: var(--violet); box-shadow: 0 0 14px rgba(139,92,255,.45), inset 0 0 10px rgba(139,92,255,.3);
@@ -53,6 +59,8 @@ main { padding: 8px 24px 32px; position: relative; }
 .track > :not(.wires) { position: relative; z-index: 1; }
 .wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 0; }
 .wires path { fill: none; stroke: rgba(46,242,255,.55); stroke-width: 2; stroke-dasharray: 8 8; opacity: .55; }
+.wires path.side { stroke: rgba(139,92,255,.7); }
+.wires path.repair { stroke: rgba(255,61,242,.6); }
 .wires circle { fill: var(--cyan); opacity: .8; filter: drop-shadow(0 0 4px var(--cyan)); }
 .flowing .wires path { animation: wire .8s linear infinite; opacity: .95; filter: drop-shadow(0 0 4px var(--cyan)); }
 .label { font-size: 13px; font-weight: 500; text-align: center; }
@@ -266,13 +274,16 @@ function renderBoard() {
   LABELS = Object.fromEntries(state.nodes.map((node) => [node.id, node.label]));
   ICONS = Object.fromEntries(state.nodes.map((node) => [node.id, node.icon]));
   GATES = new Set(state.nodes.filter((node) => node.kind === "gate").map((node) => node.id));
-  // Consecutive nodes of the same lane stack in one column: parallel work shows side by side.
+  // The main lane runs on one axis; consecutive nodes of the same lane stack in one column, so parallel work shows
+  // side by side. Optional nodes (branch) sit above it, between the node they follow and the next one.
   const columns = [];
-  state.nodes.forEach((node) => {
+  state.nodes.filter((node) => !node.branch).forEach((node) => {
     const last = columns[columns.length - 1];
     if (node.lane && last && last[0].lane === node.lane) last.push(node); else columns.push([node]);
   });
-  $("track").style.gridTemplateColumns = `repeat(${columns.length}, minmax(140px, 1fr))`;
+  const branches = state.nodes.filter((node) => node.branch);
+  const at = Object.fromEntries(columns.flatMap((group, i) => group.map((node) => [node.id, i])));
+  $("track").style.gridTemplateColumns = `repeat(${columns.length * 2}, minmax(70px, 1fr))`;
   $("track").style.minWidth = `${columns.length * 140}px`;
   const section = ({ id: node }) => {
     const items = state.features.filter((f) => f.node === node && !(f.branches || []).length);
@@ -280,13 +291,14 @@ function renderBoard() {
     const hot = items.some((f) => f.status === "working") || forks.some(([, b]) => b.status === "running");
     const wait = items.some((f) => f.status === "approval" || f.status === "blocked");
     const count = items.length + forks.length;
-    return `<section class="node${GATES.has(node) ? " gate" : ""}${hot ? " hot" : ""}${wait ? " wait" : ""}">
+    return `<section class="node${GATES.has(node) ? " gate" : ""}${hot ? " hot" : ""}${wait ? " wait" : ""}" data-node="${node}">
       <div class="node-head"><div class="orb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[node]}</svg></div>
       <div class="label">${LABELS[node]}</div><div class="count">${count || ""}</div></div>
       <div class="lane">${items.map(chip).join("")}${forks.map(([f, b]) => branchChip(f, b)).join("")}</div></section>`;
   };
-  $("track").innerHTML = columns.map((group) => group.length === 1 ? section(group[0])
-    : `<div class="stack">${group.map(section).join("")}</div>`).join("");
+  const row = branches.length ? 2 : 1;
+  $("track").innerHTML = columns.map((group, i) => `<div class="col${group.length > 1 ? " stack" : ""}" style="grid-column: ${i * 2 + 1} / span 2; grid-row: ${row}">${group.map(section).join("")}</div>`).join("")
+    + branches.map((node) => `<div class="branch${node.branch.tone ? " " + node.branch.tone : ""}" style="grid-column: ${at[node.branch.after] * 2 + 2} / span 2; grid-row: 1">${section(node)}</div>`).join("");
   drawWires();
   const after = new Map();
   document.querySelectorAll(".chip").forEach((element) => {
@@ -319,8 +331,8 @@ function renderBoard() {
 function drawWires() {
   const track = $("track");
   track.querySelector(".wires")?.remove();
-  // Keep the flow on one axis: shift each column so its orb, or the middle of its parallel orbs, lines up.
-  const groups = [...track.children];
+  // Keep the main lane on one axis: shift each column so its orb, or the middle of its parallel orbs, lines up.
+  const groups = [...track.querySelectorAll(":scope > .col")];
   groups.forEach((group) => { group.style.marginTop = ""; });
   const anchors = groups.map((group) => {
     const ys = [...group.querySelectorAll(".orb")].map((orb) => { const r = orb.getBoundingClientRect(); return r.top + r.height / 2; });
@@ -330,7 +342,7 @@ function drawWires() {
   groups.forEach((group, i) => { if (axis > anchors[i]) group.style.marginTop = `${axis - anchors[i]}px`; });
   const box = track.getBoundingClientRect();
   const centre = (orb) => { const r = orb.getBoundingClientRect(); return [r.left + r.width / 2 - box.left, r.top + r.height / 2 - box.top]; };
-  const columns = [...track.children].map((column) => [...column.querySelectorAll(".orb")].map(centre));
+  const columns = groups.map((column) => [...column.querySelectorAll(".orb")].map(centre));
   let paths = "", dots = "";
   for (let i = 0; i + 1 < columns.length; i++) {
     const from = columns[i], to = columns[i + 1];
@@ -341,6 +353,17 @@ function drawWires() {
     if (to.length > 1) from.forEach(([x1, y1]) => { dots += `<circle cx="${x1 + (to[0][0] - x1) * .3}" cy="${y1}" r="4"/>`; });
     if (from.length > 1) to.forEach(([x2, y2]) => { dots += `<circle cx="${x2 - (x2 - from[0][0]) * .3}" cy="${y2}" r="4"/>`; });
   }
+  // A branch leaves its source going up and comes back down onto the lane, so a loop such as the repair reads as one.
+  const orbs = Object.fromEntries([...track.querySelectorAll("[data-node]")].map((node) => [node.dataset.node, centre(node.querySelector(".orb"))]));
+  const elbow = ([x1, y1], [x2, y2]) => {
+    const r = Math.min(14, Math.abs(x2 - x1) / 2, Math.abs(y2 - y1) / 2), sx = Math.sign(x2 - x1) || 1, sy = Math.sign(y2 - y1) || 1;
+    return r ? `M${x1} ${y1} V${y2 - sy * r} Q${x1} ${y2} ${x1 + sx * r} ${y2} H${x2}` : `M${x1} ${y1} H${x2}`;
+  };
+  state.nodes.filter((node) => node.branch).forEach((node) => {
+    const tone = node.branch.tone ? ` class="${node.branch.tone}"` : ` class="side"`;
+    node.branch.from.forEach((id) => { if (orbs[id]) paths += `<path${tone} d="${elbow(orbs[id], orbs[node.id])}"/>`; });
+    node.branch.to.forEach((id) => { if (orbs[id]) paths += `<path${tone} d="${elbow(orbs[node.id], orbs[id])}"/>`; });
+  });
   track.insertAdjacentHTML("afterbegin", `<svg class="wires" aria-hidden="true">${paths}${dots}</svg>`);
 }
 new ResizeObserver(() => { if ($("track").children.length) drawWires(); }).observe($("track"));

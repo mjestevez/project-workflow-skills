@@ -280,12 +280,12 @@ class BoardTest(BoardCase):
         self.assertEqual(status("in_progress")["node"], "implementacion")
         self.assertEqual(status("implemented")["node"], "validacion")
         view = status("in_progress")
-        self.assertEqual((view["node"], view["repairs"]), ("implementacion", 1))
+        self.assertEqual((view["node"], view["repairs"]), ("reparacion", 1))
         self.assertEqual(status("implemented")["node"], "validacion")
         with patch.object(board_module.Path, "cwd", return_value=path):
             board_module.record_activity("example", "reparacion", "Corrigiendo el contador", self.board.flow.reportable)
         view = self.view()
-        self.assertEqual((view["node"], view["repairs"]), ("implementacion", 2))
+        self.assertEqual((view["node"], view["repairs"]), ("reparacion", 2))
         repairs = [item for item in view["trail"] if item["event"] == "repair"]
         self.assertEqual([item["reason"] for item in repairs],
                          ["Reparación 1: los validadores pidieron cambios",
@@ -760,12 +760,21 @@ class BoardTest(BoardCase):
                                 (lambda data: data["steps"]["plan"]["on"]["design"].update(end="nowhere"), "gate stage"),
                                 (lambda data: data["steps"]["validate"]["on"]["accept"].pop("else"), "when needs an else"),
                                 (lambda data: data["steps"]["validate"]["on"]["revise"].update(mark=7), "mark needs a name"),
+                                (lambda data: data["nodes"][2]["branch"].update(after="prototipo"), "branch prototipo needs after"),
                                 (lambda data: data["roles"]["planner"].update(avatar="pirate"), "unknown avatar")):
             data = json.loads(json.dumps(manifest))
             change(data)
             (flow / "assets/workflow.json").write_text(json.dumps(data), encoding="utf-8")
             with self.assertRaisesRegex(board_module.WorkflowError, message):
                 board_module.Flow(flow)
+
+    def test_optional_nodes_branch_off_the_main_lane(self):
+        nodes = {node["id"]: node for node in self.board.snapshot()["nodes"]}
+        self.assertEqual([ident for ident, node in nodes.items() if "branch" not in node],
+                         ["propuesta", "delta", "plan", "aprobacion", "implementacion", "validacion", "revision", "cierre"])
+        self.assertEqual(nodes["prototipo"]["branch"], {"after": "delta", "from": ["delta"], "to": ["plan"]})
+        self.assertEqual(nodes["reparacion"]["branch"]["from"], ["validacion", "visual"])
+        self.assertEqual(self.board.flow.node_of("repair"), "reparacion")
 
     def test_agent_streams_become_readable_steps(self):
         roles = {}
@@ -815,7 +824,7 @@ class BoardTest(BoardCase):
         with patch.object(board_module, "command", return_value=json.dumps(export)):
             self.board.refresh_feed(state)
         view = self.view()
-        self.assertEqual((view["node"], view["repairs"]), ("implementacion", 1))
+        self.assertEqual((view["node"], view["repairs"]), ("reparacion", 1))
         self.assertEqual((view["agent"]["who"], view["agent"]["what"]), ("Implementador", "Edita Exportador.swift"))
         self.assertEqual([item["what"] for item in view["feed"]][:2],
                          ["Lanza al implementador: Implementer phase 1", "Lanza al validador: Independent validation"])
