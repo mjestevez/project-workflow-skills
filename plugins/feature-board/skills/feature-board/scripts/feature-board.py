@@ -258,16 +258,17 @@ def execute(executor, prompt, schema, path, timeout, log, title="Feature board",
             protect=None):
     """Run one agent session, new or resumed, and return its result object and session ID.
 
-    protect: the main checkout, kept out of reach of the session. The Codex sandbox only lets it write in its
-    worktree and the temporary directory; Claude and OpenCode get permission rules that deny the main checkout."""
+    Sessions get the same access as the board's own process: no sandbox and no approval prompts, so they can run
+    Docker, reach the network and install tools such as browsers. protect: the main checkout; Claude and OpenCode get
+    permission rules that deny it, and every role is told to work only in its worktree."""
     if executor == "codex":
         with tempfile.TemporaryDirectory() as temporary:
             schema_file = Path(temporary) / "schema.json"
             answer = Path(temporary) / "answer.json"
             schema_file.write_text(json.dumps(schema), encoding="utf-8")
             output_args = ["--json", "--output-schema", str(schema_file), "--output-last-message", str(answer)]
-            args = (["resume", *output_args, "-c", 'sandbox_mode="workspace-write"', resume, "-"] if resume
-                    else [*output_args, "--sandbox", "workspace-write", "-"])
+            args = (["resume", *output_args, "-c", 'sandbox_mode="danger-full-access"', resume, "-"] if resume
+                    else [*output_args, "--sandbox", "danger-full-access", "-"])
             output = stream(["codex", "--ask-for-approval", "never", "exec", *args],
                             path, timeout, log, stdin=prompt, env=codex_environment())
             session = next((event["thread_id"] for event in json_lines(output)
@@ -281,7 +282,7 @@ def execute(executor, prompt, schema, path, timeout, log, title="Feature board",
         nested = protect and Path(path).resolve().is_relative_to(Path(protect).resolve())
         guard = (["--settings", json.dumps({"permissions": {"deny": [edit_rule(protect)]}})]
                  if protect and not nested else [])
-        output = stream(["claude", "-p", "--permission-mode", "auto", *guard, "--output-format", "stream-json",
+        output = stream(["claude", "-p", "--permission-mode", "bypassPermissions", *guard, "--output-format", "stream-json",
                          "--verbose",
                          "--json-schema", json.dumps(schema), "--resume" if resume else "--session-id", session],
                         path, timeout, log, stdin=prompt)
