@@ -46,10 +46,12 @@ main { padding: 8px 24px 32px; position: relative; }
 .node.hot .orb { border-color: var(--magenta); color: var(--magenta); box-shadow: 0 0 22px rgba(255,61,242,.8), inset 0 0 14px rgba(255,61,242,.4); }
 .node.hot .orb::after { content: ""; position: absolute; inset: -9px; border-radius: inherit; border: 1px solid var(--magenta); animation: ring 1.6s infinite; }
 .node.wait .orb { animation: gatepulse 1.2s infinite; }
-.node-head::before { content: ""; position: absolute; top: 23px; left: calc(-50% - 8px); width: calc(100% + 16px); height: 2px;
-  background: repeating-linear-gradient(90deg, rgba(46,242,255,.55) 0 8px, transparent 8px 16px); background-size: 32px 2px; opacity: .45; }
-.node:first-child .node-head::before { display: none; }
-.flowing .node-head::before { animation: dash .8s linear infinite; opacity: .9; filter: drop-shadow(0 0 4px var(--cyan)); }
+.track { position: relative; }
+.track > :not(.wires) { position: relative; z-index: 1; }
+.wires { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; z-index: 0; }
+.wires path { fill: none; stroke: rgba(46,242,255,.55); stroke-width: 2; stroke-dasharray: 8 8; opacity: .55; }
+.wires circle { fill: var(--cyan); opacity: .8; filter: drop-shadow(0 0 4px var(--cyan)); }
+.flowing .wires path { animation: wire .8s linear infinite; opacity: .95; filter: drop-shadow(0 0 4px var(--cyan)); }
 .label { font-size: 13px; font-weight: 500; text-align: center; }
 .count { font: 11px var(--mono); color: var(--muted); }
 .lane { display: flex; flex-direction: column; gap: 8px; min-height: 120px; padding: 10px 6px; border-radius: 14px;
@@ -177,7 +179,7 @@ textarea:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 1px
 .closed p { color: var(--muted); }
 .toast { position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); background: var(--panel); border: 1px solid var(--red);
   color: var(--text); padding: 10px 16px; border-radius: 10px; font-size: 14px; display: none; z-index: 20; max-width: 90vw; }
-@keyframes dash { to { background-position: 32px 0; } }
+@keyframes wire { to { stroke-dashoffset: -16; } }
 @keyframes ring { from { transform: scale(.85); opacity: .9; } to { transform: scale(1.35); opacity: 0; } }
 @keyframes gatepulse { 50% { box-shadow: 0 0 28px rgba(255,197,61,.9), inset 0 0 14px rgba(255,197,61,.5); } }
 @keyframes warn { 50% { box-shadow: 0 0 18px rgba(255,197,61,.45); } }
@@ -256,6 +258,7 @@ function renderBoard() {
   };
   $("track").innerHTML = columns.map((group) => group.length === 1 ? section(group[0])
     : `<div class="stack">${group.map(section).join("")}</div>`).join("");
+  drawWires();
   document.querySelectorAll(".chip").forEach((element) => {
     element.onclick = () => openPanel(element.dataset.id);
     element.onmouseenter = () => relate(element.dataset.id, true);
@@ -274,6 +277,28 @@ function renderBoard() {
     ? active.map((f) => `<div><b>${esc(f.id)}</b> · ${esc(LABELS[f.node])} — ${esc(f.detail || "en marcha")}…${f.agent ? agentLine(f.agent, "q2") : editing(f, "q2")}${f.quiet ? ` <span class="q">(sin actividad del agente hace ${f.quiet} min)</span>` : ""}</div>`).join("")
     : '<div class="empty">Sin agentes trabajando.</div>');
 }
+
+// Wires between the orbs of consecutive columns: one orb to a stack splits into parallel lanes, a stack to one orb
+// joins them, with a dot where they part and where they meet.
+function drawWires() {
+  const track = $("track");
+  track.querySelector(".wires")?.remove();
+  const box = track.getBoundingClientRect();
+  const centre = (orb) => { const r = orb.getBoundingClientRect(); return [r.left + r.width / 2 - box.left, r.top + r.height / 2 - box.top]; };
+  const columns = [...track.children].map((column) => [...column.querySelectorAll(".orb")].map(centre));
+  let paths = "", dots = "";
+  for (let i = 0; i + 1 < columns.length; i++) {
+    const from = columns[i], to = columns[i + 1];
+    for (const [x1, y1] of from) for (const [x2, y2] of to) {
+      const a = x1 + (x2 - x1) * .3, b = x2 - (x2 - x1) * .3, m = (a + b) / 2;
+      paths += `<path d="M${x1} ${y1} H${a} C${m} ${y1} ${m} ${y2} ${b} ${y2} H${x2}"/>`;
+    }
+    if (to.length > 1) from.forEach(([x1, y1]) => { dots += `<circle cx="${x1 + (to[0][0] - x1) * .3}" cy="${y1}" r="4"/>`; });
+    if (from.length > 1) to.forEach(([x2, y2]) => { dots += `<circle cx="${x2 - (x2 - from[0][0]) * .3}" cy="${y2}" r="4"/>`; });
+  }
+  track.insertAdjacentHTML("afterbegin", `<svg class="wires" aria-hidden="true">${paths}${dots}</svg>`);
+}
+new ResizeObserver(() => { if ($("track").children.length) drawWires(); }).observe($("track"));
 
 function editing(f, cls) {
   if (!f.editing) return "";
