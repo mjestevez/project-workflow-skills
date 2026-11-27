@@ -460,12 +460,12 @@ const BUDDIES = {
       "................",
       ".....BBBBBB.....",
       "....BBBBBBBB....",
-      "....BSSSSSSB....",
-      "....SSSSSSSS....",
-      "....SKSSSSKS....",
-      "....SSSSSSSS....",
-      ".....SSKKSS.....",
-      "...vVVVVVVVVv...",
+      "...BBSSSSSSBB...",
+      "...BSSSSSSSSB...",
+      "...BSKSSSSKSB...",
+      "...BSSSSSSSSB...",
+      "...BBSSRRSSBB...",
+      "...BVVVVVVVVB...",
       "..vVVVVVVVVVVv..",
       "..vVbbbLLbbbVv..",
       "..vVbWWWWWWbVv..",
@@ -489,12 +489,12 @@ const BUDDIES = {
       "......PPPP......",
       ".....PPPPPPP....",
       "....kkkkkkkk....",
-      "....kSSSSSSk....",
-      "....SSSSSSSS....",
-      "....SKSSSSKS....",
-      "....SSSSSSSS....",
-      ".....SSKKSS.....",
-      "...oOOOOOOOOo...",
+      "...kkSSSSSSkk...",
+      "...kSSSSSSSSk...",
+      "...kSKSSSSKSk...",
+      "...kSSSSSSSSk...",
+      "...kkSSRRSSkk...",
+      "...kOOOOOOOOk...",
       "..oOOOOOOOOOOo..",
       "..oKKKKKKKKKKo..",
       "...KAAAAAAAAK...",
@@ -541,10 +541,12 @@ const BUDDIES = {
   // Police officer with a camera.
   photographer: {
     rows: [
-      ...CAP,
-      "....SSSSSSSS....",
-      ".....SSKKSS.....",
-      "...uUUUUUUUUu...",
+      ...CAP.slice(0, 4),
+      "...HSSSSSSSSH...",
+      "...HSKSSSSKSH...",
+      "...HSSSSSSSSH...",
+      "...HHSSRRSSHH...",
+      "...HUUUUUUUUH...",
       "..uUUUUYUUUUUu..",
       "..uLWLLLLLLLLu..",
       "..SLLLKKKLLLLS..",
@@ -592,6 +594,27 @@ const BUDDIES = {
     },
   },
   // Doctor with grey hair, a head mirror, a white coat and a stethoscope.
+  archivist: {
+    rows: [
+      "................",
+      "................",
+      ".....HHHHHH.....",
+      "....HHHHHHHH....",
+      "....HSSSSSSH....",
+      "....SSSSSSSS....",
+      "....SSSSSSSS....",
+      ".....SSKKSS.....",
+      "...lLLLWWLLLl...",
+      "..lLLLLKKLLLLl..",
+      "..lLbbbbbbbbLl..",
+      "..lLbYYYYYYbLl..",
+      "..lLbYYYYYYbLl..",
+      "..SSbYYYYYYbSS..",
+      "....bbbbbbbb....",
+      "....LL....LL....",
+    ],
+    acts: {},
+  },
   doctor: {
     rows: [
       "................",
@@ -621,6 +644,12 @@ const BUDDIES = {
     },
   },
 };
+
+// The archivist only shows while the board closes a feature, with no agent behind it: it stamps the folder.
+const STAMP = [[[10, 8, "R"], [11, 8, "R"], [10, 9, "K"], [11, 9, "K"]], [[10, 9, "R"], [11, 9, "R"], [10, 10, "K"], [11, 10, "K"]],
+  [[10, 8, "R"], [11, 8, "R"], [10, 9, "K"], [11, 9, "K"], [9, 12, "R"], [10, 12, "R"], [11, 12, "R"]]].map((stamp) => [...LENS(), ...stamp]);
+BUDDIES.archivist.acts = { edit: [1.5, STAMP], read: [2, [LENS(-1), LENS(1)]], run: [1.5, STAMP], search: [1.6, [LENS(-1), LENS(1)]],
+  think: [1.5, STAMP], blocked: [1, blink(LENS())] };
 
 function activityOf(status, agent) {
   if (status === "blocked") return "blocked";

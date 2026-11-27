@@ -59,7 +59,7 @@ BOARD_RULES = (
 # Without a subject rule in the manifest, any one-line subject is valid.
 SUBJECT_RULE = "a one-line commit subject that summarizes the change"
 # Pixel characters the board can draw for a role's agent; a role without avatar gets the robot.
-AVATARS = ("developer", "planner", "designer", "inspector", "photographer", "doctor", "robot")
+AVATARS = ("developer", "planner", "designer", "inspector", "photographer", "doctor", "archivist", "robot")
 DIAGNOSTICIAN = {
     "label": "Diagnóstico", "avatar": "doctor", "fresh": True, "match": ["diagnos"], "outcomes": {"fixed", "blocked"},
     "result": "outcome: fixed (the cause is solved in this worktree and the stage can run again) or blocked "
@@ -1426,6 +1426,8 @@ class Board:
             try:
                 if diagnosis:
                     self.diagnose(state, diagnosis)
+                if self.flow.closes(action):
+                    self.avatars[feature] = "archivist"
                 if action == "integrate":
                     self.integrate(state)
                 else:
