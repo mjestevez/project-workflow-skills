@@ -144,7 +144,10 @@ def select(args):
     if args.id:
         require(args.id in entries, f"Unknown feature: {args.id}")
         item = entries[args.id]
-        return {"feature": item, "waiting_on": prerequisites(item, entries)}
+        result = {"feature": item, "waiting_on": prerequisites(item, entries)}
+        if args.role == "flow":
+            result.update(next_step(item))
+        return result
     ready = []
     waiting = {}
     for status in SELECTION[args.role]:
@@ -157,6 +160,8 @@ def select(args):
             else:
                 ready.append(entry)
     result = {"feature": ready[0] if ready else None}
+    if args.role == "flow" and ready:
+        result.update(next_step(ready[0]))
     if args.all:
         result["ready"] = [entry["id"] for entry in ready]
     if waiting:
@@ -382,6 +387,152 @@ def check_visual(args):
     require(len(scores) == 1 and 0 <= int(scores[0]) <= 10,
             f"{folder}/visual-review.md needs exactly one `- Score: N/10` line")
     return {"visual": True, "score": int(scores[0]), "screenshots": shots}
+
+
+# Statuses each role may set, and the statuses it may set them from. `done` is only set by `close`.
+ROLE_STATUS = {
+    "planner": ({"specified"}, {"draft", "specified", "in_progress", "blocked"}),
+    "implementer": ({"in_progress", "implemented", "blocked"}, {"specified", "in_progress", "implemented", "blocked"}),
+}
+CLIENT_SUMMARY = ("Client Summary", "Resumen para el cliente")
+VERDICT = re.compile(r"(?m)^\s*-\s*Verdict:\s*(\w+)\s*$")
+
+
+def delta_areas(ident):
+    text = read_text(safe_path(feature_path(ident) / "feature.md")) or ""
+    return [Path(name).stem for name in parse_delta(text)]
+
+
+def set_status(args):
+    index = load_index()
+    entry = index.get(args.id)
+    require(entry, f"Unknown feature: {args.id}")
+    allowed, sources = ROLE_STATUS[args.role]
+    previous = entry["status"]
+    require(args.status in allowed, f"The {args.role} cannot set {args.status}; it may set {', '.join(sorted(allowed))}")
+    require(previous in sources, f"The {args.role} cannot move {args.id} from {previous}")
+    result = {"id": args.id, "from": previous, "status": args.status}
+    if args.role == "planner":
+        review_delta(args.id)
+        entry["areas"] = result["areas"] = delta_areas(args.id)
+    entry["status"] = args.status
+    atomic_write(safe_path(INDEX), encoded(list(index.values())))
+    return result
+
+
+def verdict(path):
+    found = VERDICT.findall(read_text(path) or "")
+    return found[0].lower() if len(found) == 1 else None
+
+
+def has_section(path, *titles):
+    text = read_text(path) or ""
+    accepted = {title.casefold() for title in titles}
+    return any(section[0].casefold() in accepted for section in sections(text, 2))
+
+
+def next_step(entry):
+    """The roles to run next for one feature, from its status and files."""
+    ident, status = entry["id"], entry["status"]
+    if "visual" not in entry:
+        return {"next": ["propose"], "reason": "visual is not settled"}
+    if status in {"done", "blocked"}:
+        return {"next": [], "reason": status}
+    folder = feature_path(ident)
+    visual = entry["visual"]
+    prototyped = (folder / "prototype/prototype.html").is_file() and bool(images(folder / "prototype"))
+    if status in {"draft", "specified"}:
+        roles = []
+        try:
+            review_delta(ident)
+            planned = status == "specified" and (folder / "plan.md").is_file() \
+                and has_section(folder / "feature.md", *CLIENT_SUMMARY)
+        except (OSError, ValueError):
+            planned = False
+        if not planned:
+            roles.append("planner")
+        if visual and not prototyped:
+            roles.append("prototyper")
+        if roles:
+            return {"next": roles, "reason": "the proposal is incomplete"}
+        if not revision(argparse.Namespace(id=ident, confirm=None, amend=None))["confirmed"]:
+            return {"next": ["proposal"], "reason": "the proposal waits for the user's approval"}
+        return {"next": ["implementer"], "reason": "the proposal is approved"}
+    if status == "in_progress":
+        return {"next": ["implementer"], "reason": "implementation in progress"}
+    accepted = verdict(folder / "validation.md") == "accept"
+    looked = not visual or verdict(folder / "visual-review.md") in {"accept", "polish"}
+    if accepted and looked:
+        return {"next": ["review"], "reason": "verdicts recorded; reuse them only if they still match the implementation"}
+    return {"next": ["validator", "visual"] if visual else ["validator"], "reason": "implemented, not validated"}
+
+
+def changed(*paths):
+    return git("status", "--porcelain", "--", *[path.as_posix() for path in paths])
+
+
+def check_role(args):
+    index = load_index()
+    entry = index.get(args.id)
+    require(entry, f"Unknown feature: {args.id}")
+    folder = feature_path(args.id)
+    status = entry["status"]
+    problems = []
+    result = {"id": args.id, "role": args.role, "status": status}
+
+    def check(condition, message):
+        if not condition:
+            problems.append(message)
+
+    def attempt(run):
+        try:
+            return run()
+        except (OSError, ValueError) as error:
+            problems.append(str(error))
+
+    check(not changed(SPECS), f"{SPECS}/ changed; only the close may edit it")
+    if args.role == "planner":
+        check(status == "specified", f"status is {status}, expected specified")
+        if attempt(lambda: review_delta(args.id)):
+            areas = delta_areas(args.id)
+            check(sorted(entry["areas"]) == sorted(areas), f"areas are {entry['areas']}, the delta touches {areas}")
+        check(has_section(folder / "feature.md", *CLIENT_SUMMARY), "feature.md has no client summary")
+        check((folder / "plan.md").is_file(), "plan.md is missing")
+    elif args.role == "prototyper":
+        found = attempt(lambda: check_visual(argparse.Namespace(id=args.id, stage="design")))
+        if found:
+            result.update(found)
+    elif args.role == "implementer":
+        check(status in ROLE_STATUS["implementer"][0], f"status is {status}, expected in_progress, implemented or blocked")
+        check(changed(folder / "progress.md"), "progress.md has no new entry")
+    else:
+        check(status == "implemented", f"status is {status}, expected implemented")
+        if args.role == "validator":
+            check(verdict(folder / "validation.md") == "accept", "validation.md needs exactly one `- Verdict: accept` line")
+        else:
+            found = attempt(lambda: check_visual(argparse.Namespace(id=args.id, stage="implementation")))
+            if found:
+                result.update(found)
+            check(verdict(folder / "visual-review.md") in {"accept", "polish"},
+                  "visual-review.md needs exactly one `- Verdict: accept` or `- Verdict: polish` line")
+    require(not problems, "; ".join(problems))
+    return result
+
+
+def log(args):
+    progress = safe_path(feature_path(args.id) / "progress.md")
+    require(progress.is_file(), f"Missing {progress}")
+    title = " ".join(args.title.split())
+    require(title, "Give the entry a title")
+    body = (args.input.read_text(encoding="utf-8") if args.input else sys.stdin.read()).strip()
+    require(body, "The entry is empty")
+    require(not re.search(r"^#{1,2} ", body, re.M), "Use ### or deeper headings inside the entry")
+    text = read_text(progress)
+    heading = f"## {date.today()} — {title}"
+    with progress.open("a", encoding="utf-8") as output:
+        output.write(("" if text.endswith("\n\n") or not text else "\n" if text.endswith("\n") else "\n\n")
+                     + f"{heading}\n\n{body}\n")
+    return {"id": args.id, "entry": heading}
 
 
 # Sections a role does not need at startup, by lowercase heading (English and Spanish).
@@ -822,6 +973,23 @@ def cli():
     command.add_argument("id")
     command.add_argument("--stage", choices=("design", "implementation"), required=True)
     command.set_defaults(run=check_visual)
+
+    command = commands.add_parser("status")
+    command.add_argument("id")
+    command.add_argument("status", choices=sorted(STATUSES - {"draft", "done"}))
+    command.add_argument("--role", choices=ROLE_STATUS, required=True)
+    command.set_defaults(run=set_status)
+
+    command = commands.add_parser("check-role")
+    command.add_argument("id")
+    command.add_argument("--role", choices=("planner", "prototyper", "implementer", "validator", "visual"), required=True)
+    command.set_defaults(run=check_role)
+
+    command = commands.add_parser("log")
+    command.add_argument("id")
+    command.add_argument("--title", required=True)
+    command.add_argument("--input", type=Path, help="Markdown body; stdin when omitted")
+    command.set_defaults(run=log)
 
     command = commands.add_parser("context")
     command.add_argument("id")

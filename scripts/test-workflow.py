@@ -1,0 +1,137 @@
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+CLI = (Path(__file__).resolve().parents[1]
+       / "plugins/project-workflow/skills/feature-flow/scripts/workflow.py")
+DELTA = (
+    "# Example\n\n## Client Summary\n\n- Ahora puedes empezar.\n\n## Delta\n\n"
+    "### New spec: `docs/specs/example.md`\n\n- Prefix: `EX`\n- Purpose: Example spec.\n\n#### Added\n\n"
+    "##### EX-001 — Example behavior\n\nThe system runs.\n\n"
+    "- **Scenario: Run**\n  - Given a user\n  - When they start\n  - Then the system runs\n"
+)
+
+
+class WorkflowTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.folder = self.root / "docs/features/example"
+        self.folder.mkdir(parents=True)
+        (self.root / "docs/specs").mkdir()
+        (self.folder / "feature.md").write_text("# Example\n", encoding="utf-8")
+        (self.folder / "progress.md").write_text("# Progress\n", encoding="utf-8")
+        self.index([dict(id="example", title="Example", areas=[], depends_on=[], status="draft", visual=True,
+                         path="docs/features/example", created="2026-01-01", closed=None, note="kept")])
+        for args in (("init", "-q"), ("config", "user.name", "Test"), ("config", "user.email", "t@example.invalid"),
+                     ("add", "."), ("commit", "-qm", "Start")):
+            subprocess.run(["git", *args], cwd=self.root, check=True)
+
+    def index(self, items=None):
+        path = self.root / "docs/features/feature_list.json"
+        if items is None:
+            return json.loads(path.read_text(encoding="utf-8"))
+        path.write_text(json.dumps(items, indent=2) + "\n", encoding="utf-8")
+
+    def run_cli(self, *args, stdin=None, fails=False):
+        result = subprocess.run([sys.executable, str(CLI), "--root", str(self.root), *args],
+                                capture_output=True, text=True, input=stdin)
+        if fails:
+            self.assertEqual(result.returncode, 1, result.stdout)
+            return json.loads(result.stderr)["error"]
+        self.assertEqual(result.returncode, 0, result.stderr)
+        return json.loads(result.stdout)
+
+    def plan(self):
+        (self.folder / "feature.md").write_text(DELTA, encoding="utf-8")
+        (self.folder / "plan.md").write_text("# Plan\n", encoding="utf-8")
+
+    def prototype(self):
+        (self.folder / "prototype").mkdir()
+        (self.folder / "prototype/prototype.html").write_text("<p>Hi</p>", encoding="utf-8")
+        (self.folder / "prototype/01-inicio-movil.png").write_bytes(b"png")
+
+    def test_status_keeps_each_role_to_its_own_statuses(self):
+        error = self.run_cli("status", "example", "specified", "--role", "planner", fails=True)
+        self.assertIn("Delta", error)
+        self.plan()
+        result = self.run_cli("status", "example", "specified", "--role", "planner")
+        self.assertEqual(result, {"id": "example", "from": "draft", "status": "specified", "areas": ["example"]})
+        entry = self.index()[0]
+        self.assertEqual((entry["status"], entry["areas"], entry["note"]), ("specified", ["example"], "kept"))
+        self.assertIn("cannot set implemented", self.run_cli("status", "example", "implemented", "--role", "planner",
+                                                             fails=True))
+        self.run_cli("status", "example", "in_progress", "--role", "implementer")
+        self.run_cli("status", "example", "implemented", "--role", "implementer")
+        self.assertIn("cannot move example from implemented",
+                      self.run_cli("status", "example", "specified", "--role", "planner", fails=True))
+
+    def test_select_flow_names_the_next_roles(self):
+        def next_roles():
+            return self.run_cli("select", "flow", "example")["next"]
+
+        self.assertEqual(next_roles(), ["planner", "prototyper"])
+        self.plan()
+        self.run_cli("status", "example", "specified", "--role", "planner")
+        self.assertEqual(next_roles(), ["prototyper"])
+        self.prototype()
+        self.assertEqual(next_roles(), ["proposal"])
+        revision = self.run_cli("revision", "example")["revision"]
+        self.run_cli("revision", "example", "--confirm", revision)
+        self.assertEqual(next_roles(), ["implementer"])
+        self.assertEqual(self.run_cli("select", "flow")["next"], ["implementer"])
+        self.run_cli("status", "example", "implemented", "--role", "implementer")
+        self.assertEqual(next_roles(), ["validator", "visual"])
+        (self.folder / "validation.md").write_text("# V\n\n- Verdict: accept\n", encoding="utf-8")
+        (self.folder / "visual-review.md").write_text("- Score: 8/10\n- Verdict: polish\n", encoding="utf-8")
+        self.assertEqual(next_roles(), ["review"])
+        items = self.index()
+        del items[0]["visual"]
+        self.index(items)
+        self.assertEqual(next_roles(), ["propose"])
+
+    def test_check_role_reports_what_a_role_left_undone(self):
+        self.plan()
+        error = self.run_cli("check-role", "example", "--role", "planner", fails=True)
+        self.assertIn("status is draft", error)
+        self.assertIn("areas are []", error)
+        self.run_cli("status", "example", "specified", "--role", "planner")
+        self.assertEqual(self.run_cli("check-role", "example", "--role", "planner")["status"], "specified")
+        self.assertIn("prototype", self.run_cli("check-role", "example", "--role", "prototyper", fails=True))
+        self.prototype()
+        self.assertEqual(self.run_cli("check-role", "example", "--role", "prototyper")["prototype"],
+                         ["01-inicio-movil.png"])
+        subprocess.run(["git", "add", "."], cwd=self.root, check=True)
+        subprocess.run(["git", "commit", "-qm", "Plan"], cwd=self.root, check=True)
+        self.run_cli("status", "example", "implemented", "--role", "implementer")
+        self.assertIn("no new entry", self.run_cli("check-role", "example", "--role", "implementer", fails=True))
+        self.run_cli("log", "example", "--title", "Built it", stdin="- Done: EX-001\n")
+        self.run_cli("check-role", "example", "--role", "implementer")
+        (self.root / "docs/specs/example.md").write_text("# Early\n", encoding="utf-8")
+        self.assertIn("only the close", self.run_cli("check-role", "example", "--role", "implementer", fails=True))
+        (self.root / "docs/specs/example.md").unlink()
+        self.assertIn("Verdict: accept", self.run_cli("check-role", "example", "--role", "validator", fails=True))
+        (self.folder / "validation.md").write_text("- Verdict: accept\n", encoding="utf-8")
+        self.run_cli("check-role", "example", "--role", "validator")
+        (self.folder / "screenshots").mkdir()
+        (self.folder / "screenshots/01-inicio-movil.png").write_bytes(b"png")
+        (self.folder / "visual-review.md").write_text("- Score: 9/10\n- Verdict: accept\n", encoding="utf-8")
+        self.assertEqual(self.run_cli("check-role", "example", "--role", "visual")["score"], 9)
+
+    def test_log_appends_a_dated_entry(self):
+        entry = self.folder / "entry.md"
+        entry.write_text("- Done: EX-001\n- Next step: validate\n", encoding="utf-8")
+        heading = self.run_cli("log", "example", "--title", "  Built   it ", "--input", str(entry))["entry"]
+        self.assertRegex(heading, r"^## \d{4}-\d{2}-\d{2} — Built it$")
+        self.assertEqual((self.folder / "progress.md").read_text(encoding="utf-8"),
+                         f"# Progress\n\n{heading}\n\n- Done: EX-001\n- Next step: validate\n")
+        self.assertIn("### or deeper", self.run_cli("log", "example", "--title", "X", stdin="## Bad\n", fails=True))
+        self.assertIn("empty", self.run_cli("log", "example", "--title", "X", stdin="  \n", fails=True))
+
+
+if __name__ == "__main__":
+    unittest.main()

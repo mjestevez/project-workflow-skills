@@ -27,7 +27,7 @@ Functional behavior never goes into `ARCHITECTURE.md` or `CONSTRAINTS.md`: it re
 
 ## `progress.md` Entry
 
-Append one per session, newest last:
+One per session, newest last. `log <id> --title "<short goal>"` writes the heading with today's date; pass the rest as the body:
 
 ```md
 ## YYYY-MM-DD — [short goal]

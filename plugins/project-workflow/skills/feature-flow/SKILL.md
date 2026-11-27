@@ -63,7 +63,7 @@ Run `select flow [id]`. If it returns `resume_close`, use [closing.md](reference
 
 ## Role Selection
 
-For the selected feature, resume a pending visual review or a requested revision recorded in the latest `progress.md` entry before applying the default role selection:
+`select flow [id]` returns in `next` the roles to run and the reason, from the status and the files: `propose`, `planner` and/or `prototyper`, `proposal` (the gate), `implementer`, `validator` and/or `visual`, `review` (verdicts recorded: reuse them only if they still match the implementation), or nothing for `done` and `blocked`. Resume a pending visual review or a requested revision recorded in the latest `progress.md` entry first, and send a stale plan back to the planner. The rules it applies:
 
 - No `visual` field in the entry → settle it with `feature-propose` first.
 - `draft`, or `feature.md` without delta, or no `plan.md`, or the plan is stale → `planner`, with the `prototyper` for a visual feature without a current prototype.
@@ -92,11 +92,10 @@ Send only dynamic handoff context: repository path, feature id, role, the featur
 
 ## Reviewing Subagent Results
 
-After each subagent returns:
+After each subagent returns, run `check-role <id> --role <role>` and send what it reports back to that role. Run it for the validator only after saving an `accept` record, and for the visual validator after saving its record. It checks:
 
-- the expected artifact or verdict exists (planner: delta, client summary, `plan.md` and status `specified`; prototyper: `check-visual --stage design`; implementer: `progress.md` entry and status `implemented`; validator: a verdict; visual validator: a verdict, its record and `check-visual --stage implementation`);
-- the subagent stayed in role (no edits to `docs/specs/`, no status it may not set);
-- state updates are not missing.
+- the expected artifact or verdict exists (planner: delta, client summary, `plan.md`, status `specified` and `areas` matching the delta; prototyper: `check-visual --stage design`; implementer: a new `progress.md` entry and a status it may set; validator: `- Verdict: accept` in `validation.md`; visual validator: its record and `check-visual --stage implementation`);
+- nobody edited `docs/specs/`, and validators left the status at `implemented`.
 
 Do not redo a subagent's work unless it clearly failed or the user asks.
 

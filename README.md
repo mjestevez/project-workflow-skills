@@ -152,9 +152,12 @@ Las skills llaman a [`workflow.py`](plugins/project-workflow/skills/feature-flow
 
 | Comando | Qué hace |
 | --- | --- |
-| `select <rol> [id] [--all]` | Selecciona una feature para `flow`, `delta`, `implementer` o `validator`. Muestra bloqueos y, en modo `flow`, detecta cierres pendientes. |
+| `select <rol> [id] [--all]` | Selecciona una feature para `flow`, `delta`, `implementer` o `validator`. Muestra bloqueos y, en modo `flow`, detecta cierres pendientes y devuelve en `next` los roles que tocan (`planner`, `prototyper`, `proposal`, `implementer`, `validator`, `visual`, `review` o `propose`) con el motivo. |
 | `check-index` | Valida estados y dependencias del índice. `--candidate <archivo>` comprueba una propuesta, `--folders` verifica los artefactos y `--dependents <id>` identifica qué features dependen de ese ID. |
 | `check-delta <id>` | Comprueba las operaciones del delta frente a las specs y devuelve la revisión que usa el validador. `check-delta --next-id <PREFIJO>` busca un ID libre teniendo en cuenta el historial. |
+| `status <id> <estado> --role <rol>` | Cambia el estado de una sola entrada del índice, solo a los estados que ese rol puede poner y desde los que puede moverla. Con `--role planner` también ajusta `areas` a las specs del delta. |
+| `check-role <id> --role <rol>` | Comprueba lo que un rol debe dejar al terminar (planner, prototyper, implementer, validator o visual) y que nadie tocó `docs/specs/`. Lista todo lo que falta en un único error. |
+| `log <id> --title <título> [--input <archivo>]` | Añade a `progress.md` una entrada con la fecha del día; el cuerpo llega por archivo o por la entrada estándar. |
 | `revision <id>` | Calcula el digest de `feature.md` y comprueba si hay una confirmación vigente. Tras la aprobación explícita del cliente, `--confirm <digest>` registra la confirmación en `progress.md`. |
 | `scaffold feature <id> --input <archivo.json>` | Crea `feature.md` y `progress.md` con los datos confirmados. La skill registra la entrada en el índice. |
 | `scaffold harness` | Completa los archivos iniciales del repositorio. Admite un resumen en español o inglés, o documentos preparados con `--agents` y `--init`. |

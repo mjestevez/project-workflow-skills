@@ -62,7 +62,7 @@ If the contract is too vague to implement, stop with a concise blocker and recom
 
 ### 2. Set Feature State
 
-Before code changes, set the feature's status to `in_progress` in `feature_list.json` if it is not already. Do not touch other entries.
+Before code changes, run `status <id> in_progress --role implementer` if it is not already in progress. Do not edit `feature_list.json` by hand.
 
 ### 3. Implement Only This Feature
 
@@ -101,9 +101,9 @@ If a check fails because of this feature, fix it or leave the feature `in_progre
 
 At the end of every session, finished or not:
 
-- append an entry to `progress.md` (template in `references/implementation-rules.md`) with what changed, the verification results per scenario, the evidence, deviations, blockers and the exact next step;
+- add an entry to `progress.md` with `log <id> --title "<short goal>" --input <file>` (body template in `references/implementation-rules.md`), with what changed, the verification results per scenario, the evidence, deviations, blockers and the exact next step;
 - update durable docs required by the plan or discovered during implementation;
-- set the status in `feature_list.json`:
+- set the status with `status <id> <status> --role implementer`:
   - `implemented` — every scenario and acceptance criterion self-verified with evidence recorded; ready for independent validation;
   - `in_progress` — partial or unverified work;
   - `blocked` — cannot continue; reason in `progress.md`.

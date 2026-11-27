@@ -134,8 +134,8 @@ Keep it operational. A good default target is 80-200 lines.
 
 ### 7. Update State
 
-- In `feature_list.json`, set the entry's `status` to `specified` and make `areas` match the specs the delta touches (including a new spec's file name).
-- Append an entry to `progress.md`: date, "feature specified", open questions, next step (confirm the proposal).
+- Run `status <id> specified --role planner`: it checks the delta, sets the status and makes `areas` match the specs the delta touches. Do not edit `feature_list.json` by hand.
+- Run `log <id> --title "Feature specified"` with the open questions and the next step (confirm the proposal) as the body.
 
 ### 8. Quality Gate
 
