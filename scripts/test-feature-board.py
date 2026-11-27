@@ -585,7 +585,8 @@ class BoardTest(BoardCase):
         manifest = json.loads((FLOW / "assets/workflow.json").read_text(encoding="utf-8"))
         for change, message in ((lambda data: data.update(contract=1), "contract 1"),
                                 (lambda data: data["steps"]["draft"].update(role="reviewer"), "unknown role"),
-                                (lambda data: data["parallel"]["design"].update(end="nowhere"), "gate stage")):
+                                (lambda data: data["parallel"]["design"].update(end="nowhere"), "gate stage"),
+                                (lambda data: data["roles"]["planner"].update(avatar="pirate"), "unknown avatar")):
             data = json.loads(json.dumps(manifest))
             change(data)
             (flow / "assets/workflow.json").write_text(json.dumps(data), encoding="utf-8")

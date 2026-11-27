@@ -395,7 +395,7 @@ const BRANCH_BADGES = { running: "trabajando", done: "lista", blocked: "pregunta
 
 function branchChip(f, b) {
   const kind = b.status === "running" ? "working" : b.status === "done" ? "done" : b.status === "blocked" ? "blocked" : "error";
-  const pal = b.status === "running" || b.status === "blocked" ? buddy(b.role, activityOf(b.status, b.agent)) : "";
+  const pal = b.avatar && (b.status === "running" || b.status === "blocked") ? buddy(b.avatar, activityOf(b.status, b.agent)) : "";
   return `<button class="chip ${kind} branch${pal ? " buddied" : ""}${selected === f.id ? " sel" : ""}" data-id="${esc(f.id)}">${pal}
     <div class="t">⑂ ${esc(f.title)}</div><div class="id">${esc(f.id)} · ${esc(b.key)}</div>
     ${b.detail ? `<div class="d">${esc(b.detail)}</div>` : ""}${b.agent ? agentLine(b.agent, "agent") : ""}<span class="badge">${BRANCH_BADGES[b.status] || b.status}</span></button>`;
@@ -418,13 +418,15 @@ const LENS = (dx = 0) => [[4, 5, "g"], [5, 5, "g"], [6, 5, "g"], [9, 5, "g"], [1
 const EYES = eyesAt("S", [4, 5, 6]);
 // Under a police cap only row 4 is free above the eyes.
 const COP = eyesAt("S", [4, 5]);
+// The robot's eyes glow on its visor, row 4, at columns 6 and 9.
+const VISOR = (dx = 0) => [[5, 4, "K"], [6, 4, "K"], [9, 4, "K"], [10, 4, "K"], [6 + dx, 4, "A"], [9 + dx, 4, "A"]];
 const CAP = ["................", ".....NNNNNN.....", "....NNNYYNNN....", "...KKKKKKKKKK...", "....SSSSSSSS....", "....SKSSSSKS...."];
 const HANDS = (left, right) => [[1, 13, "."], [2, 13, "."], [13, 13, "."], [14, 13, "."], [1, 14, "."], [2, 14, "."], [13, 14, "."], [14, 14, "."],
   [1, left, "S"], [2, left, "S"], [13, right, "S"], [14, right, "S"]];
 
 const BUDDIES = {
   // Green hoodie, glasses and a laptop.
-  implementer: {
+  developer: {
     rows: [
       "................",
       ".....HHHHHH.....",
@@ -482,7 +484,7 @@ const BUDDIES = {
     },
   },
   // Magenta beret, orange shirt and a canvas with a screen being drawn.
-  prototyper: {
+  designer: {
     rows: [
       "......PPPP......",
       ".....PPPPPPP....",
@@ -513,7 +515,7 @@ const BUDDIES = {
     },
   },
   // Police officer with a moustache, a magnifying glass and a ticket book.
-  validator: {
+  inspector: {
     rows: [
       ...CAP,
       "....SHHHHHHS....",
@@ -537,7 +539,7 @@ const BUDDIES = {
     },
   },
   // Police officer with a camera.
-  visual: {
+  photographer: {
     rows: [
       ...CAP,
       "....SSSSSSSS....",
@@ -560,8 +562,37 @@ const BUDDIES = {
       blocked: [1, blink(COP())],
     },
   },
+  // The default for a role that names no avatar: a robot with an antenna and a lit chest panel.
+  robot: {
+    rows: [
+      ".......Y........",
+      ".......l........",
+      "....llllllll....",
+      "....lKKKKKKl....",
+      "....lKAKKAKl....",
+      "....lKKKKKKl....",
+      "....llllllll....",
+      "......llll......",
+      "...LLLLLLLLLL...",
+      "..lLKKKKKKKKLl..",
+      "..lLKAGYKKKKLl..",
+      "..lLKKKKKKKKLl..",
+      "..lLLLLLLLLLLl..",
+      "..l.LLLLLLLL.l..",
+      "....LL....LL....",
+      "...KKK....KKK...",
+    ],
+    acts: {
+      edit: [.9, [["A", "G", "Y"], ["G", "Y", "A"], ["Y", "A", "G"]].map((c) => [...VISOR(), [5, 10, c[0]], [6, 10, c[1]], [7, 10, c[2]]])],
+      read: [2, [VISOR(), VISOR(1), VISOR(1), VISOR()]],
+      run: [1.2, [0, 1, 2, 3].map((n) => [...VISOR(), [7, 0, n % 2 ? "R" : "Y"], ...[5, 6, 7, 8, 9, 10].map((x, i) => [x, 11, i < (n + 1) * 1.5 ? "A" : "K"])])],
+      search: [1.6, [VISOR(-1), VISOR(1)]],
+      think: [1.8, [1, 2, 3].map((n) => [...VISOR(1), ...DOTS(n)])],
+      blocked: [1, blink(VISOR())],
+    },
+  },
   // Doctor with grey hair, a head mirror, a white coat and a stethoscope.
-  diagnostician: {
+  doctor: {
     rows: [
       "................",
       ".....llllll.....",
@@ -612,8 +643,8 @@ function pixels(rows) {
   return rects;
 }
 
-function buddy(role, activity) {
-  const sprite = BUDDIES[role];
+function buddy(avatar, activity) {
+  const sprite = BUDDIES[avatar] || BUDDIES.robot;
   if (!sprite) return "";
   const [seconds, frames] = sprite.acts[activity];
   const groups = frames.map((patch, i) => {
@@ -630,7 +661,7 @@ function chip(f) {
   const detail = f.status === "working" ? f.detail : "";
   const deps = (f.depends_on || []).length ? `<div class="deps">${f.depends_on.map((d) =>
     `<span class="dep${d.done ? " ok" : ""}" title="${d.done ? "Integrada" : "Sin terminar"}">${d.done ? "✔" : "⛓"} ${esc(d.id)}</span>`).join("")}</div>` : "";
-  const pal = f.role && !(f.branches || []).length ? buddy(f.role, activityOf(f.status, f.agent)) : "";
+  const pal = f.avatar && !(f.branches || []).length ? buddy(f.avatar, activityOf(f.status, f.agent)) : "";
   return `<button class="chip ${f.status}${pal ? " buddied" : ""}${selected === f.id ? " sel" : ""}" data-id="${esc(f.id)}">${pal}
     <div class="t">${icon}${esc(f.title)}</div><div class="id">${esc(f.id)}</div>
     ${detail ? `<div class="d">${esc(detail)}</div>` : ""}${f.agent ? agentLine(f.agent, "agent") : editing(f, "edit")}${f.quiet ? `<div class="quiet">Sin actividad del agente hace ${f.quiet} min</div>` : ""}${deps}<span class="badge">${BADGES[f.status] || f.status}</span>${f.returned ? `<span class="back" title="${esc(f.reason)}">↺ cambios</span>` : ""}${f.repairs ? `<span class="back repair" title="El validador pidió cambios ${f.repairs} ${f.repairs === 1 ? "vez" : "veces"}">⟳ reparación ${f.repairs}</span>` : ""}</button>`;

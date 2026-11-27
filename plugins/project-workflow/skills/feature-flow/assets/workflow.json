@@ -224,6 +224,7 @@
     "visual": {
       "skill": "feature-visual-validator",
       "label": "Validador visual",
+      "avatar": "photographer",
       "node": "visual",
       "fresh": true,
       "match": [
@@ -235,6 +236,7 @@
     "validator": {
       "skill": "feature-validator",
       "label": "Validador",
+      "avatar": "inspector",
       "node": "validacion",
       "fresh": true,
       "match": [
@@ -246,6 +248,7 @@
     "implementer": {
       "skill": "feature-implementer",
       "label": "Implementador",
+      "avatar": "developer",
       "node": "implementacion",
       "match": [
         "implement"
@@ -255,6 +258,7 @@
     "planner": {
       "skill": "feature-delta",
       "label": "Planner",
+      "avatar": "planner",
       "node": "delta",
       "match": [
         "planner",
@@ -266,6 +270,7 @@
     "prototyper": {
       "skill": "feature-prototyper",
       "label": "Prototipista",
+      "avatar": "designer",
       "node": "prototipo",
       "match": [
         "prototyp"
