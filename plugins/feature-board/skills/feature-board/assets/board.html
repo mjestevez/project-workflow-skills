@@ -234,7 +234,13 @@ const esc = (text) => String(text ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&am
 const api = (path) => `${path}${path.includes("?") ? "&" : "?"}t=${encodeURIComponent(TOKEN)}`;
 
 function renderBoard() {
-  const before = new Map([...document.querySelectorAll(".chip")].map((chip) => [chip.dataset.id, chip.getBoundingClientRect()]));
+  // Every card of a feature before the redraw: one per parallel lane while it is split.
+  const before = new Map();
+  document.querySelectorAll(".chip").forEach((chip) => {
+    const cards = before.get(chip.dataset.id) || [];
+    cards.push({ rect: chip.getBoundingClientRect(), html: chip.outerHTML });
+    before.set(chip.dataset.id, cards);
+  });
   $("base").textContent = state.base || "…";
   $("executor").textContent = state.executor || "…";
   const working = state.features.some((f) => f.status === "working");
@@ -266,18 +272,25 @@ function renderBoard() {
     : `<div class="stack">${group.map(section).join("")}</div>`).join("");
   scrolled.forEach((top, node) => { const lane = document.querySelector(`.stack [data-node="${node}"] .lane`); if (lane) lane.scrollTop = top; });
   drawWires();
+  const after = new Map();
   document.querySelectorAll(".chip").forEach((element) => {
     element.onclick = () => openPanel(element.dataset.id);
     element.onmouseenter = () => relate(element.dataset.id, true);
     element.onmouseleave = () => relate(element.dataset.id, false);
-    const old = before.get(element.dataset.id);
+    after.set(element.dataset.id, [...(after.get(element.dataset.id) || []), element]);
+  });
+  // A card flies from where it was. Splitting, every lane's copy leaves the one card; joining, every lane's
+  // card flies into the joined one as a ghost that fades as it arrives.
+  after.forEach((elements, id) => {
+    const old = before.get(id);
     if (!old) return;
-    const now = element.getBoundingClientRect();
-    const dx = old.left - now.left, dy = old.top - now.top;
-    if (Math.abs(dx) + Math.abs(dy) < 2) return;
-    const glow = dx > 0 ? "0 0 34px rgba(255,197,61,.95), -40px 0 30px rgba(255,197,61,.35)" : "0 0 30px rgba(46,242,255,.9)";
-    element.animate([{ transform: `translate(${dx}px, ${dy}px)`, boxShadow: glow }, { transform: "none" }],
-      { duration: dx > 0 ? 1300 : 900, easing: "cubic-bezier(.2,.8,.2,1)" });
+    if (old.length > elements.length) {
+      const target = elements[0], now = target.getBoundingClientRect();
+      old.forEach((card) => ghost(card, now));
+      target.animate([{ opacity: 0 }, { opacity: 0, offset: .55 }, { opacity: 1 }], { duration: 1300, easing: "ease-out" });
+      return;
+    }
+    elements.forEach((element, i) => fly(element, (old[i] || old[0]).rect));
   });
   const active = state.features.filter((f) => f.status === "working");
   $("feed").innerHTML = "<h2>Actividad</h2>" + (active.length
@@ -315,6 +328,31 @@ function drawWires() {
   track.insertAdjacentHTML("afterbegin", `<svg class="wires" aria-hidden="true">${paths}${dots}</svg>`);
 }
 new ResizeObserver(() => { if ($("track").children.length) drawWires(); }).observe($("track"));
+
+const GLOW = (dx) => dx > 0 ? "0 0 34px rgba(255,197,61,.95), -40px 0 30px rgba(255,197,61,.35)" : "0 0 30px rgba(46,242,255,.9)";
+
+function fly(element, old) {
+  const now = element.getBoundingClientRect();
+  const dx = old.left - now.left, dy = old.top - now.top;
+  if (Math.abs(dx) + Math.abs(dy) < 2) return;
+  element.animate([{ transform: `translate(${dx}px, ${dy}px)`, boxShadow: GLOW(dx) }, { transform: "none" }],
+    { duration: dx > 0 ? 1300 : 900, easing: "cubic-bezier(.2,.8,.2,1)" });
+}
+
+function ghost(card, now) {
+  const holder = document.createElement("div");
+  holder.innerHTML = card.html;
+  const copy = holder.firstElementChild;
+  Object.assign(copy.style, { position: "fixed", left: `${card.rect.left}px`, top: `${card.rect.top}px`, width: `${card.rect.width}px`,
+    height: `${card.rect.height}px`, margin: 0, zIndex: 40, pointerEvents: "none" });
+  copy.classList.remove("sel");
+  document.body.appendChild(copy);
+  const dx = now.left - card.rect.left, dy = now.top - card.rect.top;
+  copy.animate([{ transform: "none", opacity: 1, boxShadow: GLOW(-dx) },
+                { transform: `translate(${dx}px, ${dy}px) scale(.92)`, opacity: .9, offset: .75 },
+                { transform: `translate(${dx}px, ${dy}px) scale(.85)`, opacity: 0 }],
+    { duration: 1300, easing: "cubic-bezier(.2,.8,.2,1)" }).onfinish = () => copy.remove();
+}
 
 function editing(f, cls) {
   if (!f.editing) return "";
