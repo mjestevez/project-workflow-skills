@@ -33,9 +33,7 @@ main { padding: 8px 24px 32px; position: relative; }
 .track-wrap { overflow-x: auto; padding: 8px 0 16px; }
 .track { display: grid; grid-template-columns: repeat(8, minmax(140px, 1fr)); gap: 0; min-width: 1120px; }
 .stack { display: flex; flex-direction: column; gap: 20px; }
-.stack .node .lane { min-height: 60px; max-height: 236px; overflow-y: auto; overscroll-behavior: contain;
-  scrollbar-width: thin; scrollbar-color: rgba(139,92,255,.5) transparent; }
-.stack .node .lane > * { flex-shrink: 0; }
+.stack .node .lane { min-height: 60px; }
 /* The first parallel lane mirrors the second: its orb sits next to the axis and its cards go outwards. */
 .stack > .node:first-child { display: flex; flex-direction: column-reverse; }
 .stack > .node:first-child .node-head { flex-direction: column-reverse; margin: 14px 0 0; }
@@ -273,15 +271,13 @@ function renderBoard() {
     const hot = items.some((f) => f.status === "working") || forks.some(([, b]) => b.status === "running");
     const wait = items.some((f) => f.status === "approval" || f.status === "blocked");
     const count = items.length + forks.length;
-    return `<section data-node="${node}" class="node${GATES.has(node) ? " gate" : ""}${hot ? " hot" : ""}${wait ? " wait" : ""}">
+    return `<section class="node${GATES.has(node) ? " gate" : ""}${hot ? " hot" : ""}${wait ? " wait" : ""}">
       <div class="node-head"><div class="orb"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[node]}</svg></div>
       <div class="label">${LABELS[node]}</div><div class="count">${count || ""}</div></div>
       <div class="lane">${items.map(chip).join("")}${forks.map(([f, b]) => branchChip(f, b)).join("")}</div></section>`;
   };
-  const scrolled = new Map([...document.querySelectorAll(".stack .node")].map((el) => [el.dataset.node, el.querySelector(".lane").scrollTop]));
   $("track").innerHTML = columns.map((group) => group.length === 1 ? section(group[0])
     : `<div class="stack">${group.map(section).join("")}</div>`).join("");
-  scrolled.forEach((top, node) => { const lane = document.querySelector(`.stack [data-node="${node}"] .lane`); if (lane) lane.scrollTop = top; });
   drawWires();
   const after = new Map();
   document.querySelectorAll(".chip").forEach((element) => {
