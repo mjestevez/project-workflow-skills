@@ -159,7 +159,7 @@ Las skills llaman a [`workflow.py`](plugins/project-workflow/skills/feature-flow
 | `check-role <id> --role <rol>` | Comprueba lo que un rol debe dejar al terminar (planner, prototyper, implementer, validator o visual) y que nadie tocó `docs/specs/`. Lista todo lo que falta en un único error. |
 | `log <id> --title <título> [--input <archivo>]` | Añade a `progress.md` una entrada con la fecha del día; el cuerpo llega por archivo o por la entrada estándar. |
 | `revision <id>` | Calcula el digest de `feature.md` y comprueba si hay una confirmación vigente. Tras la aprobación explícita del cliente, `--confirm <digest>` registra la confirmación en `progress.md`. |
-| `scaffold feature <id> --input <archivo.json>` | Crea `feature.md` y `progress.md` con los datos confirmados. La skill registra la entrada en el índice. |
+| `scaffold feature <id> --input <archivo.json>` | Crea `feature.md` (resumen, motivación, alcance acordado e impacto en las specs) y `progress.md` con los datos confirmados. La skill registra la entrada en el índice. |
 | `scaffold harness` | Completa los archivos iniciales del repositorio. Admite un resumen en español o inglés, o documentos preparados con `--agents` y `--init`. |
 | `close` | Comprueba el cierre con `--check`, aplica el delta y archiva con `--apply`, reanuda con `--resume` y limpia el registro de recuperación con `--finish` tras el commit. |
 

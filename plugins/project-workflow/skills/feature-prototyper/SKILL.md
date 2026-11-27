@@ -32,7 +32,7 @@ All paths are relative to the repository root.
 
 1. `AGENTS.md`
 2. The selected entry from `select flow <id>` of the workflow CLI (`../feature-flow/scripts/workflow.py`).
-3. `docs/features/<id>/feature.md` (summary, motivation, impact; the delta may still be in progress) and the last `progress.md` entry.
+3. `docs/features/<id>/feature.md`: summary, motivation and, above all, the **Agreed Scope**, which names what the user can do, the cases that matter and the screens; the delta may still be in progress. Also the last `progress.md` entry.
 4. `DESIGN.md`, `CONTEXT.md` and `docs/design/` when present.
 5. The application code of the affected screens: layout, components, copy, styles and tokens.
 
@@ -40,7 +40,7 @@ All paths are relative to the repository root.
 
 ### 1. Scope The Screens
 
-List the screens the feature adds or changes, the states each needs (default, empty, loading, error, long or missing data, disabled, permissions) and the sizes that matter: the breakpoints of `DESIGN.md`, otherwise a phone (390×844) and, for web, a desktop (1440×900). Keep it to what the user must approve.
+From the agreed scope, list the screens the feature adds or changes, the states each needs (default, empty, loading, error, long or missing data, disabled, permissions) and the sizes that matter: the breakpoints of `DESIGN.md`, otherwise a phone (390×844) and, for web, a desktop (1440×900). Keep it to what the user must approve.
 
 ### 2. Capture The Current Screens
 

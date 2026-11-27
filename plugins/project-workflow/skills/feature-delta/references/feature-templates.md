@@ -4,7 +4,7 @@ Two artifacts per feature, both under `docs/features/<id>/`. Write them in the l
 
 ## `feature.md` — what changes
 
-Starts from the stub written by `feature-propose` (title, id, summary, motivation, impact on specs). This skill replaces "Impact On Specs" with the exact delta and fills the rest. Never write status here: it lives in `feature_list.json`.
+Starts from the stub written by `feature-propose` (title, id, summary, motivation, agreed scope, impact on specs). This skill keeps the agreed scope, replaces "Impact On Specs" with the exact delta and fills the rest. Never write status here: it lives in `feature_list.json`.
 
 ```md
 # [Feature title]
@@ -18,6 +18,10 @@ Starts from the stub written by `feature-propose` (title, id, summary, motivatio
 ## Motivation
 
 [Why it exists: MVP item, risk or decision it comes from, with a reference to the source doc.]
+
+## Agreed Scope
+
+[Kept from `feature-propose`: the plain-language bullets the user agreed. The delta covers each one.]
 
 ## Client Summary
 

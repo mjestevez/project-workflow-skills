@@ -25,9 +25,9 @@ All paths are relative to the repository root.
 
 - Create or update only:
   - `docs/features/feature_list.json` — new entries, and their position in the list.
-  - `docs/features/<id>/feature.md` — stub (title, id, summary, motivation).
+  - `docs/features/<id>/feature.md` — stub (title, id, summary, motivation, agreed scope).
   - `docs/features/<id>/progress.md` — empty log.
-- Do not write deltas, acceptance criteria, plans or application code.
+- Do not write deltas, requirement IDs, Given/When/Then scenarios, plans or application code. The agreed scope is plain language.
 - Do not edit `docs/specs/`.
 - Preserve existing entries except for reordering agreed with the user and the entry replacement and dependency updates confirmed in split mode.
 - New entries always start as `draft`.
@@ -98,11 +98,13 @@ Present a table, in the proposed list order:
 
 Run `python3` with the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root. Commands below refer to this CLI and return compact JSON. In split mode, find incoming dependencies with `check-index --dependents <original-id>` and show their proposed replacements. If the evidence leaves it unclear whether a dependent needs all parts or only some, resolve that choice in the interview. Preserve its other dependencies. Carry the original prerequisites over to the parts that need them. Validate the proposed full index with `check-index --candidate <json-file>` before requesting confirmation.
 
+Below the table, give each feature its **agreed scope**: three to seven plain-language bullets with what the user can do (or the system does) when it is done, the cases that change what is built or shown (errors, empty or missing data, permissions, limits), and what stays out. For a visual feature, name the screens it adds or changes. It is the contract the planner turns into the delta and the brief the prototyper draws from at the same time, so settle anything either would otherwise have to guess.
+
 Summarize the agreed outcome, boundaries and slicing alongside the table. Surface any deferred decisions that can safely wait for the delta. Resolve open decisions that could change the draft entries, then adjust until the user explicitly confirms the proposal.
 
 ### 5. Register
 
-Use the [index schema](references/feature-templates.md). For each confirmed feature, run `scaffold feature <id> --input <json-file>` with `title`, `summary`, `motivation` (with its source) and `impact`. Optional `headings` maps those section labels and `progress` to the document language.
+Use the [index schema](references/feature-templates.md). For each confirmed feature, run `scaffold feature <id> --input <json-file>` with `title`, `summary`, `motivation` (with its source), `scope` (the agreed scope as Markdown bullets) and `impact`. Optional `headings` maps those section labels and `progress` to the document language.
 
 Write the confirmed index in one replacement after creating the feature artifacts. For splits, replace the original entry and update the agreed incoming dependencies together. Keep the original folder until the replacement is ready. On resume, compare the index and generated files with the confirmed proposal before retrying.
 

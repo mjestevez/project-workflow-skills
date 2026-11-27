@@ -84,7 +84,7 @@ Non-blocking unknowns go to the "Open Questions" section instead of a question.
 
 ### 4. Write The Delta And Acceptance Criteria
 
-Fill `docs/features/<id>/feature.md` using `references/feature-templates.md`. Keep the summary and motivation written by `feature-propose`; adjust them only if they were wrong. Use its "Impact On Specs" section as the starting point and replace it with the delta.
+Fill `docs/features/<id>/feature.md` using `references/feature-templates.md`. Keep the summary, motivation and agreed scope written by `feature-propose`; adjust the first two only if they were wrong. The agreed scope is the contract the user approved: the delta covers every bullet of it, what it leaves out goes to the non-goals, and changing it is a user decision, so ask instead of widening or narrowing it. The prototyper draws from the same scope at the same time. Use the "Impact On Specs" section as the starting point and replace it with the delta.
 
 The delta is grouped by spec file and, inside each, by operation:
 

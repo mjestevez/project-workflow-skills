@@ -122,6 +122,17 @@ class WorkflowTest(unittest.TestCase):
         (self.folder / "visual-review.md").write_text("- Score: 9/10\n- Verdict: accept\n", encoding="utf-8")
         self.assertEqual(self.run_cli("check-role", "example", "--role", "visual")["score"], 9)
 
+    def test_scaffold_writes_the_agreed_scope(self):
+        data = {"title": "Pagos", "summary": "Pagar con tarjeta.", "motivation": "MVP.", "impact": "New area.",
+                "scope": "- Puedes pagar con tarjeta.\n- Fuera: pagos a plazos."}
+        (self.root / "input.json").write_text(json.dumps({k: v for k, v in data.items() if k != "scope"}), encoding="utf-8")
+        self.assertIn("scope", self.run_cli("scaffold", "feature", "pagos", "--input", str(self.root / "input.json"), fails=True))
+        (self.root / "input.json").write_text(json.dumps({**data, "headings": {"scope": "Alcance acordado"}}), encoding="utf-8")
+        self.run_cli("scaffold", "feature", "pagos", "--input", str(self.root / "input.json"))
+        text = (self.root / "docs/features/pagos/feature.md").read_text(encoding="utf-8")
+        self.assertIn("## Motivation\n\nMVP.\n\n## Alcance acordado\n\n- Puedes pagar con tarjeta.\n- Fuera: pagos a plazos.\n\n"
+                      "## Impact On Specs", text)
+
     def test_log_appends_a_dated_entry(self):
         entry = self.folder / "entry.md"
         entry.write_text("- Done: EX-001\n- Next step: validate\n", encoding="utf-8")

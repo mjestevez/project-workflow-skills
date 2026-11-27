@@ -538,12 +538,13 @@ def log(args):
 # Sections a role does not need at startup, by lowercase heading (English and Spanish).
 CONTEXT_SKIPPED = {
     "implementer": {
-        "feature.md": {"motivation", "motivación", "client summary", "resumen para el cliente", "job story"},
+        "feature.md": {"motivation", "motivación", "agreed scope", "alcance acordado", "client summary",
+                       "resumen para el cliente", "job story"},
         "plan.md": {"repository research", "investigación del repositorio", "validator checklist",
                     "checklist del validador"},
     },
     "validator": {
-        "feature.md": {"motivation", "motivación", "job story"},
+        "feature.md": {"motivation", "motivación", "agreed scope", "alcance acordado", "job story"},
         "plan.md": {"repository research", "investigación del repositorio", "technical approach", "enfoque técnico",
                     "implementation steps", "pasos de implementación", "tasks", "tareas"},
     },
@@ -698,14 +699,15 @@ def scaffold(args):
         data = json.loads(args.input.read_bytes())
         require(isinstance(data, dict), "Expected a JSON object for a feature")
         labels = data.get("headings", {})
-        require(all(isinstance(data.get(key), str) and data[key].strip() for key in ("title", "summary", "motivation", "impact")),
-                "Feature input needs title, summary, motivation and impact")
+        require(all(isinstance(data.get(key), str) and data[key].strip() for key in ("title", "summary", "motivation", "scope", "impact")),
+                "Feature input needs title, summary, motivation, scope and impact")
         require(isinstance(labels, dict) and all(isinstance(value, str) and value.strip() and len(value.splitlines()) == 1 for value in labels.values()),
                 "Scaffold headings must be single lines")
         title = data["title"]
         require(len(title.splitlines()) == 1, "Feature title must be one line")
         body = f"# {title}\n\n- Id: `{args.id}`\n"
-        for key, heading in (("summary", "Summary"), ("motivation", "Motivation"), ("impact", "Impact On Specs")):
+        for key, heading in (("summary", "Summary"), ("motivation", "Motivation"), ("scope", "Agreed Scope"),
+                             ("impact", "Impact On Specs")):
             body += f"\n## {labels.get(key, heading)}\n\n{data[key]}\n"
         body += "\n## Delta\n\n## Acceptance Criteria\n"
         files = {folder / "feature.md": body,
