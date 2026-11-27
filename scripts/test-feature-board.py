@@ -539,6 +539,53 @@ class BoardTest(BoardCase):
         self.assertEqual(state["sessions"]["implementer"], {"id": "implementer-10", "uses": 1})
         self.assertNotIn("validator", state["sessions"])
 
+    def run_phases(self, outcomes):
+        """Start and approve the example feature with the implementer returning outcomes, then a validator accept."""
+        self.board.agent = board_module.Board.agent.__get__(self.board)
+        calls, script = [], [("planner", "design")] + [("implementer", outcome) for outcome in outcomes] \
+            + [("validator", "accept")]
+
+        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None):
+            role = title.rsplit(" · ", 1)[1]
+            expected, outcome = script.pop(0)
+            self.assertEqual(role, expected)
+            calls.append((role, resume, prompt))
+            path = Path(path)
+            if role == "planner":
+                (path / "docs/features/example/feature.md").write_text(SPEC_DELTA, encoding="utf-8")
+            if role == "implementer":
+                (path / "app.txt").write_text(f"phase {len(calls)}", encoding="utf-8")
+                entries = json.loads((path / INDEX).read_text(encoding="utf-8"))
+                entries[0]["status"] = "implemented" if outcome == "implemented" else "in_progress"
+                self.write_index(entries, path)
+            summary = {"planner": "### Decisiones del plan\n\n- Por fases",
+                       "implementer": "### Cómo probarlo\n\n- ./init.sh\n\n### Qué se ha hecho a nivel técnico\n\n- Campo",
+                       "validator": "### Validación\n\n- accept\n\n### Qué cambia para el usuario\n\n- Exporta"}[role]
+            details = "# Validation\n\n- Verdict: accept" if role == "validator" else ""
+            return {"outcome": outcome, "summary": summary, "subject": "feat(app): add feature",
+                    "details": details}, f"{role}-{len(calls)}"
+
+        with patch.object(board_module, "execute", side_effect=fake):
+            self.assertEqual(self.act("start")["stage"], "design")
+            state = self.act("approve")
+        return state, calls
+
+    def test_the_implementer_runs_each_plan_phase_in_a_new_session(self):
+        state, calls = self.run_phases(["phase", "phase", "implemented"])
+        self.assertEqual(state["stage"], "implementation", state.get("error"))
+        implementers = [(resume, prompt) for role, resume, prompt in calls if role == "implementer"]
+        self.assertEqual([resume for resume, _ in implementers], [None, None, None])
+        self.assertIn("Implement only the next pending phase of plan.md", implementers[0][1])
+        self.assertIn("Implement the feature following plan.md", implementers[0][1])
+        for _, prompt in implementers[1:]:
+            self.assertIn("Continue the implementation from the last progress.md entry.", prompt)
+        self.assertEqual(calls[-1][0], "validator")
+
+    def test_too_many_plan_phases_block_the_feature(self):
+        state, calls = self.run_phases(["phase"] * 7)
+        self.assertEqual(state["blocked"], "La implementación pasó de 6 fases")
+        self.assertEqual(len([call for call in calls if call[0] == "implementer"]), 7)
+
     def test_a_fresh_role_still_corrects_its_rejected_subject(self):
         self.board.register("example")
         state = self.board.load("example")

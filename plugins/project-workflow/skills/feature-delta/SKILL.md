@@ -126,7 +126,7 @@ If research shows the delta is wrong or infeasible, fix it before writing the pl
 
 ### 6. Write The Plan
 
-Create or update `docs/features/<id>/plan.md` using `references/feature-templates.md`: repository research, technical approach, expected file changes, visual design impact, durable documentation impact, ordered implementation steps and tasks, verification plan mapped to the delta's scenarios, and evidence to capture in `progress.md`.
+Create or update `docs/features/<id>/plan.md` using `references/feature-templates.md`: repository research, technical approach, expected file changes, visual design impact, durable documentation impact, implementation phases with their tasks and checks, verification plan mapped to the delta's scenarios, and evidence to capture in `progress.md`.
 
 For a visual feature, use the Visual Design Impact section to list the affected screens and states and how to run them for the visual review, and point to the prototype as the visual target instead of redesigning it. When revising an open feature at the orchestrator’s explicit request, incorporate the requested changes into the delta, summary and plan.
 
@@ -146,7 +146,7 @@ Before finishing, check:
 - The client summary matches the delta and has no technical terms.
 - A future implementer knows exactly what to build without reading this chat; a future validator can decide pass/fail from the acceptance criteria.
 - The plan names concrete files or directories where possible, and says so when paths are provisional (pre-bootstrap).
-- Tasks are ordered and executable.
+- Phases are ordered by dependency, each with executable tasks and a "Done when" check; a small feature has one phase.
 - Verification uses commands or manual checks that exist in the repo today. If a persistent E2E command exists and the feature changes user-visible behavior, auth, routing or API flows, the plan adds or updates focused E2E coverage or justifies why not.
 - For `init.sh`, the plan states what it must do; the default rule is that it runs non-blocking startup/verification checks and never starts long-running servers.
 - Non-goals prevent scope creep, and unknowns are explicit.

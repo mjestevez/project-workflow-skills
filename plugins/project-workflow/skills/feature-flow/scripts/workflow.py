@@ -546,7 +546,8 @@ CONTEXT_SKIPPED = {
     "validator": {
         "feature.md": {"motivation", "motivación", "agreed scope", "alcance acordado", "job story"},
         "plan.md": {"repository research", "investigación del repositorio", "technical approach", "enfoque técnico",
-                    "implementation steps", "pasos de implementación", "tasks", "tareas"},
+                    "implementation steps", "pasos de implementación", "tasks", "tareas", "implementation phases",
+                    "fases de implementación"},
     },
 }
 SPEC_SKIPPED = {"related areas", "áreas relacionadas", "history", "historial"}

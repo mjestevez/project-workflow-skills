@@ -54,7 +54,7 @@ Run `python3` with the installed [workflow.py](../feature-flow/scripts/workflow.
 
 ### 1. Confirm The Contract
 
-From `feature.md` and `plan.md`, identify the delta (requirements added, modified, removed, with their scenarios), acceptance criteria, non-goals, expected file changes, durable documentation impact, tasks, verification plan and evidence to capture.
+From `feature.md` and `plan.md`, identify the delta (requirements added, modified, removed, with their scenarios), acceptance criteria, non-goals, expected file changes, durable documentation impact, implementation phases, verification plan and evidence to capture.
 
 When resuming, start from the "Next step" of the last `progress.md` entry. For a visual feature, build the screens to match the approved prototype in `docs/features/<id>/prototype/` and the plan's visual decisions. A repair brief from the visual validator lists findings with their screen, state and size: fix each one. Leave every screen and state reproducible and record the run command, route, setup and data in `progress.md`, so the visual validator can capture them. Do not take screenshots: the visual validator does.
 
@@ -68,6 +68,8 @@ Before code changes, run `status <id> in_progress --role implementer` if it is n
 
 Make the smallest coherent set of changes that satisfies the delta.
 
+Work through the plan's implementation phases in order. When the task asks for one phase, as the feature board does, implement only the next pending phase, the one the last `progress.md` entry names as its next step, check its "Done when", and stop: the next phase starts in a new session. A plan without phases is a single phase. Record each finished phase in `progress.md`, never by ticking `plan.md`.
+
 - Follow existing repository patterns and the plan.
 - Do not implement adjacent features from the list.
 - Keep existing requirements of the affected specs working, except those the delta modifies or removes.
@@ -79,7 +81,7 @@ Make the smallest coherent set of changes that satisfies the delta.
 
 If implementation shows that the delta or the plan cannot be followed as written:
 
-- **Plan only** (technical approach, files, tasks): adjust `plan.md` and record the deviation and its reason in `progress.md`.
+- **Plan only** (technical approach, files, phases, tasks): adjust `plan.md` and record the deviation and its reason in `progress.md`.
 - **Delta** (any change, even wording or a missing edge case): never edit `feature.md`. Stop and hand the proposed change, its reason and the options to the planner: return it to the orchestrator, or on the feature board return outcome `replan`. Leave application code as it is for that change. The planner decides whether it needs the user.
 
 ### 5. Self-Verify
@@ -105,7 +107,7 @@ At the end of every session, finished or not:
 - update durable docs required by the plan or discovered during implementation;
 - set the status with `status <id> <status> --role implementer`:
   - `implemented` — every scenario and acceptance criterion self-verified with evidence recorded; ready for independent validation;
-  - `in_progress` — partial or unverified work;
+  - `in_progress` — partial or unverified work, including a finished phase with more phases pending (on the feature board, return outcome `phase`, with the next phase as the entry's next step);
   - `blocked` — cannot continue; reason in `progress.md`.
 
 ### 7. Leave Validator-Ready State

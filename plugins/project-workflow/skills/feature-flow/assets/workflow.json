@@ -254,7 +254,7 @@
       "match": [
         "implement"
       ],
-      "result": "outcome: implemented (status implemented, evidence in progress.md), replan (the delta must change: you never edit feature.md; details has the proposed change, its reason and the options, and application code is left as it is for it) or blocked. summary: Spanish Markdown covering the whole feature so far, not only this round, in these sections: `### Qué se ha hecho a nivel técnico` (components, files and approach), `### Decisiones de implementación` (decisions and deviations from the plan, each with its reason) and `### Cómo probarlo` (command, route and steps). subject: {subject_rule}. details: the reason when replanning or the question when blocked."
+      "result": "outcome: implemented (status implemented, evidence in progress.md), phase (one phase of plan.md done and checked with more pending: status in_progress, the next phase as the next step in progress.md), replan (the delta must change: you never edit feature.md; details has the proposed change, its reason and the options, and application code is left as it is for it) or blocked. summary: Spanish Markdown covering the whole feature so far, not only this round, in these sections: `### Qué se ha hecho a nivel técnico` (components, files and approach), `### Decisiones de implementación` (decisions and deviations from the plan, each with its reason) and `### Cómo probarlo` (command, route and steps). subject: {subject_rule}. details: the reason when replanning or the question when blocked."
     },
     "planner": {
       "skill": "feature-delta",
@@ -447,12 +447,48 @@
       "role": "implementer",
       "node": "implementacion",
       "text": "Implementa la feature",
-      "task": "Implement the feature following plan.md and, for a visual feature, the approved prototype, and set the status to implemented. Record in progress.md how to run every screen and state.",
+      "task": "Implement the feature following plan.md and, for a visual feature, the approved prototype. Record in progress.md how to run every screen and state. Implement only the next pending phase of plan.md and return phase while more phases remain; after the last one, set the status to implemented.",
       "on": {
         "implemented": {
           "subject": true,
           "save": "build",
           "parallel": "validate"
+        },
+        "phase": {
+          "next": "implement-phase",
+          "count": "phases",
+          "max": 6,
+          "limit": "La implementación pasó de {max} fases",
+          "blocks": true
+        },
+        "replan": {
+          "next": "replan",
+          "count": "amendments",
+          "max": 3,
+          "limit": "El delta cambió más de {max} veces en una etapa"
+        },
+        "blocked": {
+          "block": true
+        }
+      }
+    },
+    "implement-phase": {
+      "role": "implementer",
+      "node": "implementacion",
+      "text": "Implementa: siguiente fase ({phases} hechas)",
+      "task": "Continue the implementation from the last progress.md entry. Implement only the next pending phase of plan.md and return phase while more phases remain; after the last one, set the status to implemented.",
+      "on": {
+        "implemented": {
+          "subject": true,
+          "save": "build",
+          "parallel": "validate"
+        },
+        "phase": {
+          "next": "implement-phase",
+          "count": "phases",
+          "max": 6,
+          "limit": "La implementación pasó de {max} fases",
+          "blocks": true
         },
         "replan": {
           "next": "replan",
@@ -497,12 +533,19 @@
       "role": "implementer",
       "node": "implementacion",
       "text": "Implementa la feature",
-      "task": "The planner amended the delta without changing the agreed behavior: {summary} Continue the implementation and set the status to implemented.",
+      "task": "The planner amended the delta without changing the agreed behavior: {summary} Continue the implementation. Implement only the next pending phase of plan.md and return phase while more phases remain; after the last one, set the status to implemented.",
       "on": {
         "implemented": {
           "subject": true,
           "save": "build",
           "parallel": "validate"
+        },
+        "phase": {
+          "next": "implement-phase",
+          "count": "phases",
+          "max": 6,
+          "limit": "La implementación pasó de {max} fases",
+          "blocks": true
         },
         "replan": {
           "next": "replan",

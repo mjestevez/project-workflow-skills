@@ -167,16 +167,20 @@ Rules:
 - Create or update `ARCHITECTURE.md` when the feature establishes or changes layers, runtime surfaces, dependency direction, adapters or other architectural boundaries.
 - Create or update `CONSTRAINTS.md` when the feature introduces a durable MUST / MUST NOT rule for future agents.
 
-## Implementation Steps
+## Implementation Phases
 
-1. [First step.]
-2. [Next step.]
-3. [Final integration step.]
-
-## Tasks
+### Phase 1 — [goal]
 
 - [ ] [Small executable task.]
 - [ ] [Small executable task.]
+- Done when: [checks that pass at the end of this phase].
+
+### Phase 2 — [goal]
+
+- [ ] [Small executable task.]
+- Done when: [checks that pass at the end of this phase].
+
+One phase for a small feature. Each phase runs in its own implementer session on the feature board, so split only when the work spans areas (for example backend, then app) or would not fit one session: two to four phases, ordered by dependency, each leaving the repo building and its tests passing.
 
 ## Verification Plan
 

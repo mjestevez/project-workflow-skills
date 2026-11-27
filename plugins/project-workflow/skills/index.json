@@ -13,7 +13,7 @@
     },
     {
       "name": "feature-delta",
-      "version": "22c1d8ca0804ccb21e077d42285d0feb9b9fa427f432a54a6d6829276f9d9938",
+      "version": "2e81b134387792ce13a00f87115aca141bc7e65137aeb0ba133d0443c330ac0f",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -23,7 +23,7 @@
     },
     {
       "name": "feature-flow",
-      "version": "77b95eaa147502dd5b70307e36928223c2be8efc42507535867157448c32825a",
+      "version": "d3409d8be4dad3871c659bb2500a7a364efc0653c6eaba9743863f2123596421",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -36,7 +36,7 @@
     },
     {
       "name": "feature-implementer",
-      "version": "cb95466e152bde6a4b504484bc1c92e6deb2bab00224a870a9e67120addd6425",
+      "version": "ce6de054fe07417103cb50103ab931eda35c95ad0cf05ed194575a40c7da1742",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",

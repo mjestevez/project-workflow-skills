@@ -133,6 +133,24 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("## Motivation\n\nMVP.\n\n## Alcance acordado\n\n- Puedes pagar con tarjeta.\n- Fuera: pagos a plazos.\n\n"
                       "## Impact On Specs", text)
 
+    def test_context_gives_the_phases_to_the_implementer_only(self):
+        self.plan()
+        (self.folder / "plan.md").write_text(
+            "# Plan\n\n## Technical Approach\n\n- Reuse the exporter\n\n## Implementation Phases\n\n"
+            "### Phase 1 — Backend\n\n- [ ] Add the field\n- Done when: the API test passes\n\n"
+            "## Verification Plan\n\n- `./init.sh`\n", encoding="utf-8")
+
+        def context(role):
+            result = subprocess.run([sys.executable, str(CLI), "--root", str(self.root), "context", "example",
+                                     "--role", role], capture_output=True, text=True, check=True)
+            return result.stdout
+
+        self.assertIn("### Phase 1 — Backend", context("implementer"))
+        validator = context("validator")
+        self.assertNotIn("Phase 1", validator)
+        self.assertIn("omitted Technical Approach, Implementation Phases", validator)
+        self.assertIn("## Verification Plan", validator)
+
     def test_log_appends_a_dated_entry(self):
         entry = self.folder / "entry.md"
         entry.write_text("- Done: EX-001\n- Next step: validate\n", encoding="utf-8")
