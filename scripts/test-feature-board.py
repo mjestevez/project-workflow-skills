@@ -78,7 +78,7 @@ class BoardCase(unittest.TestCase):
         stage = "design"
         if getattr(self, "block_next", False):
             self.block_next = False
-            raise board_module.Blocked("¿Google o Apple primero?")
+            raise board_module.Blocked("¿Google o Apple primero?", ["Google", "Apple"])
         if action == "plan":
             (folder / "feature.md").write_text(SPEC_DELTA, encoding="utf-8")
         elif action == "design:revise":
@@ -208,9 +208,10 @@ class BoardTest(BoardCase):
         self.block_next = True
         state = self.act("start")
         self.assertEqual(state["blocked"], "¿Google o Apple primero?")
-        self.assertEqual(self.view()["status"], "blocked")
+        self.assertEqual((self.view()["status"], self.view()["options"]), ("blocked", ["Google", "Apple"]))
         state = self.act("answer", "Google")
         self.assertIn("Respuesta: Google", self.calls[-1][1])
+        self.assertEqual(self.view()["options"], [])
         self.assertEqual(state["stage"], "design")
         (Path(state["path"]) / "stray.txt").write_text("x", encoding="utf-8")
         state = self.act("approve")
@@ -218,6 +219,11 @@ class BoardTest(BoardCase):
         self.assertEqual(self.view()["status"], "error")
         state = self.act("retry")
         self.assertEqual(state["stage"], "implementation")
+
+    def test_suggested_answers_are_short_lines_without_markers(self):
+        self.assertEqual(board_module.answer_options("1. Sí, con Google\n- No\n\n* Más tarde\n• Otra\nQuinta"),
+                         ["Sí, con Google", "No", "Más tarde", "Otra"])
+        self.assertEqual(board_module.answer_options(""), [])
 
     def test_activity_moves_working_feature(self):
         self.board.register("example")

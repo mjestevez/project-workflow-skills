@@ -137,6 +137,10 @@ main { padding: 8px 24px 32px; position: relative; }
 .md a { color: var(--cyan); }
 .md table { border-collapse: collapse; } .md td, .md th { border: 1px solid var(--line); padding: 4px 8px; }
 .md img { max-width: 100%; border-radius: 8px; border: 1px solid var(--line); }
+.answers { display: flex; flex-direction: column; gap: 8px; margin-bottom: 10px; }
+.answers .hint { font: 11px var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .08em; }
+.answers .btn { text-align: left; white-space: normal; }
+.answers .btn small { display: block; font: 10px var(--mono); color: var(--green); letter-spacing: .08em; text-transform: uppercase; margin-bottom: 2px; }
 .notice { border: 1px solid var(--amber); background: rgba(255,197,61,.08); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; font-size: 14px; white-space: pre-wrap; }
 .notice.err { border-color: var(--red); background: rgba(255,77,109,.08); }
 .notice.diag { white-space: normal; border-color: var(--line); background: transparent; }
@@ -750,7 +754,7 @@ async function renderBody(f) {
 }
 
 function renderFoot(f, full) {
-  const key = `${f.id}:${f.status}:${f.stage}`;
+  const key = `${f.id}:${f.status}:${f.stage}:${(f.options || []).join("|")}`;
   if (!full && $("p-foot").dataset.key === key) return;
   $("p-foot").dataset.key = key;
   const draft = $("feedback")?.value || "";
@@ -761,8 +765,11 @@ function renderFoot(f, full) {
     buttons = `<button class="btn" data-act="revise">Pedir cambios</button><button class="btn go" data-act="approve">${esc(state.nodes.find((node) => (node.stages || []).includes(f.stage))?.approve || "Aprobar")}</button>`;
   }
   if (f.status === "blocked") {
-    html = `<textarea id="feedback" placeholder="Tu respuesta para el agente"></textarea>`;
-    buttons = `<button class="btn go" data-act="answer">Responder</button>`;
+    // The agent's suggested answers, the recommended one first; any other answer goes in the text box.
+    const options = (f.options || []).map((option, i) => `<button class="btn${i === 0 ? " go" : ""}" data-answer="${esc(option)}">${i === 0 ? "<small>Recomendada</small>" : ""}${esc(option)}</button>`).join("");
+    html = (options ? `<div class="answers"><span class="hint">Respuestas sugeridas</span>${options}</div>` : "")
+      + `<textarea id="feedback" placeholder="${options ? "O escribe otra respuesta" : "Tu respuesta para el agente"}"></textarea>`;
+    buttons = `<button class="btn${options ? "" : " go"}" data-act="answer">Responder</button>`;
   }
   if (f.status === "error") buttons = (f.diagnoses_left > 0 ? `<button class="btn" data-act="diagnose" title="Un agente investiga el error en el worktree, lo arregla y reintenta la etapa">Diagnosticar y arreglar</button>` : "")
     + `<button class="btn hot" data-act="retry">Reintentar</button>`;
@@ -771,10 +778,11 @@ function renderFoot(f, full) {
   $("p-foot").innerHTML = html + `<div class="actions"><span class="msg" id="msg"></span>${buttons}</div>`;
   if ($("feedback")) { $("feedback").value = draft; $("feedback").oninput = () => { $("msg").textContent = ""; }; }
   $("p-foot").querySelectorAll("[data-act]").forEach((button) => button.onclick = () => act(f, button.dataset.act, button));
+  $("p-foot").querySelectorAll("[data-answer]").forEach((button) => button.onclick = () => act(f, "answer", button, button.dataset.answer));
 }
 
-async function act(f, action, button) {
-  const feedback = $("feedback")?.value.trim() || "";
+async function act(f, action, button, chosen) {
+  const feedback = chosen || $("feedback")?.value.trim() || "";
   if ((action === "revise" || action === "answer") && !feedback) {
     $("msg").textContent = action === "revise" ? "Escribe qué quieres cambiar." : "Escribe una respuesta.";
     $("feedback").focus();

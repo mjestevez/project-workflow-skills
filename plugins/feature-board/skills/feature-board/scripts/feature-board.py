@@ -42,7 +42,9 @@ CHILD_POLL = 8
 # Diagnoses in a row for one item before the user has to look at the error.
 MAX_DIAGNOSES = 2
 MOVES = ("next", "end", "block", "parallel", "join")
-ROLE_FIELDS = ("outcome", "summary", "subject", "details")
+ROLE_FIELDS = ("outcome", "summary", "subject", "details", "options")
+# Fields a role may leave out of its result; they count as empty.
+OPTIONAL_FIELDS = {"options"}
 # The board runs each role in its own agent session. Roles not marked fresh in the manifest resume their
 # previous session, up to this many uses, so a revision or repair does not reload the item.
 REUSE_LIMIT = 4
@@ -50,7 +52,9 @@ BOARD_RULES = (
     "You run noninteractively for the board. The user reviews and approves on the board, which replaces "
     "interactive dialogs and confirmation questions. Work only in this worktree, on its branch: it is where this "
     "work belongs, not a wrong branch, and the main checkout and other worktrees are off limits. Never commit, "
-    "switch branches or integrate: the board owns Git and closing. Leave checked changes in the worktree."
+    "switch branches or integrate: the board owns Git and closing. Leave checked changes in the worktree. "
+    "When you stop to ask the user, put the question in details and two to four short answers in options, one per "
+    "line, your recommended answer first; otherwise leave options empty."
 )
 # Without a subject rule in the manifest, any one-line subject is valid.
 SUBJECT_RULE = "a one-line commit subject that summarizes the change"
@@ -81,7 +85,17 @@ class WorkflowError(Exception):
 
 
 class Blocked(WorkflowError):
-    pass
+    """A role stopped to ask the user; options are its suggested answers, the recommended one first."""
+
+    def __init__(self, message, options=()):
+        super().__init__(message)
+        self.options = list(options)
+
+
+def answer_options(text):
+    """Up to four one-line answers from a role's options field, without list markers."""
+    lines = (re.sub(r"^\s*(?:[-*•]|\d+[.)])\s*", "", line).strip() for line in str(text or "").splitlines())
+    return [line[:200] for line in lines if line][:4]
 
 
 class Conflict(WorkflowError):
@@ -153,7 +167,7 @@ def parse_result(text, fields=RESULT_FIELDS):
             value, _ = decoder.raw_decode(text, start)
         except ValueError:
             continue
-        if isinstance(value, dict) and set(fields) <= value.keys():
+        if isinstance(value, dict) and set(fields) - OPTIONAL_FIELDS <= value.keys():
             return value
     raise WorkflowError("Executor did not return a result object")
 
@@ -978,7 +992,7 @@ class Board:
         titles = {entry["id"]: entry["title"] for entry in entries}
         for state in states.values():
             running = state.get("running")
-            quiet, editing = 0, None
+            quiet, editing, options = 0, None, []
             if running:
                 node, detail = self.live_node(state)
                 status = "working"
@@ -993,6 +1007,7 @@ class Board:
                     status, detail = "error", state["error"]
                 elif state.get("blocked"):
                     status, detail = "blocked", state["blocked"]
+                    options = state.get("options", [])
                 elif state["stage"] == "done":
                     status, detail = "done", ""
                 elif state["stage"] in self.flow.gates:
@@ -1010,6 +1025,7 @@ class Board:
                 "quiet": quiet // 60 if quiet >= QUIET_AFTER else 0, "repairs": self.repairs(state), "editing": editing,
                 "branches": self.branch_view(state), **self.agent_view(state),
                 "avatar": self.avatars.get(state["id"]) if running or status == "blocked" else None,
+                "options": options,
             })
         by_id = {entry["id"]: entry for entry in entries}
         for feature in features:
@@ -1357,7 +1373,7 @@ class Board:
                 node = self.resume_node(state, job[0], state.get("halt_node") or node)
             self.record(state, "start", node, reason, job[0])
             state.update(running=job[0], started=time.time(), last=[job[0], job[1]], start_node=node)
-            for key in ("error", "blocked", "halt_node", "conflict", "finish_reason"):
+            for key in ("error", "blocked", "options", "halt_node", "conflict", "finish_reason"):
                 state.pop(key, None)
             if action not in {"retry", "diagnose"}:
                 state.pop("diagnosis", None)
@@ -1422,6 +1438,7 @@ class Board:
                 state.pop("diagnoses", None)
             except Blocked as question:
                 state["blocked"] = str(question)
+                state["options"] = question.options
                 state["halt_node"] = self.live_node(state)[0]
             except (WorkflowError, OSError, subprocess.SubprocessError, ValueError) as error:
                 state["error"] = str(error)
@@ -1535,7 +1552,7 @@ class Board:
         """Carry out a transition's side effects and return the transition to follow, its over one past a count."""
         while True:
             if move.get("block"):
-                raise Blocked(result["details"] or result["summary"])
+                raise Blocked(result["details"] or result["summary"], answer_options(result.get("options")))
             if "count" in move:
                 counts = run["counts"]
                 counts[move["count"]] = counts.get(move["count"], 0) + 1
@@ -1626,7 +1643,7 @@ class Board:
                 info = {"path": str(target), "branch": ref, "base": checkpoint}
             info.update(status="running", step=part["step"], task=part["task"], paths=part["paths"],
                         node=self.flow.steps[part["step"]]["node"], started=time.time())
-            for key_ in ("error", "question"):
+            for key_ in ("error", "question", "options"):
                 info.pop(key_, None)
             branches[key] = info
         with self.saving:
@@ -1644,7 +1661,9 @@ class Board:
         blocked = {key: info["question"] for key, info in branches.items() if info["status"] == "blocked"}
         require(not failed, "Fallaron ramas en paralelo: " + "; ".join(f"{key}: {error}" for key, error in failed.items()))
         if blocked:
-            raise Blocked("\n".join(f"{key}: {question}" for key, question in blocked.items()))
+            # One branch asking keeps its suggested answers; several questions need a written answer.
+            options = next(iter(branches[key].get("options", []) for key in blocked)) if len(blocked) == 1 else []
+            raise Blocked("\n".join(f"{key}: {question}" for key, question in blocked.items()), options)
         self.join(state, path, split, known, block["keys"])
         done = [branches[key] for key in block["keys"]]
         joined = {"summary": review_summary(self.flow.review, *(info.get("summary", "") for info in done)),
@@ -1686,7 +1705,7 @@ class Board:
                 info.update(status="done", summary=result["summary"], details=result["details"], subject=run["subject"],
                             verdict=self.flow.verdict(move))
         except Blocked as question:
-            info.update(status="blocked", question=str(question))
+            info.update(status="blocked", question=str(question), options=question.options)
         except (WorkflowError, OSError, subprocess.SubprocessError, ValueError) as error:
             info.update(status="failed", error=str(error))
         finally:
@@ -1851,6 +1870,8 @@ class Board:
                                               state["parallel"]["branches"][branch]["branch"] if branch else None),
                                   schema, path, self.args.timeout, self.store / f"{name}.agent.jsonl",
                                   f"Feature board · {name} · {role}", resume=resume, fields=fields, protect=self.root)
+        for field in OPTIONAL_FIELDS & set(fields):
+            result.setdefault(field, "")
         require(all(isinstance(result.get(field), str) for field in fields),
                 f'El {spec["label"].lower()} devolvió un resultado inválido')
         result["outcome"] = result["outcome"].strip().casefold()
