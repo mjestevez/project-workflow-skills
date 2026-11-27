@@ -38,6 +38,17 @@ ACTIVITY_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*(?:--[a-z0-9]+(?:-[a-z0-9]+)*
 RESULT_FIELDS = ("stage", "summary", "subject")
 IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
 QUIET_AFTER = 300
+# Subscription quota: no agent session starts while a window is at or above this percent (--pause-at). The board
+# reads the quota this often while an agent works and rechecks a pause this often.
+PAUSE_AT = 95
+QUOTA_POLL = 8
+PAUSE_CHECK = 5
+# A pause without a known reset time is checked again after this long.
+PAUSE_FALLBACK = 1800
+# Executor errors that mean the subscription quota ran out.
+LIMIT_ERROR = re.compile(r"usage limit|hit your limit|rate.?limit|quota", re.IGNORECASE)
+QUOTA_WINDOWS = {300: "5h", 10080: "semana"}
+CLAUDE_WINDOWS = {"five_hour": "5h", "seven_day": "semana"}
 CHILD_POLL = 8
 # Diagnoses in a row for one item before the user has to look at the error.
 MAX_DIAGNOSES = 2
@@ -224,6 +235,64 @@ def json_lines(text):
             continue
         if isinstance(value, dict):
             yield value
+
+
+def rollout_limits(path):
+    """The last quota a Codex session rollout recorded, as (timestamp, windows), or None."""
+    with path.open("rb") as handle:
+        handle.seek(max(0, path.stat().st_size - 512 * 1024))
+        lines = handle.read().decode("utf-8", errors="replace").splitlines()
+    for line in reversed(lines):
+        if '"rate_limits"' not in line:
+            continue
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        limits = (event.get("payload") or {}).get("rate_limits") if isinstance(event, dict) else None
+        windows = [{"name": QUOTA_WINDOWS.get(window.get("window_minutes"), f'{window.get("window_minutes")} min'),
+                    "percent": float(window["used_percent"]), "resets": window.get("resets_at")}
+                   for window in (limits or {}).values()
+                   if isinstance(window, dict) and isinstance(window.get("used_percent"), (int, float))]
+        if windows:
+            return str(event.get("timestamp", "")), windows
+    return None
+
+
+def codex_limits(home, now=None):
+    """The account's latest quota from Codex's session rollouts of today and yesterday, whichever session wrote it."""
+    now = now or time.time()
+    sessions = Path(home) / "sessions"
+    days = {time.strftime("%Y/%m/%d", time.localtime(now - offset)) for offset in (0, 86400)}
+    files = []
+    for day in days:
+        for path in (sessions / day).glob("rollout-*.jsonl"):
+            try:
+                files.append((path.stat().st_mtime, path))
+            except OSError:
+                pass
+    readings = [reading for _, path in sorted(files, reverse=True)[:5] for reading in [rollout_limits(path)] if reading]
+    return max(readings, key=lambda reading: reading[0])[1] if readings else None
+
+
+def claude_limits(text, threshold):
+    """The quota in the last rate_limit_event of a Claude stream. Its utilization is optional, so a warning counts as
+    the threshold and a rejection as exhausted; resetsAt may come in seconds or milliseconds."""
+    events = [event for event in json_lines(text)
+              if event.get("type") == "rate_limit_event" and isinstance(event.get("rate_limit_info"), dict)]
+    if not events:
+        return None
+    info = events[-1]["rate_limit_info"]
+    percent = info.get("utilization")
+    if isinstance(percent, (int, float)):
+        percent = percent * 100 if percent <= 1 else percent
+    else:
+        percent = {"allowed_warning": threshold, "rejected": 100}.get(info.get("status"))
+    resets = info.get("resetsAt")
+    if isinstance(resets, (int, float)) and resets > 1e11:
+        resets /= 1000
+    return [{"name": CLAUDE_WINDOWS.get(info.get("rateLimitType"), "límite"), "percent": percent,
+             "resets": resets if isinstance(resets, (int, float)) else None}]
 
 
 def codex_environment():
@@ -921,6 +990,15 @@ class Board:
         self.closing = None
         self.on_close = None
         self.pool = ThreadPoolExecutor(max_workers=args.jobs)
+        self.pause_at = getattr(args, "pause_at", PAUSE_AT)
+        self.codex_home = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex")
+        # The executor's last quota reading, shared by every item, and the user's choices about it per item.
+        self.quota = None
+        self.notices = {}
+        self.acknowledged = set()
+        self.stopping = set()
+        self.resume_now = set()
+        self.timers = {}
 
     def git(self, *args, cwd=None):
         return command("git", *args, cwd=cwd or self.root)
@@ -964,6 +1042,8 @@ class Board:
 
     def recover(self):
         for state in self.states():
+            if state.get("paused") and not state.get("running"):
+                self.schedule_resume(state["id"], state["paused"]["until"])
             if state.get("running"):
                 state["error"] = "El tablero se detuvo mientras esta etapa estaba en marcha."
                 state["halt_node"] = self.live_node(state)[0]
@@ -997,6 +1077,8 @@ class Board:
             if running:
                 node, detail = self.live_node(state)
                 status = "working"
+                if state.get("paused"):
+                    status, detail = "paused", state["paused"]["reason"]
                 quiet = int(time.time() - self.last_news(state))
                 touched = [item for item in self.pulse(state) if item[1] >= state.get("started", 0)]
                 if touched:
@@ -1006,6 +1088,8 @@ class Board:
                 node = self.rest_node(state)
                 if state.get("error"):
                     status, detail = "error", state["error"]
+                elif state.get("paused"):
+                    status, detail = "paused", state["paused"]["reason"]
                 elif state.get("blocked"):
                     status, detail = "blocked", state["blocked"]
                     options = state.get("options", [])
@@ -1026,7 +1110,8 @@ class Board:
                 "quiet": quiet // 60 if quiet >= QUIET_AFTER else 0, "repairs": self.repairs(state), "editing": editing,
                 "branches": self.branch_view(state), **self.agent_view(state),
                 "avatar": self.avatars.get(state["id"]) if running or status == "blocked" else None,
-                "options": options,
+                "options": options, "paused_until": (state.get("paused") or {}).get("until"),
+                "quota_notice": self.notices.get(state["id"], "") if running else "",
             })
         by_id = {entry["id"]: entry for entry in entries}
         for feature in features:
@@ -1036,7 +1121,7 @@ class Board:
             feature["blocks"] = [entry["id"] for entry in entries
                                  if feature["id"] in entry["depends_on"] and entry["status"] not in self.flow.items["done"]]
         return {"base": self.base, "executor": self.args.executor, "nodes": self.flow.nodes, "ui": self.flow.ui,
-                "features": features, "closing": self.closing}
+                "features": features, "closing": self.closing, "quota": self.quota, "pause_at": self.pause_at}
 
     def lacking(self, entry):
         """The message for an index entry that lacks a field the manifest requires before it can start."""
@@ -1374,7 +1459,7 @@ class Board:
                 node = self.resume_node(state, job[0], state.get("halt_node") or node)
             self.record(state, "start", node, reason, job[0])
             state.update(running=job[0], started=time.time(), last=[job[0], job[1]], start_node=node)
-            for key in ("error", "blocked", "options", "halt_node", "conflict", "finish_reason"):
+            for key in ("error", "blocked", "options", "halt_node", "conflict", "finish_reason", "paused"):
                 state.pop(key, None)
             if action not in {"retry", "diagnose"}:
                 state.pop("diagnosis", None)
@@ -1384,7 +1469,7 @@ class Board:
     def next_job(self, state, action, feedback):
         stage = state["stage"]
         if action == "retry":
-            require(state.get("error") and state.get("last"), "No hay nada que reintentar")
+            require((state.get("error") or state.get("paused")) and state.get("last"), "No hay nada que reintentar")
             if state["stage"] == "integration":
                 return ("integrate", "", False)
             last, previous = state["last"]
@@ -1444,16 +1529,24 @@ class Board:
                 state["options"] = question.options
                 state["halt_node"] = self.live_node(state)[0]
             except (WorkflowError, OSError, subprocess.SubprocessError, ValueError) as error:
-                state["error"] = str(error)
-                state["conflict"] = isinstance(error, Conflict)
-                if self.closing == "now":
-                    state["error"] = ("Detenida al cerrar el tablero. Su trabajo sigue en el worktree: "
-                                      "Reintentar lo continúa.")
+                pause = None if self.closing == "now" else self.quota_pause(feature, str(error))
+                if pause:
+                    state["paused"] = pause
+                    self.schedule_resume(feature, pause["until"])
+                else:
+                    state["error"] = str(error)
+                    state["conflict"] = isinstance(error, Conflict)
+                    if self.closing == "now":
+                        state["error"] = ("Detenida al cerrar el tablero. Su trabajo sigue en el worktree: "
+                                          "Reintentar lo continúa.")
+                    print(f"{feature}: {error}", file=sys.stderr, flush=True)
                 state["halt_node"] = self.live_node(state)[0]
-                print(f"{feature}: {error}", file=sys.stderr, flush=True)
             self.observe_status(state)
             state["status_log"] = (state.get("status_log", []) + self.status_seen.pop(feature, []))[-100:]
             state.pop("running", None)
+            self.notices.pop(feature, None)
+            for choices in (self.acknowledged, self.stopping, self.resume_now):
+                choices.discard(feature)
             state["updated"] = time.time()
             self.save(state)
 
@@ -1481,9 +1574,11 @@ class Board:
         schema = {"type": "object", "additionalProperties": False,
                   "properties": {"subject": {"type": "string"}}, "required": ["subject"]}
         try:
-            result, _ = execute(self.args.executor, prompt, schema, Path(state["path"]), self.args.timeout,
-                                self.store / f'{state["id"]}.agent.jsonl', f'Feature board · {state["id"]} · {role}',
-                                resume=sessions[role]["id"], fields=("subject",), protect=self.root)
+            log = self.store / f'{state["id"]}.agent.jsonl'
+            result, _ = self.agent_session(state, log, lambda: execute(
+                self.args.executor, prompt, schema, Path(state["path"]), self.args.timeout, log,
+                f'Feature board · {state["id"]} · {role}', resume=sessions[role]["id"], fields=("subject",),
+                protect=self.root))
         except (WorkflowError, OSError, subprocess.SubprocessError, ValueError) as error:
             raise WorkflowError(f"{message}. No se pudo pedir la corrección: {error}") from error
         subject = clean_subject(result.get("subject") if isinstance(result, dict) else "", self.flow.subject.get("pattern"))
@@ -1869,10 +1964,12 @@ class Board:
         record_activity(name, node, text, self.flow.reportable, cwd=path)
         schema = {"type": "object", "additionalProperties": False,
                   "properties": {field: {"type": "string"} for field in fields}, "required": list(fields)}
-        result, session = execute(self.args.executor, role_prompt(state, role, task, bool(resume), self.flow, path,
-                                              state["parallel"]["branches"][branch]["branch"] if branch else None),
-                                  schema, path, self.args.timeout, self.store / f"{name}.agent.jsonl",
-                                  f"Feature board · {name} · {role}", resume=resume, fields=fields, protect=self.root)
+        log = self.store / f"{name}.agent.jsonl"
+        result, session = self.agent_session(state, log, lambda: execute(
+            self.args.executor, role_prompt(state, role, task, bool(resume), self.flow, path,
+                                            state["parallel"]["branches"][branch]["branch"] if branch else None),
+            schema, path, self.args.timeout, log, f"Feature board · {name} · {role}", resume=resume, fields=fields,
+            protect=self.root))
         for field in OPTIONAL_FIELDS & set(fields):
             result.setdefault(field, "")
         require(all(isinstance(result.get(field), str) for field in fields),
@@ -1894,6 +1991,128 @@ class Board:
                 sessions[session_key] = {"id": session, "uses": uses}
                 self.save(state)
         return result
+
+    # Subscription quota
+
+    def read_quota(self, log=None, start=0):
+        """Refresh the executor's quota: Codex's from its rollouts, Claude's from a session's stream."""
+        windows = None
+        try:
+            if self.args.executor == "codex":
+                windows = codex_limits(self.codex_home)
+            elif self.args.executor == "claude" and log is not None and log.exists():
+                windows = claude_limits(log.read_text(encoding="utf-8", errors="replace")[start:], self.pause_at)
+        except (OSError, ValueError):
+            windows = None
+        if windows:
+            self.quota = {"windows": windows, "at": time.time()}
+        return self.quota
+
+    def over_quota(self):
+        """(until, reason) while a quota window is at or above the threshold and has not reset yet, else None."""
+        quota, now = self.quota or {}, time.time()
+        for window in quota.get("windows", []):
+            percent = window.get("percent")
+            until = window.get("resets") or quota["at"] + PAUSE_FALLBACK
+            if percent is not None and percent >= self.pause_at and until > now:
+                return until, f'Cuota {window["name"]} al {percent:.0f} %'
+        return None
+
+    def wait_quota(self, state):
+        """Hold an item before an agent session while the quota is over the threshold, until it resets."""
+        ident = state["id"]
+        self.read_quota()
+        while (over := self.over_quota()) and ident not in self.resume_now:
+            if self.closing == "now":
+                raise WorkflowError("Detenida al cerrar el tablero")
+            until, reason = over
+            if (state.get("paused") or {}).get("until") != until:
+                with self.saving:
+                    state["paused"] = {"until": until, "reason": reason}
+                    self.save(state)
+            time.sleep(min(PAUSE_CHECK, max(0.1, until - time.time())))
+            self.read_quota()
+        if state.get("paused"):
+            with self.saving:
+                state.pop("paused", None)
+                self.save(state)
+
+    def agent_session(self, state, log, call):
+        """Run one agent session behind the quota gate, watching the quota while the agent works."""
+        self.wait_quota(state)
+        start = len(log.read_text(encoding="utf-8", errors="replace")) if log.exists() else 0
+        done = threading.Event()
+        watcher = threading.Thread(target=self.watch_quota, args=(state["id"], log, start, done), daemon=True)
+        watcher.start()
+        try:
+            return call()
+        finally:
+            done.set()
+            watcher.join()
+            self.check_quota(state["id"], log, start)
+
+    def watch_quota(self, ident, log, start, done):
+        while not done.wait(QUOTA_POLL):
+            self.check_quota(ident, log, start)
+
+    def check_quota(self, ident, log, start):
+        """Read the quota and, past the threshold, ask the user what to do with the item's running session."""
+        self.read_quota(log, start)
+        over = self.over_quota()
+        if over and ident not in self.acknowledged and ident not in self.resume_now:
+            self.notices[ident] = over[1]
+
+    def quota_choice(self, feature, choice):
+        """Let a session that crossed the threshold finish, or stop it and resume the stage after the reset."""
+        require(choice in {"continue", "stop"}, "Elige dejar terminar o detener")
+        require(feature in self.notices, "No hay ningún aviso de cuota para esta feature")
+        if choice == "stop":
+            self.stopping.add(feature)
+            for ident in [self.threads.get(feature), *self.branch_threads.get(feature, ())]:
+                if ident in PROCESSES:
+                    kill_tree(PROCESSES[ident])
+        else:
+            self.acknowledged.add(feature)
+        self.notices.pop(feature, None)
+
+    def quota_pause(self, feature, error):
+        """The pause for a stage the user stopped for the quota or that failed because it ran out, else None."""
+        stopped = feature in self.stopping
+        if not stopped and not LIMIT_ERROR.search(error):
+            return None
+        self.read_quota()
+        until, reason = self.over_quota() or (time.time() + PAUSE_FALLBACK, "Cuota agotada")
+        return {"until": until, "reason": ("Detenida por cuota: " if stopped else "") + reason}
+
+    def schedule_resume(self, feature, until):
+        previous = self.timers.pop(feature, None)
+        if previous:
+            previous.cancel()
+        timer = threading.Timer(max(0, until - time.time()) + 5, self.auto_resume, [feature])
+        timer.daemon = True
+        self.timers[feature] = timer
+        timer.start()
+
+    def auto_resume(self, feature):
+        """Retry a stage paused for the quota once the quota resets; the gate waits again if it is still over."""
+        self.timers.pop(feature, None)
+        try:
+            state = self.load(feature)
+            if state.get("paused") and not state.get("running") and not self.closing:
+                self.act(feature, "retry")
+        except WorkflowError as error:
+            print(f"{feature}: {error}", file=sys.stderr, flush=True)
+
+    def resume(self, feature):
+        """Skip the quota pause for this item until its stage ends."""
+        state = self.load(feature)
+        require(state.get("paused"), f"{feature} no está en pausa")
+        self.resume_now.add(feature)
+        if not state.get("running"):
+            timer = self.timers.pop(feature, None)
+            if timer:
+                timer.cancel()
+            self.act(feature, "retry")
 
     def diagnose(self, state, diagnosis):
         """Investigate and fix the last error in the worktree; the failed stage then runs again."""
@@ -2144,7 +2363,7 @@ def handler(board, token):
             url = urlparse(self.path)
             if not self.authorized(url):
                 return self.reply(403, {"error": "Token no válido"})
-            match = re.fullmatch(r"/api/features/([a-z0-9-]+)/(start|approve|revise|answer|retry|diagnose|archive)", url.path)
+            match = re.fullmatch(r"/api/features/([a-z0-9-]+)/(start|approve|revise|answer|retry|diagnose|archive|resume|quota)", url.path)
             if url.path != "/api/close" and (not match or not ID.fullmatch(match[1])):
                 return self.reply(404, {"error": "No encontrado"})
             try:
@@ -2154,6 +2373,10 @@ def handler(board, token):
                     board.close(str(payload.get("mode", "idle")))
                 elif match[2] == "archive":
                     board.archive(match[1])
+                elif match[2] == "resume":
+                    board.resume(match[1])
+                elif match[2] == "quota":
+                    board.quota_choice(match[1], str(payload.get("feedback", "")))
                 else:
                     board.act(match[1], match[2], str(payload.get("feedback", "")))
                 return self.reply(200, board.snapshot())
@@ -2243,7 +2466,8 @@ def open_board(args):
     else:
         log = store / "board.log"
         options = ["--base", args.base or default_base(), "--executor", args.executor or "codex", "--jobs", str(args.jobs), "--agents", str(args.agents),
-                   "--timeout", str(args.timeout), "--port", str(args.port), "--workflow", str(args.workflow.resolve())]
+                   "--timeout", str(args.timeout), "--pause-at", str(args.pause_at), "--port", str(args.port),
+                   "--workflow", str(args.workflow.resolve())]
         if args.worktrees:
             options += ["--worktrees", str(args.worktrees.resolve())]
         if args.push:
@@ -2322,6 +2546,8 @@ def main():
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--agents", type=int, default=4, help="Parallel branches running at once on the board")
     parser.add_argument("--timeout", type=int, default=3600)
+    parser.add_argument("--pause-at", type=int, default=PAUSE_AT,
+                        help="Pause agent sessions while the executor's quota is at or above this percent")
     parser.add_argument("--port", type=int, default=0)
     parser.add_argument("--browser", action="store_true", help="Also open the board in the system browser")
     actions = parser.add_subparsers(dest="action", required=True)

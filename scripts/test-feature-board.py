@@ -62,6 +62,8 @@ class BoardCase(unittest.TestCase):
         with patch.object(board_module.Path, "cwd", return_value=root):
             self.board = board_module.Board(opts)
         self.addCleanup(self.board.pool.shutdown)
+        # Keep the tests away from the real Codex rollouts.
+        self.board.codex_home = temporary / "codex"
         self.calls = []
         self.board.agent = self.agent
 
@@ -585,6 +587,92 @@ class BoardTest(BoardCase):
         state, calls = self.run_phases(["phase"] * 7)
         self.assertEqual(state["blocked"], "La implementación pasó de 6 fases")
         self.assertEqual(len([call for call in calls if call[0] == "implementer"]), 7)
+
+    def test_codex_and_claude_report_their_quota(self):
+        day = Path(self.board.codex_home) / "sessions" / time.strftime("%Y/%m/%d")
+        day.mkdir(parents=True)
+        limits = {"primary": {"used_percent": 96.0, "window_minutes": 300, "resets_at": 1795760349},
+                  "secondary": {"used_percent": 40.0, "window_minutes": 10080, "resets_at": 1796200667}}
+        (day / "rollout-a.jsonl").write_text("\n".join(json.dumps(line) for line in [
+            {"timestamp": "2026-11-27T10:00:00Z", "payload": {"type": "token_count", "rate_limits": {
+                "primary": {"used_percent": 50.0, "window_minutes": 300, "resets_at": 1}}}},
+            {"timestamp": "2026-11-27T10:05:00Z", "payload": {"type": "token_count", "rate_limits": limits}},
+            {"timestamp": "2026-11-27T10:06:00Z", "payload": {"type": "agent_message"}}]) + "\n", encoding="utf-8")
+        self.assertEqual(board_module.codex_limits(self.board.codex_home), [
+            {"name": "5h", "percent": 96.0, "resets": 1795760349},
+            {"name": "semana", "percent": 40.0, "resets": 1796200667}])
+        stream = "\n".join(json.dumps(event) for event in [
+            {"type": "rate_limit_event", "rate_limit_info": {"status": "allowed"}},
+            {"type": "rate_limit_event", "rate_limit_info": {"status": "allowed_warning", "resetsAt": 1795760349000,
+                                                             "rateLimitType": "five_hour"}}])
+        self.assertEqual(board_module.claude_limits(stream, 95), [{"name": "5h", "percent": 95, "resets": 1795760349}])
+        warning = json.dumps({"type": "rate_limit_event", "rate_limit_info": {"status": "allowed", "utilization": 0.97}})
+        self.assertEqual(board_module.claude_limits(warning, 95)[0]["percent"], 97)
+        self.assertIsNone(board_module.claude_limits('{"type": "result"}', 95))
+
+    def quota(self, percent, resets):
+        self.board.quota = {"windows": [{"name": "5h", "percent": percent, "resets": resets}], "at": time.time()}
+
+    def test_the_gate_holds_a_session_until_the_quota_resets(self):
+        self.board.register("example")
+        state = self.board.load("example")
+        self.quota(96, time.time() + 600)
+        seen = []
+
+        def sleep(seconds):
+            seen.append(self.board.load("example")["paused"])
+            self.quota(96, time.time() - 1)
+
+        with patch.object(board_module.time, "sleep", side_effect=sleep):
+            self.board.wait_quota(state)
+        self.assertEqual(seen[0]["reason"], "Cuota 5h al 96 %")
+        self.assertNotIn("paused", self.board.load("example"))
+        self.quota(94, time.time() + 600)
+        self.board.wait_quota(state)
+        self.quota(99, time.time() + 600)
+        self.board.resume_now.add("example")
+        self.board.wait_quota(state)
+        self.assertNotIn("paused", self.board.load("example"))
+
+    def test_a_stage_that_runs_out_of_quota_pauses_and_resumes(self):
+        def exhausted(state, action, feedback):
+            raise board_module.WorkflowError("codex exec: You've hit your usage limit. Try again at 17:32.")
+
+        self.board.agent = exhausted
+        self.quota(100, time.time() + 3600)
+        state = self.act("start")
+        self.addCleanup(lambda: [timer.cancel() for timer in self.board.timers.values()])
+        self.assertNotIn("error", state)
+        self.assertEqual(state["paused"]["reason"], "Cuota 5h al 100 %")
+        self.assertIn("example", self.board.timers)
+        self.assertEqual((self.view()["status"], self.view()["detail"]), ("paused", "Cuota 5h al 100 %"))
+        self.board.agent = self.agent
+        self.board.resume("example")
+        self.board.jobs["example"].result()
+        state = self.board.load("example")
+        self.assertEqual(state["stage"], "design", state.get("error"))
+        self.assertNotIn("paused", state)
+        self.assertNotIn("example", self.board.timers)
+        self.assertFalse(self.board.resume_now)
+
+    def test_the_user_decides_about_a_running_session_past_the_threshold(self):
+        log = self.board.store / "example.agent.jsonl"
+        self.quota(96, time.time() + 600)
+        self.board.check_quota("example", log, 0)
+        self.assertEqual(self.board.notices, {"example": "Cuota 5h al 96 %"})
+        self.board.quota_choice("example", "continue")
+        self.board.check_quota("example", log, 0)
+        self.assertEqual(self.board.notices, {})
+        self.board.acknowledged.clear()
+        self.board.check_quota("example", log, 0)
+        self.board.quota_choice("example", "stop")
+        self.assertIn("example", self.board.stopping)
+        pause = self.board.quota_pause("example", "codex exec: terminated")
+        self.assertEqual(pause["reason"], "Detenida por cuota: Cuota 5h al 96 %")
+        self.board.stopping.clear()
+        self.assertIsNone(self.board.quota_pause("example", "codex exec: syntax error"))
+        with self.assertRaises(board_module.WorkflowError):
+            self.board.quota_choice("example", "stop")
 
     def test_a_fresh_role_still_corrects_its_rejected_subject(self):
         self.board.register("example")
