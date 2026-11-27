@@ -1,6 +1,6 @@
 {
   "name": "feature-board",
-  "version": "0.5.12",
+  "version": "0.5.13",
   "description": "Optional web board for Project Workflow: run features through the workflow's steps and approve them on a local web page.",
   "author": {
     "name": "mjestevez"
