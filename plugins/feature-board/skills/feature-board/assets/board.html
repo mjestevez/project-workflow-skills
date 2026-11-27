@@ -32,11 +32,11 @@ h1 span { color: var(--cyan); text-shadow: 0 0 12px rgba(46,242,255,.7); }
 main { padding: 8px 24px 32px; position: relative; }
 .track-wrap { overflow-x: auto; padding: 8px 0 16px; }
 .track { display: grid; grid-template-columns: repeat(8, minmax(140px, 1fr)); gap: 0; min-width: 1120px; }
-.stack { display: flex; flex-direction: column; gap: 20px; }
+.stack { display: flex; flex-direction: column-reverse; gap: 20px; align-self: start; }
 .stack .node .lane { min-height: 60px; }
-/* The first parallel lane mirrors the second: its orb sits next to the axis and its cards go outwards. */
-.stack > .node:first-child { display: flex; flex-direction: column-reverse; }
-.stack > .node:first-child .node-head { flex-direction: column-reverse; margin: 14px 0 0; }
+/* A lane's first node sits below the axis; the next one, above it, mirrors it so both orbs face the axis. */
+.stack > .node:last-child { display: flex; flex-direction: column-reverse; }
+.stack > .node:last-child .node-head { flex-direction: column-reverse; margin: 14px 0 0; }
 .node { position: relative; padding: 0 8px; }
 .node-head { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-bottom: 14px; position: relative; }
 .orb { width: 46px; height: 46px; border-radius: 50%; display: grid; place-items: center; border: 2px solid var(--violet);
