@@ -984,9 +984,13 @@ class BoardTest(BoardCase):
 class VisualFlowTest(BoardCase):
     """A visual feature: the prototype beside the plan, and two validators whose verdicts route the repairs."""
 
-    def run_visual(self, look, prototype=True):
+    def run_visual(self, look, prototype=True, init=None, builds=()):
         self.write_index([entry("example", visual=True), entry("other"), entry("later", depends_on=["example"])])
+        if init is not None:
+            (self.root / "init.sh").write_text(init, encoding="utf-8")
+            self.git("add", "init.sh")
         self.git("commit", "-qam", "docs(features): mark example as visual")
+        builds = list(builds)
         self.board.agent = board_module.Board.agent.__get__(self.board)
         calls, rounds = [], {"implementer": 0, "planner": 0}
 
@@ -1021,6 +1025,7 @@ class VisualFlowTest(BoardCase):
                 rounds["implementer"] += 1
                 (path / "app.txt").write_text(f"round {rounds['implementer']}", encoding="utf-8")
                 status(path, "implemented")
+                outcome = builds.pop(0) if builds else outcome
             elif role == "validator":
                 details = "# Validation\n\n- Verdict: accept"
             elif role == "visual":
@@ -1060,21 +1065,22 @@ class VisualFlowTest(BoardCase):
         self.assertEqual((state.get("error"), state.get("blocked"), state["stage"]), (None, None, "implementation"))
         roles = [role for role, _ in calls]
         self.assertEqual({role: roles.count(role) for role in set(roles)},
-                         {"implementer": 2, "validator": 2, "visual": 2})
+                         {"implementer": 2, "validator": 1, "visual": 2})
         repair = [prompt for role, prompt in calls if role == "implementer"][1]
         self.assertIn("# Visual review", repair)
         log = self.view()["repair_log"]
         self.assertEqual([(item["round"], item["outcome"]) for item in log], [(1, "polish")])
         self.assertIn("Texto cortado en la lista", log[0]["brief"])
         self.assertIn("Nota: 7/10", log[0]["summary"])
-        self.assertEqual(roles, ["implementer", "validator", "visual", "implementer", "validator", "visual"])
+        # A presentation-only polish goes straight back to the visual validator, after the standard gate.
+        self.assertEqual(roles, ["implementer", "validator", "visual", "implementer", "visual"])
         prompts = [prompt for _, prompt in calls]
+        self.assertIn("do not run ./init.sh again", prompts[1])
         self.assertIn("Capture the implemented screens", prompts[2])
-        self.assertIn("Findings of the last validation: none.", prompts[4])
+        self.assertIn("return implemented when you changed only presentation", prompts[3].lower())
+        self.assertIn("Review the screens again after a repair", prompts[4])
+        self.assertIn("- Texto cortado en la lista", prompts[4])
         self.assertIn("Files the repair changed: app.txt.", prompts[4])
-        self.assertIn("Review the screens again after a repair", prompts[5])
-        self.assertIn("- Texto cortado en la lista", prompts[5])
-        self.assertIn("Files the repair changed: app.txt.", prompts[5])
         self.assertIn("Texto cortado en la lista", repair)
         self.assertIn("- Score: 9/10", (path / "docs/features/example/visual-review.md").read_text())
         self.assertIn("### Revisión visual\n\n- Nota: 9/10", state["summary"])
@@ -1084,6 +1090,42 @@ class VisualFlowTest(BoardCase):
         archived = self.root / "docs/features/archive/example"
         self.assertTrue((archived / "visual-review.md").is_file())
         self.assertFalse((archived / "prototype").exists() or (archived / "screenshots").exists())
+
+    def test_a_visual_repair_that_changes_logic_is_revalidated(self):
+        calls = self.run_visual([7, 9], builds=["implemented", "logic"])
+        self.act("start")
+        calls.clear()
+        state = self.act("approve")
+        self.assertEqual((state.get("error"), state["stage"]), (None, "implementation"))
+        self.assertEqual([role for role, _ in calls],
+                         ["implementer", "validator", "visual", "implementer", "validator", "visual"])
+        self.assertIn("Findings of the last validation: none.", calls[4][1])
+        self.assertIn("Files the repair changed: app.txt.", calls[4][1])
+
+    def test_a_failing_gate_sends_the_build_to_repair_before_validation(self):
+        calls = self.run_visual([9], init='grep -q "round 2" app.txt || { echo "test failed"; exit 1; }\n')
+        self.act("start")
+        calls.clear()
+        state = self.act("approve")
+        self.assertEqual((state.get("error"), state["stage"]), (None, "implementation"))
+        self.assertEqual([role for role, _ in calls], ["implementer", "implementer", "validator", "visual"])
+        self.assertIn("The standard gate", calls[1][1])
+        self.assertIn("test failed", calls[1][1])
+        self.assertIn("Validate the feature against its contract", calls[2][1])
+        self.assertEqual([item["outcome"] for item in self.view()["repair_log"]], ["gate"])
+
+    def test_review_adjustments_are_revalidated_not_validated_again(self):
+        calls = self.run_visual([9, 9])
+        self.act("start")
+        self.act("approve")
+        calls.clear()
+        state = self.act("revise", "Agranda el título")
+        self.assertEqual((state.get("error"), state["stage"]), (None, "implementation"))
+        self.assertEqual([role for role, _ in calls], ["implementer", "validator", "visual"])
+        self.assertTrue(all("Agranda el título" in prompt for _, prompt in calls))
+        self.assertIn("asked for adjustments", calls[1][1])
+        self.assertIn("Files changed: app.txt.", calls[1][1])
+        self.assertIn("Files the repair changed: app.txt.", calls[2][1])
 
     def test_design_changes_reach_every_design_step(self):
         calls = self.run_visual([])
@@ -1205,7 +1247,7 @@ elif command == "publish":
 """
 
 DOC_MANIFEST = {
-    "contract": 5,
+    "contract": 6,
     "ui": {"title": "Doc review", "ready": "Listo para redactar."},
     "items": {"index": "reviews/index.json", "folder": "reviews/{id}",
               "fields": {"id": "slug", "title": "name", "status": "state", "depends_on": "after"},

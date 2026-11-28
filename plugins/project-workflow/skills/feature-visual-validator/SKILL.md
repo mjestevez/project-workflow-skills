@@ -65,7 +65,7 @@ Every lost point names its finding: screen, state, size, what is wrong, where, a
 
 ## Recheck After A Repair
 
-When the task lists the findings of the last visual review and the files the repair changed, capture again only the screens and states with findings and those the changed files affect. Keep the other screenshots and their scores from `visual-review.md`, rescore the five criteria with the new captures and return the whole record with the round added. When the findings are none, the visual review has not run in this stage yet: do the full review.
+When the task lists the findings of the last visual review and the files the repair changed, capture again only the screens and states with findings, those the changed files affect and those any user feedback in the task names. Keep the other screenshots and their scores from `visual-review.md`, rescore the five criteria with the new captures and return the whole record with the round added. Do not rerun the code checks: the standard gate already ran on this code. When the findings are none and there is no user feedback, the visual review has not run in this stage yet: do the full review.
 
 ## Output Summary
 

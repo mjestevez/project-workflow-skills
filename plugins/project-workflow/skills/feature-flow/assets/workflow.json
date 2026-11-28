@@ -1,5 +1,5 @@
 {
-  "contract": 5,
+  "contract": 6,
   "ui": {
     "title": "Feature flow",
     "ready": "Lista para empezar. El planner preparará el delta, el prototipista un prototipo si tiene cambios visibles y, después, el planner el plan."
@@ -77,6 +77,10 @@
         "{id}",
         "--stage",
         "implementation"
+      ],
+      "gate": [
+        "gate",
+        "{id}"
       ]
     }
   },
@@ -198,7 +202,8 @@
           "visual"
         ],
         "to": [
-          "validacion"
+          "validacion",
+          "visual"
         ],
         "tone": "repair"
       }
@@ -361,7 +366,7 @@
       "match": [
         "implement"
       ],
-      "result": "outcome: implemented (status implemented, evidence in progress.md), phase (one phase of plan.md done and checked with more pending: status in_progress, the next phase as the next step in progress.md), replan (the delta must change: you never edit feature.md; details has the proposed change, its reason and the options, and application code is left as it is for it) or blocked. summary: Spanish Markdown covering the whole feature so far, not only this round, in these sections: `### Qué se ha hecho a nivel técnico` (components, files and approach), `### Decisiones de implementación` (decisions and deviations from the plan, each with its reason) and `### Cómo probarlo` (command, route and steps). subject: {subject_rule}. details: the reason when replanning or the question when blocked.",
+      "result": "outcome: implemented (status implemented, evidence in progress.md), phase (one phase of plan.md done and checked with more pending: status in_progress, the next phase as the next step in progress.md), logic (only when the task offers it: a visual repair that also changed behavior code), replan (the delta must change: you never edit feature.md; details has the proposed change, its reason and the options, and application code is left as it is for it) or blocked. summary: Spanish Markdown covering the whole feature so far, not only this round, in these sections: `### Qué se ha hecho a nivel técnico` (components, files and approach), `### Decisiones de implementación` (decisions and deviations from the plan, each with its reason) and `### Cómo probarlo` (command, route and steps). subject: {subject_rule}. details: the reason when replanning or the question when blocked.",
       "profile": "standard"
     },
     "planner": {
@@ -441,10 +446,14 @@
     },
     "implementation:revise": {
       "update_base": true,
+      "mark": [
+        "code",
+        "look"
+      ],
+      "share_feedback": true,
       "start": [
         {
-          "step": "implement",
-          "task": "The user reviewed the implementation and asked for changes. Apply the in-scope adjustments and set the status to implemented again. If they change the agreed behavior or the approved prototype, return replan instead."
+          "step": "adjust"
         }
       ]
     },
@@ -452,7 +461,7 @@
       "update_base": true,
       "start": [
         {
-          "step": "validate"
+          "step": "rebase-check"
         }
       ]
     },
@@ -531,6 +540,19 @@
         "implemented": {
           "subject": true,
           "save": "build",
+          "verify": {
+            "run": "gate",
+            "field": "passed",
+            "equals": true,
+            "timeout": 1800,
+            "else": {
+              "next": "repair-gate",
+              "count": "repairs",
+              "max": 3,
+              "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+              "blocks": true
+            }
+          },
           "next": "validate"
         },
         "phase": {
@@ -560,6 +582,19 @@
         "implemented": {
           "subject": true,
           "save": "build",
+          "verify": {
+            "run": "gate",
+            "field": "passed",
+            "equals": true,
+            "timeout": 1800,
+            "else": {
+              "next": "repair-gate",
+              "count": "repairs",
+              "max": 3,
+              "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+              "blocks": true
+            }
+          },
           "next": "validate"
         },
         "phase": {
@@ -617,6 +652,19 @@
         "implemented": {
           "subject": true,
           "save": "build",
+          "verify": {
+            "run": "gate",
+            "field": "passed",
+            "equals": true,
+            "timeout": 1800,
+            "else": {
+              "next": "repair-gate",
+              "count": "repairs",
+              "max": 3,
+              "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+              "blocks": true
+            }
+          },
           "next": "validate"
         },
         "phase": {
@@ -641,7 +689,7 @@
       "role": "validator",
       "node": "validacion",
       "text": "Valida el código de forma independiente",
-      "task": "Validate the feature against its contract and return your verdict.",
+      "task": "Validate the feature against its contract and return your verdict. The board ran the standard gate (`gate <id>`, which runs ./init.sh) on this tree and it passed; `gate <id>` returns that recorded result, so do not run ./init.sh again.",
       "on": {
         "accept": {
           "write": "{folder}/validation.md",
@@ -696,7 +744,7 @@
             "code",
             "look"
           ],
-          "next": "repair",
+          "next": "repair-look",
           "count": "polish",
           "max": 3,
           "over": {
@@ -720,7 +768,7 @@
       "node": "validacion",
       "text": "Revalida lo que falló: ronda {repairs}",
       "profile": "light",
-      "task": "Revalidate the feature after a repair instead of reviewing it all again. Findings of the last validation: {code_findings}. Files the repair changed: {changed_code}. Check those findings, run the standard automated gate and the scenarios those files touch, and return the validation record with this round added. When the findings are none, the repair answered the visual review: run the gate and those scenarios only.",
+      "task": "Revalidate the feature after a repair instead of reviewing it all again. Findings of the last validation: {code_findings}. Files the repair changed: {changed_code}. The board ran the standard gate (`gate <id>`, which runs ./init.sh) on this tree and it passed; `gate <id>` returns that recorded result, so do not run ./init.sh again. Check those findings and the scenarios those files touch, and return the validation record with this round added. When the findings are none, the repair answered the visual review: check only the scenarios those files touch.",
       "on": {
         "accept": {
           "write": "{folder}/validation.md",
@@ -753,12 +801,128 @@
         }
       }
     },
+    "adjust": {
+      "role": "implementer",
+      "node": "implementacion",
+      "text": "Aplica los ajustes pedidos",
+      "task": "The user reviewed the implementation and asked for changes; their feedback is at the end of this task. Apply the in-scope adjustments, check them with `gate <id>` and set the status to implemented again. If they change the agreed behavior or the approved prototype, return replan instead.",
+      "on": {
+        "implemented": {
+          "subject": true,
+          "save": "build",
+          "verify": {
+            "run": "gate",
+            "field": "passed",
+            "equals": true,
+            "timeout": 1800,
+            "else": {
+              "next": "repair",
+              "count": "repairs",
+              "max": 3,
+              "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+              "blocks": true
+            }
+          },
+          "next": "revalidate-adjust"
+        },
+        "replan": {
+          "next": "replan",
+          "count": "amendments",
+          "max": 3,
+          "limit": "El delta cambió más de {max} veces en una etapa"
+        },
+        "blocked": {
+          "block": true
+        }
+      }
+    },
+    "revalidate-adjust": {
+      "role": "validator",
+      "node": "validacion",
+      "text": "Revalida los ajustes",
+      "profile": "light",
+      "task": "The user reviewed the implementation and asked for adjustments; their feedback is at the end of this task, and the implementer applied them. Files changed: {changed_code}. The board ran the standard gate (`gate <id>`, which runs ./init.sh) on this tree and it passed; `gate <id>` returns that recorded result, so do not run ./init.sh again. Do not review the whole feature again: check that the adjustments answer the feedback and stay within the delta and its non-goals, and that the scenarios the changed files touch still pass. Return the validation record with this round added.",
+      "on": {
+        "accept": {
+          "write": "{folder}/validation.md",
+          "mark": "code",
+          "next": "recheck-visual",
+          "when": {
+            "field": "visual",
+            "is": true
+          },
+          "else": {
+            "end": "implementation",
+            "summary": [
+              "result",
+              "plan",
+              "build"
+            ]
+          }
+        },
+        "revise": {
+          "keep": "code_findings",
+          "mark": "code",
+          "next": "repair",
+          "count": "repairs",
+          "max": 3,
+          "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+          "blocks": true
+        },
+        "block": {
+          "block": true
+        }
+      }
+    },
+    "rebase-check": {
+      "role": "validator",
+      "node": "validacion",
+      "text": "Revalida tras actualizar con la rama principal",
+      "profile": "light",
+      "task": "The principal branch moved and was merged into the feature branch after your last accept. Do not review the feature again: run `check-delta <id>` and `gate <id>`, look only at the files the merge brought that the feature also touches, and return the validation record with this round added, or revise when the merge broke a scenario or the gate.",
+      "on": {
+        "accept": {
+          "write": "{folder}/validation.md",
+          "verify": {
+            "run": "gate",
+            "field": "passed",
+            "equals": true,
+            "timeout": 1800,
+            "else": {
+              "next": "repair",
+              "count": "repairs",
+              "max": 3,
+              "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+              "blocks": true
+            }
+          },
+          "end": "implementation",
+          "summary": [
+            "result",
+            "plan",
+            "build"
+          ]
+        },
+        "revise": {
+          "keep": "code_findings",
+          "mark": "code",
+          "next": "repair",
+          "count": "repairs",
+          "max": 3,
+          "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+          "blocks": true
+        },
+        "block": {
+          "block": true
+        }
+      }
+    },
     "recheck-visual": {
       "role": "visual",
       "node": "visual",
       "text": "Revisa de nuevo las pantallas",
       "profile": "visual-light",
-      "task": "Review the screens again after a repair. Findings of the last visual review: {look_findings}. Files the repair changed: {changed_look}. Capture again only the screens and states with findings and those the changed files affect, keep the score of the rest from visual-review.md, compare them with the approved prototype and return your verdict with the whole record. When the findings are none, the visual review has not run in this stage yet: do the full review.",
+      "task": "Review the screens again after a repair. Findings of the last visual review: {look_findings}. Files the repair changed: {changed_look}. Capture again only the screens and states with findings, those the changed files affect and those any user feedback at the end of this task names, keep the score of the rest from visual-review.md, compare them with the approved prototype and return your verdict with the whole record. When the findings are none and there is no user feedback, the visual review has not run in this stage yet: do the full review.",
       "on": {
         "accept": {
           "write": "{folder}/visual-review.md",
@@ -776,7 +940,7 @@
             "code",
             "look"
           ],
-          "next": "repair",
+          "next": "repair-look",
           "count": "polish",
           "max": 3,
           "over": {
@@ -806,6 +970,111 @@
         "implemented": {
           "subject": true,
           "save": "build",
+          "verify": {
+            "run": "gate",
+            "field": "passed",
+            "equals": true,
+            "timeout": 1800,
+            "else": {
+              "next": "repair",
+              "count": "repairs",
+              "max": 3,
+              "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+              "blocks": true
+            }
+          },
+          "next": "revalidate"
+        },
+        "replan": {
+          "next": "replan",
+          "count": "amendments",
+          "max": 3,
+          "limit": "El delta cambió más de {max} veces en una etapa"
+        },
+        "blocked": {
+          "block": true
+        }
+      }
+    },
+    "repair-gate": {
+      "role": "implementer",
+      "node": "reparacion",
+      "text": "Repara las pruebas: ronda {repairs}",
+      "profile": "repair",
+      "avatar": "mechanic",
+      "task": "The standard gate (`gate <id>`, which runs ./init.sh) failed on the implementation before validation. Fix the failure, check it with `gate <id>` and set the status to implemented again: {details}",
+      "on": {
+        "implemented": {
+          "subject": true,
+          "save": "build",
+          "verify": {
+            "run": "gate",
+            "field": "passed",
+            "equals": true,
+            "timeout": 1800,
+            "else": {
+              "next": "repair-gate",
+              "count": "repairs",
+              "max": 3,
+              "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+              "blocks": true
+            }
+          },
+          "next": "validate"
+        },
+        "replan": {
+          "next": "replan",
+          "count": "amendments",
+          "max": 3,
+          "limit": "El delta cambió más de {max} veces en una etapa"
+        },
+        "blocked": {
+          "block": true
+        }
+      }
+    },
+    "repair-look": {
+      "role": "implementer",
+      "node": "reparacion",
+      "text": "Pule las pantallas: ronda {polish}",
+      "profile": "repair",
+      "avatar": "mechanic",
+      "task": "The visual validator asked for changes. Apply this repair brief, check it with `gate <id>` and set the status to implemented again. Return implemented when you changed only presentation (layout, styles, copy, assets) and logic when you also had to change behavior code (state, data, validation, navigation): {details}",
+      "on": {
+        "implemented": {
+          "subject": true,
+          "save": "build",
+          "verify": {
+            "run": "gate",
+            "field": "passed",
+            "equals": true,
+            "timeout": 1800,
+            "else": {
+              "next": "repair",
+              "count": "repairs",
+              "max": 3,
+              "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+              "blocks": true
+            }
+          },
+          "next": "recheck-visual"
+        },
+        "logic": {
+          "subject": true,
+          "save": "build",
+          "verify": {
+            "run": "gate",
+            "field": "passed",
+            "equals": true,
+            "timeout": 1800,
+            "else": {
+              "next": "repair",
+              "count": "repairs",
+              "max": 3,
+              "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+              "blocks": true
+            }
+          },
           "next": "revalidate"
         },
         "replan": {

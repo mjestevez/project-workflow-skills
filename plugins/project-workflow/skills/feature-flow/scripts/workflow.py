@@ -951,6 +951,52 @@ def close(args):
     return apply_close(plan)
 
 
+GATE_TAIL = 40
+
+
+def code_tree():
+    """The worktree as a Git tree without the feature folders: what the standard gate judges."""
+    with tempfile.TemporaryDirectory() as temporary:
+        env = {**os.environ, "GIT_INDEX_FILE": str(Path(temporary) / "index")}
+        for args in (["read-tree", "HEAD"], ["add", "--all"], ["rm", "-r", "-q", "--cached", "--ignore-unmatch", str(FEATURES)]):
+            subprocess.run(["git", *args], capture_output=True, check=True, env=env, creationflags=BACKGROUND_FLAGS)
+        return subprocess.run(["git", "write-tree"], capture_output=True, check=True, env=env,
+                              creationflags=BACKGROUND_FLAGS).stdout.decode().strip()
+
+
+def gate(args):
+    """Run ./init.sh once per code tree; later calls on the same tree reuse the recorded result."""
+    tree = code_tree()
+    store = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) / "workflow-gate" / f"{tree}.json"
+    if not args.fresh and store.is_file():
+        try:
+            return {**json.loads(store.read_text(encoding="utf-8")), "cached": True}
+        except ValueError:
+            pass
+    script = Path("init.sh")
+    if not script.is_file():
+        return {"tree": tree, "passed": True, "outcome": "missing", "cached": False,
+                "details": "No init.sh: the repository has no standard gate yet."}
+    if args.status:
+        return {"tree": tree, "passed": False, "outcome": "not-run", "cached": False,
+                "details": "The standard gate has not run on this tree."}
+    started = date.today().isoformat()
+    try:
+        done = subprocess.run(["bash", str(script)], capture_output=True, encoding="utf-8", errors="replace",
+                              timeout=args.timeout, creationflags=BACKGROUND_FLAGS)
+        code, output = done.returncode, (done.stdout + done.stderr).strip()
+    except subprocess.TimeoutExpired as error:
+        code, output = None, f"init.sh timed out after {args.timeout} s.\n{error.stdout or ''}"
+    lines = output.splitlines()
+    result = {"tree": tree, "passed": code == 0, "outcome": "pass" if code == 0 else "fail", "exit": code,
+              "date": started, "details": "\n".join(lines[-GATE_TAIL:])}
+    try:
+        atomic_write(store, encoded(result))
+    except OSError:
+        pass
+    return {**result, "cached": False}
+
+
 def cli():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="target project root")
@@ -983,6 +1029,13 @@ def cli():
     command.add_argument("status", choices=sorted(STATUSES - {"draft", "done"}))
     command.add_argument("--role", choices=ROLE_STATUS, required=True)
     command.set_defaults(run=set_status)
+
+    command = commands.add_parser("gate")
+    command.add_argument("id", nargs="?")
+    command.add_argument("--fresh", action="store_true", help="run again even if this tree has a result")
+    command.add_argument("--status", action="store_true", help="report the recorded result without running")
+    command.add_argument("--timeout", type=int, default=1800)
+    command.set_defaults(run=gate)
 
     command = commands.add_parser("check-role")
     command.add_argument("id")

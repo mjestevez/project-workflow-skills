@@ -1,6 +1,6 @@
 # Close and deliver
 
-Require a current validator `accept` with its `check-delta` revision. For a visual feature, require its visual review and the user's approval of that implementation as described in `references/visual-review.md`.
+Require a current validator `accept` with its `check-delta` revision. For verification, run `gate <id>`: it reuses the recorded result when the code did not change since validation. For a visual feature, require its visual review and the user's approval of that implementation as described in `references/visual-review.md`.
 
 Prepare a temporary JSON input with `validation` containing the accepted record in Markdown. Optionally include `tests` mapping changed requirement IDs to one-line evidence, and `fixed_defects` mapping spec paths to exact Markdown list lines verified as fixed.
 

@@ -24,7 +24,7 @@ SKILL = SCRIPT.parents[1]
 PAGE = SKILL / "assets/board.html"
 # The board runs the flow that a workflow skill, such as Project Workflow's feature-flow, publishes in this manifest.
 MANIFEST = "assets/workflow.json"
-CONTRACT = 5
+CONTRACT = 6
 # Parallel branches of one item, and the most a dynamic split may ask for.
 MAX_BRANCHES = 8
 NODE_KINDS = {"rest", "work", "gate"}
@@ -560,6 +560,9 @@ class Flow:
                     if "parallel" in item:
                         self.check_block(item["parallel"], f"action {name}", gates, need, checked)
             need("revalidate" not in action or action["revalidate"] in self.actions, f"action {name}: unknown revalidate")
+            need("mark" not in action or set(self.names(action["mark"])) <= {
+                mark for step in self.steps.values() for move in self.moves(step) for mark in self.names(move.get("mark"))},
+                 f"action {name}: mark names a snapshot no transition takes")
         main, blocks = set(), []
         for action in self.actions:
             steps, found = self.reach(self.actions[action].get("start", []))
@@ -600,6 +603,7 @@ class Flow:
         runs += [item["run"] for action in self.actions.values() for item in action.get("before", [])]
         runs += [move["require"]["run"] for step in self.steps.values() for move in self.moves(step)
                  if move.get("require", {}).get("type") == "command"]
+        runs += [move["verify"]["run"] for step in self.steps.values() for move in self.moves(step) if "verify" in move]
         runs += self.close.get("run", []) + self.close.get("finish", [])
         runs += [self.close["verify"]["run"]] if "verify" in self.close else []
         need(set(runs) <= commands, f"unknown cli commands: {', '.join(sorted(set(runs) - commands))}")
@@ -641,6 +645,7 @@ class Flow:
                         link(inner, f'{block["_name"]}, {verdict}')
             link(move.get("over"), f"{where}, over")
             link(move.get("else"), f"{where}, else")
+            link((move.get("verify") or {}).get("else"), f"{where}, verify else")
 
         for name, block in self.parallels.items():
             block["_name"] = name
@@ -666,6 +671,11 @@ class Flow:
                                      and (isinstance(move.get("limit"), str) or "over" in move)),
              f"{where}: a count needs max and a limit message or an over transition")
         need("over" not in move or "count" in move, f"{where}: over needs a count")
+        verify = move.get("verify")
+        need(verify is None or (isinstance(verify, dict) and isinstance(verify.get("run"), str)
+                                and isinstance(verify.get("field"), str) and "equals" in verify
+                                and isinstance(verify.get("timeout", 0), int) and isinstance(verify.get("else"), dict)),
+             f"{where}: verify needs run, field, equals and an else transition")
         need("require" not in move or move["require"].get("type") in CHECKS, f"{where}: unknown require")
         need("keep" not in move or (isinstance(move["keep"], str) and ID.fullmatch(move["keep"].replace("_", "-"))),
              f"{where}: keep needs a name")
@@ -680,6 +690,8 @@ class Flow:
             self.check_move(move["over"], f"{where}, over", gates, need, checked)
         if "else" in move:
             self.check_move(move["else"], f"{where}, else", gates, need, checked)
+        if isinstance(verify, dict) and isinstance(verify.get("else"), dict):
+            self.check_move(verify["else"], f"{where}, verify else", gates, need, checked)
 
     def check_block(self, block, where, gates, need, checked):
         if id(block) in checked:
@@ -721,7 +733,7 @@ class Flow:
             move = pending.pop(0)
             if isinstance(move, dict):
                 found.append(move)
-                pending += [move.get("over"), move.get("else")]
+                pending += [move.get("over"), move.get("else"), (move.get("verify") or {}).get("else")]
         return found
 
     def moves(self, step):
@@ -1108,12 +1120,13 @@ class Board:
     def git(self, *args, cwd=None):
         return command("git", *args, cwd=cwd or self.root)
 
-    def workflow(self, path, *args):
-        return command(sys.executable, str(self.flow.folder / self.flow.cli["script"]), *args, cwd=path)
+    def workflow(self, path, *args, timeout=120):
+        return command(sys.executable, str(self.flow.folder / self.flow.cli["script"]), *args, cwd=path,
+                       timeout=timeout)
 
-    def cli(self, path, name, values):
+    def cli(self, path, name, values, timeout=120):
         """Run one command the manifest declares and return its JSON output, or its text when it is not JSON."""
-        output = self.workflow(path, *self.flow.command(name, values))
+        output = self.workflow(path, *self.flow.command(name, values), timeout=timeout)
         try:
             return json.loads(output)
         except ValueError:
@@ -1720,6 +1733,9 @@ class Board:
         item, task = self.flow.opening(action, self.item_status(path, ident))
         note = f" User feedback from the board: {feedback}" if feedback else ""
         run = {"counts": {}, "subject": state.get("subject", "")}
+        if spec.get("mark"):
+            # What the action's later validations compare with: the worktree before its first step.
+            run["marks"] = dict.fromkeys(self.flow.names(spec["mark"]), self.tree(path))
         if spec.get("share_feedback"):
             # Every step of the action gets the feedback, not only the first.
             run["shared_note"] = note
@@ -1775,6 +1791,19 @@ class Board:
 
     def apply(self, state, path, move, result, values, run, store, branch=None, role=None):
         """Carry out a transition's side effects and return the transition to follow, its over one past a count."""
+        while "verify" in move:
+            # A deterministic check before the transition, such as the standard gate: on failure its else goes on
+            # with the command's details as the brief.
+            verify = move["verify"]
+            output = self.cli(path, verify["run"], values, timeout=verify.get("timeout", 120) + 60)
+            if isinstance(output, dict) and output.get(verify["field"]) == verify["equals"]:
+                move = {key: value for key, value in move.items() if key != "verify"}
+                break
+            details = (output.get("details", "") if isinstance(output, dict) else str(output)).strip()
+            result = {**result, "outcome": verify["run"], "summary": f'`{verify["run"]}` failed',
+                      "details": f'`{verify["run"]}` failed:\n{details}'}
+            values.update(details=result["details"], summary=result["summary"])
+            move = verify["else"]
         while True:
             if move.get("block"):
                 raise Blocked(result["details"] or result["summary"], answer_options(result.get("options")))

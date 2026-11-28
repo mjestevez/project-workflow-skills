@@ -86,7 +86,7 @@ If implementation shows that the delta or the plan cannot be followed as written
 
 ### 5. Self-Verify
 
-Run the plan's verification table and the repo's standard gate (`./init.sh`). Every scenario of the delta must have a result. If a required check cannot run, record exactly why and what is missing.
+Run the plan's verification table and the repo's standard gate with `gate <id>` from the workflow CLI, which runs `./init.sh` and records the result for this code so the validators do not run it again; run it last, after your final code change. Every scenario of the delta must have a result. If a required check cannot run, record exactly why and what is missing.
 
 Use the strongest applicable levels available today:
 
