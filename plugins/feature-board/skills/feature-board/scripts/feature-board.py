@@ -38,6 +38,8 @@ ACTIVITY_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*(?:--[a-z0-9]+(?:-[a-z0-9]+)*
 RESULT_FIELDS = ("stage", "summary", "subject")
 IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
 QUIET_AFTER = 300
+# Stages running at once when --jobs sets no limit: in practice, every item on the board.
+UNLIMITED_JOBS = 64
 # Reasoning effort levels a model profile may ask for; Codex and Claude Code accept the same names.
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 # Subscription quota: no agent session starts while a window is at or above this percent (--pause-at). The board
@@ -65,7 +67,8 @@ REUSE_LIMIT = 4
 BOARD_RULES = (
     "You run noninteractively for the board. The user reviews and approves on the board, which replaces "
     "interactive dialogs and confirmation questions. Work only in this worktree, on its branch: it is where this "
-    "work belongs, not a wrong branch, and the main checkout and other worktrees are off limits. Never commit, "
+    "work belongs, not a wrong branch, and the main checkout and other worktrees are off limits. Other features run "
+    "at the same time in their own worktrees: their status never blocks this one. Never commit, "
     "switch branches or integrate: the board owns Git and closing. Leave checked changes in the worktree. "
     "When you stop to ask the user, put the question in details and two to four short answers in options, one per "
     "line, your recommended answer first; otherwise leave options empty."
@@ -763,6 +766,11 @@ class Flow:
     def blocks(self, action):
         return self.reach(self.actions.get(action, {}).get("start", []))[1]
 
+    def block_names(self, action=None):
+        """The parallel blocks an action can run, or any action when none is given."""
+        actions = [action] if action else list(self.actions)
+        return {block["_name"] for name in actions for block in self.blocks(name)}
+
     @staticmethod
     def branch_starts(block):
         return [branch["step"] for branch in block.get("branches", {}).values()] + (
@@ -1075,7 +1083,8 @@ class Board:
         self.slots = threading.BoundedSemaphore(getattr(args, "agents", 4))
         self.closing = None
         self.on_close = None
-        self.pool = ThreadPoolExecutor(max_workers=args.jobs)
+        # Every item is independent: without --jobs each one runs its stage at once, in its own thread.
+        self.pool = ThreadPoolExecutor(max_workers=args.jobs or UNLIMITED_JOBS)
         self.pause_at = getattr(args, "pause_at", PAUSE_AT)
         if getattr(args, "models", None):
             self.flow.override_models(args.models)
@@ -1131,6 +1140,8 @@ class Board:
 
     def recover(self):
         for state in self.states():
+            if not state.get("running"):
+                self.drop_stale_branches(state, self.flow.block_names())
             if state.get("paused") and not state.get("running"):
                 self.schedule_resume(state["id"], state["paused"]["until"])
             if state.get("running"):
@@ -1166,6 +1177,9 @@ class Board:
             if running:
                 node, detail = self.live_node(state)
                 status = "working"
+                job = self.jobs.get(state["id"])
+                if job is not None and not job.running() and not job.done():
+                    status, detail = "queued", f"En cola: el tablero ejecuta {self.args.jobs} etapas a la vez (--jobs)"
                 if state.get("paused"):
                     status, detail = "paused", state["paused"]["reason"]
                 quiet = int(time.time() - self.last_news(state))
@@ -1345,7 +1359,7 @@ class Board:
 
     def branch_view(self, state):
         """Where each branch of a running parallel block is, with its latest agent step."""
-        if not state.get("running"):
+        if not state.get("running") or not self.current_block(state, state["running"]):
             return []
         view = []
         for key, info in state.get("parallel", {}).get("branches", {}).items():
@@ -1544,6 +1558,7 @@ class Board:
             state = self.load(feature)
             reason = {"approve": "", "start": "", "retry": "Reintento", "diagnose": "Diagnóstico del error", "revise": "Cambios pedidos: " + feedback,
                       "answer": "Respuesta: " + feedback}.get(action, "")
+            self.drop_stale_branches(state, self.flow.block_names(job[0]))
             node = self.flow.run_node(job[0])
             if action in {"answer", "retry", "diagnose"}:
                 node = self.resume_node(state, job[0], state.get("halt_node") or node)
@@ -2027,6 +2042,23 @@ class Board:
             return self.git("show", f":{stage}:{name}", cwd=path) + "\n"
         except WorkflowError:
             return ""
+
+    def current_block(self, state, action):
+        """Whether the item's parallel block, if any, is one the action can still run."""
+        known = state.get("parallel")
+        return bool(known) and known.get("block", {}).get("step") in self.flow.block_names(action)
+
+    def drop_stale_branches(self, state, names):
+        """Forget the parallel branches of a block the flow no longer runs, such as one a newer manifest replaced."""
+        known = state.get("parallel")
+        if not known or known.get("block", {}).get("step") in names:
+            return
+        try:
+            self.drop_branches(state)
+        except WorkflowError as error:
+            print(f'{state["id"]}: {error}', file=sys.stderr, flush=True)
+        state.pop("parallel", None)
+        self.save(state)
 
     def drop_branches(self, state, known=None):
         """Remove the worktrees and branches of a parallel block that is over or replaced."""
@@ -2674,7 +2706,8 @@ def main():
     parser.add_argument("--worktrees", type=Path)
     parser.add_argument("--executor", choices=("codex", "claude", "opencode"), help="Default: codex")
     parser.add_argument("--push", action="store_true", help="Push the principal branch after integrating")
-    parser.add_argument("--jobs", type=int, default=2)
+    parser.add_argument("--jobs", type=int, default=0,
+                        help="Most stages running at once across the board; 0, the default, runs every item at once")
     parser.add_argument("--agents", type=int, default=4, help="Parallel branches running at once on the board")
     parser.add_argument("--timeout", type=int, default=3600)
     parser.add_argument("--models", type=Path,
@@ -2700,7 +2733,7 @@ def main():
         return stop_board()
     if args.base:
         command("git", "check-ref-format", "--branch", args.base, cwd=Path.cwd())
-    require(min(args.jobs, args.agents, args.timeout) > 0 and args.port >= 0, "Limits must be positive")
+    require(args.jobs >= 0 and min(args.agents, args.timeout) > 0 and args.port >= 0, "Limits must be positive")
     require(args.workflow, "Pass --workflow with the folder of the skill that publishes the board manifest")
     Flow(args.workflow)
     if args.action == "open":

@@ -535,6 +535,7 @@ class BoardTest(BoardCase):
         self.assertIn("feature-delta/SKILL.md", calls[0][2])
         self.assertIn("Write only the delta part", calls[0][2])
         self.assertIn("Write only the plan part", calls[1][2])
+        self.assertIn("their status never blocks this one", calls[2][2])
         self.assertIn("Fix the label", calls[4][2])
         self.assertIn("Revisa el texto", calls[6][2])
         self.assertIn("Añade el campo", calls[10][2])
@@ -742,6 +743,51 @@ class BoardTest(BoardCase):
         claude = seen[2]
         self.assertEqual(claude[claude.index("--model") + 1:claude.index("--model") + 4], ["haiku", "--effort", "medium"])
         self.assertFalse(any("model=" in part for part in seen[3]))
+
+    def test_branches_of_a_block_the_flow_no_longer_runs_are_dropped(self):
+        self.board.register("example")
+        state = self.board.load("example")
+        path = Path(state["path"])
+        self.git("worktree", "add", "-b", "feature/example--code", str(path.parent / "example--code"), "main")
+        stale = {"block": {"step": "validate", "keys": ["code", "look"]}, "branches": {
+            "code": {"path": str(path.parent / "example--code"), "branch": "feature/example--code", "status": "done",
+                     "step": "validate", "started": 0},
+            "look": {"path": str(path.parent / "example--look"), "branch": "feature/example--look", "status": "done",
+                     "step": "review-visual", "started": 0}}}
+        state.update(parallel=stale, running="design:approve", started=time.time())
+        self.board.save(state)
+        # The sequential flow has no such block, so the card never splits into those lanes.
+        self.assertEqual(self.view()["branches"], [])
+        state.pop("running")
+        self.board.save(state)
+        self.board.recover()
+        self.assertNotIn("parallel", self.board.load("example"))
+        self.assertFalse((path.parent / "example--code").exists())
+        self.assertEqual(self.git("branch", "--list", "feature/example--code"), "")
+
+    def test_features_run_at_once_unless_jobs_caps_them(self):
+        self.assertEqual(self.board.pool._max_workers, 1)
+        release = threading.Event()
+
+        def agent(state, action, feedback):
+            release.wait(10)
+            raise board_module.Blocked("¿Seguimos?", [])
+
+        self.board.agent = agent
+        self.board.act("example", "start")
+        self.board.act("other", "start")
+        try:
+            self.assertEqual(self.view("other")["status"], "queued")
+            self.assertIn("--jobs", self.view("other")["detail"])
+        finally:
+            release.set()
+            self.board.jobs["example"].result()
+            self.board.jobs["other"].result()
+        opts = SimpleNamespace(**{**vars(self.board.args), "jobs": 0})
+        with patch.object(board_module.Path, "cwd", return_value=self.root):
+            unlimited = board_module.Board(opts)
+        self.addCleanup(unlimited.pool.shutdown)
+        self.assertEqual(unlimited.pool._max_workers, board_module.UNLIMITED_JOBS)
 
     def test_a_fresh_role_still_corrects_its_rejected_subject(self):
         self.board.register("example")

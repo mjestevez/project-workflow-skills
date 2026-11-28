@@ -26,7 +26,7 @@ Status values:
 
 - `draft` — registered; delta not written yet.
 - `specified` — delta, acceptance criteria and plan written by `feature-delta`; ready once dependencies are `done`.
-- `in_progress` — being implemented. At most one feature at a time.
+- `in_progress` — being implemented. At most one feature at a time per checkout; on the feature board each feature has its own worktree.
 - `implemented` — implementer self-verified it with evidence in `progress.md`; waiting for independent validation.
 - `blocked` — cannot continue; the reason is in the feature's `progress.md`.
 - `done` — validated and closed by `feature-flow`: delta applied to the specs and folder moved to `docs/features/archive/`.

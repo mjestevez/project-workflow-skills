@@ -47,7 +47,7 @@ You are the implementer, not the spec writer and not the validator.
 Run `python3` with the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root. Commands below refer to this CLI and return compact JSON; `context` prints Markdown. Run `select implementer [id]`.
 
 - If the selected feature is `draft` or has no `plan.md`, stop and ask the user to run `feature-delta` first.
-- If another feature is already `in_progress`, stop and report it: at most one feature is in progress.
+- If another feature is already `in_progress` in this checkout, stop and report it: at most one feature is in progress per checkout. On the feature board each feature has its own worktree and branch, so features in other worktrees never block this one.
 - If the plan looks stale (the code it describes changed significantly), say so and recommend refreshing it with `feature-delta` before implementing.
 
 ## Workflow

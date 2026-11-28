@@ -20,7 +20,7 @@ Functional behavior never goes into `ARCHITECTURE.md` or `CONSTRAINTS.md`: it re
 ## Feature Status
 
 - `specified` — ready to implement.
-- `in_progress` — implementation underway or incomplete. At most one feature.
+- `in_progress` — implementation underway or incomplete. At most one feature per checkout; the feature board runs each feature in its own worktree.
 - `implemented` — every scenario and acceptance criterion self-verified with evidence in `progress.md`. Ready for independent validation; **not** accepted.
 - `blocked` — cannot continue with the current contract; reason in `progress.md`.
 - `done` — set only by the orchestrator when closing after validator `accept`. Implementers never set it.

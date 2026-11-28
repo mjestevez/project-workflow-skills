@@ -23,7 +23,7 @@
     },
     {
       "name": "feature-flow",
-      "version": "194a4fe6719171407464a7a5ef5bf85d1f96f3ffaf698f0f0e0b15ac346d4f8a",
+      "version": "ca3000fa2c39f3c39af07dcac1509c0311316664e32680d699b6b86390211e63",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -36,7 +36,7 @@
     },
     {
       "name": "feature-implementer",
-      "version": "ce6de054fe07417103cb50103ab931eda35c95ad0cf05ed194575a40c7da1742",
+      "version": "d5ba4fb29428f69b5ca210a81906cdacd28d39ce2c33842dad0e835391954063",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -45,7 +45,7 @@
     },
     {
       "name": "feature-propose",
-      "version": "49cf7b5962699335439004736de8c45f9c14108f695423556fb340b5b736cfc0",
+      "version": "7cb509707954ad1c2faab241789f98449928f36e80894e63aff3e453a224a1a8",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",

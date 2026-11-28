@@ -687,7 +687,7 @@ def harness_agents(summary, language):
 ## Workflow
 
 - Use `docs/features/feature_list.json` for the index and statuses. Contracts, plans and session logs live in `docs/features/<id>/`.
-- Work on one feature at a time. Use `feature-flow` to select or resume a feature and record progress. Use `feature-propose` to add work to the backlog.
+- Work on one feature at a time in each checkout; the feature board runs features in parallel, each in its own worktree. Use `feature-flow` to select or resume a feature and record progress. Use `feature-propose` to add work to the backlog.
 - Run `./init.sh` for standard checks. Follow the plan and capture evidence in `progress.md`.
 - After independent validation and applicable approvals, `feature-flow` updates the specs and archives the feature.
 """
