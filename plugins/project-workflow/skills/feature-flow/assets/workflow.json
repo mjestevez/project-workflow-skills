@@ -1035,7 +1035,7 @@
       "text": "Repara: ronda {repairs}",
       "profile": "repair",
       "avatar": "mechanic",
-      "task": "The validators asked for changes. Apply this repair brief and set the status to implemented again: {details}",
+      "task": "The validators asked for changes. Apply this repair brief. When the repair is complete, set the feature status to implemented again and return outcome implemented, including when the repair changed behavior code. The board runs functional revalidation after the gate passes: {details}",
       "on": {
         "implemented": {
           "subject": true,
