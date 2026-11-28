@@ -506,16 +506,31 @@ class BoardTest(BoardCase):
                 args = stream.call_args.args[0]
                 self.assertEqual(args[args.index("old") - 1], "--resume" if executor == "claude" else "--session")
 
-        def codex(args, cwd, timeout, log, stdin=None, env=None):
+        def codex(args, cwd, timeout, log, stdin=None, env=None, recover=None):
             Path(args[args.index("--output-last-message") + 1]).write_text(json.dumps(result), encoding="utf-8")
             return json.dumps({"type": "thread.started", "thread_id": "thread-1"})
 
         with patch.object(board_module, "stream", side_effect=codex) as stream:
-            self.assertEqual(board_module.execute("codex", "prompt", {}, Path("."), 60, Path("log")),
+            log = self.root / "executor.jsonl"
+            self.assertEqual(board_module.execute("codex", "prompt", {}, self.root, 60, log),
                              (result, "thread-1"))
-            board_module.execute("codex", "prompt", {}, Path("."), 60, Path("log"), resume="thread-1")
+            board_module.execute("codex", "prompt", {}, self.root, 60, log, resume="thread-1")
             self.assertEqual(stream.call_args.args[0][3:5], ["exec", "resume"])
             self.assertEqual(stream.call_args.args[0][-2:], ["thread-1", "-"])
+
+    def test_stream_keeps_only_a_valid_result_after_timeout(self):
+        log = self.root / "executor.jsonl"
+        answer = self.root / "answer.json"
+        script = ("import json, pathlib, sys, time; "
+                  "pathlib.Path(sys.argv[1]).write_text(json.dumps({'outcome': 'implemented'})); "
+                  "time.sleep(30)")
+        args = [sys.executable, "-c", script, str(answer)]
+        board_module.stream(args, self.root, 1, log, stdin="prompt", recover=lambda: answer.is_file())
+        with self.assertRaisesRegex(board_module.ExecutorError, "sin un resultado válido"):
+            board_module.stream(args, self.root, 1, log, recover=lambda: False)
+        records = list(board_module.json_lines(log.with_suffix(".metrics.jsonl").read_text()))
+        self.assertEqual([(item["timed_out"], item["recovered"]) for item in records],
+                         [(True, True), (True, False)])
 
     def test_implementation_approval_needs_no_agent(self):
         self.act("start")
@@ -803,7 +818,7 @@ class BoardTest(BoardCase):
     def test_executors_receive_the_model_and_effort(self):
         seen = []
 
-        def stream(args, cwd, timeout, log, stdin=None, env=None):
+        def stream(args, cwd, timeout, log, stdin=None, env=None, recover=None):
             seen.append(args)
             if args[0] == "codex":
                 Path(args[args.index("--output-last-message") + 1]).write_text('{"subject": "x"}', encoding="utf-8")
@@ -1033,7 +1048,7 @@ class BoardTest(BoardCase):
 class VisualFlowTest(BoardCase):
     """A visual feature: the prototype beside the plan, and two validators whose verdicts route the repairs."""
 
-    def run_visual(self, look, prototype=True, init=None, builds=()):
+    def run_visual(self, look, prototype=True, init=None, builds=(), interrupt_visual=False):
         self.write_index([entry("example", visual=True), entry("other"), entry("later", depends_on=["example"])])
         if init is not None:
             (self.root / "init.sh").write_text(init, encoding="utf-8")
@@ -1078,10 +1093,14 @@ class VisualFlowTest(BoardCase):
             elif role == "validator":
                 details = "# Validation\n\n- Verdict: accept"
             elif role == "visual":
-                score = look.pop(0)
-                outcome = "accept" if score >= 9 else "polish"
+                nonlocal interrupt_visual
                 (folder / "screenshots").mkdir(exist_ok=True)
                 (folder / "screenshots/01-lista-movil.png").write_bytes(b"\x89PNG\r\n")
+                if interrupt_visual:
+                    interrupt_visual = False
+                    raise board_module.ExecutorError("Interrupción simulada")
+                score = look.pop(0)
+                outcome = "accept" if score >= 9 else "polish"
                 summary = f"### Revisión visual\n\n- Nota: {score}/10"
                 details = f"# Visual review\n\n- Score: {score}/10\n- Verdict: {outcome}\n\n- Texto cortado en la lista"
             return {"outcome": outcome, "summary": summary, "subject": "feat(list): show the list",
@@ -1091,6 +1110,32 @@ class VisualFlowTest(BoardCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         return calls
+
+    def test_retry_resumes_visual_with_existing_functional_evidence(self):
+        calls = self.run_visual([9], interrupt_visual=True)
+        self.act("start")
+        state = self.act("approve")
+        self.assertEqual(state["checkpoint"]["step"], "review-visual")
+        self.assertEqual(state["halt_node"], "visual")
+        self.assertEqual(state["error"], "Interrupción simulada")
+        state.update(running="design:approve")
+        self.board.save(state)
+        with patch.object(board_module.Path, "cwd", return_value=self.root):
+            self.board = board_module.Board(self.board.args)
+        self.addCleanup(self.board.pool.shutdown)
+        self.board.codex_home = Path(self.temporary.name) / "codex"
+        self.board.recover()
+        self.assertEqual(self.board.load("example")["halt_node"], "visual")
+        self.assertEqual(self.act("retry")["stage"], "implementation")
+        self.assertEqual([role for role, _ in calls[-4:]], ["implementer", "validator", "visual", "visual"])
+
+    def test_retry_revalidates_after_code_changes_during_visual_pause(self):
+        calls = self.run_visual([9], interrupt_visual=True)
+        self.act("start")
+        state = self.act("approve")
+        (Path(state["path"]) / "app.txt").write_text("changed", encoding="utf-8")
+        self.assertEqual(self.act("retry")["stage"], "implementation")
+        self.assertEqual([role for role, _ in calls[-4:]], ["validator", "visual", "validator", "visual"])
 
     def test_a_visual_feature_is_prototyped_and_polished_until_it_scores_nine(self):
         calls = self.run_visual([7, 9])
@@ -1241,21 +1286,24 @@ class ContextTest(unittest.TestCase):
             (root / "docs/specs").mkdir()
             (root / "docs/specs/demo.md").write_text(
                 "# Demo\n\n## Business Rules\n\n- Rule one.\n\n## Requirements\n\n"
-                "### DEM-001 — Kept\n\nKept body.\n\n### DEM-002 — Changed\n\nOld body.\n\n## History\n\n- Old.\n")
+                "### DEM-001 — Kept\n\nKept body.\n\n### DEM-002 — Changed\n\nOld body.\n\n## History\n\n- Old.\n",
+                encoding="utf-8")
             (folder / "feature.md").write_text(
                 "# Demo\n\n## Motivation\n\nWhy.\n\n## Client Summary\n\nPlain.\n\n## Delta\n\n"
                 "### `docs/specs/demo.md`\n\n#### Modified\n\n##### DEM-002 — Changed\n\nNew body.\n\n"
-                "## Acceptance Criteria\n\n- Works.\n")
+                "## Acceptance Criteria\n\n- Works.\n", encoding="utf-8")
             (folder / "plan.md").write_text(
                 "# Plan\n\n## Repository Research\n\nFiles.\n\n## Technical Approach\n\nHow.\n\n"
-                "## Verification Plan\n\n| DEM-002 | test | pass |\n\n## Validator Checklist\n\n- [ ] Check.\n")
+                "## Verification Plan\n\n| DEM-002 | test | pass |\n\n## Validator Checklist\n\n- [ ] Check.\n",
+                encoding="utf-8")
             (folder / "progress.md").write_text(
                 "# Progress\n\n<!--\n## YYYY-MM-DD — template\n-->\n\n## 2026-01-01 — First\n\n- Done: a lot.\n"
-                "- Decisions or deviations: kept the API.\n\n## 2026-01-02 — Last\n\n- Done: latest work.\n")
+                "- Decisions or deviations: kept the API.\n\n## 2026-01-02 — Last\n\n- Done: latest work.\n",
+                encoding="utf-8")
 
             def run(role):
                 return subprocess.run([sys.executable, str(workflow), "--root", str(root), "context", "demo",
-                                       "--role", role], capture_output=True, text=True, check=True).stdout
+                                       "--role", role], capture_output=True, encoding="utf-8", check=True).stdout
 
             implementer, validator = run("implementer"), run("validator")
             for text in (implementer, validator):

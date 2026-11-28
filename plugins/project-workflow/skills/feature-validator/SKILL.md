@@ -29,7 +29,7 @@ All paths are relative to the repository root.
 
 ## Inputs
 
-Run `python3` with the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root; it returns compact JSON, `context` prints Markdown.
+Run the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root using the Python command supplied by the board or an available Python 3 interpreter. It returns compact JSON, and `context` prints Markdown.
 
 1. `select validator [id]`. Require an explicit request for interim review or revalidation of a done feature.
 2. `context <id> --role validator`: the client summary, delta, acceptance criteria, non-goals, expected files, verification plan, the last `progress.md` entry and the touched specs. It leaves out the technical approach on purpose: judge the result against the contract. Read a full file only when you need an omitted part.
@@ -42,7 +42,7 @@ If `feature.md` has no delta or acceptance criteria, stop with `block`: validati
 
 ### 1. Standard gate
 
-Run `gate <id>`. It runs `./init.sh` once per code tree and records the result, so when the orchestrator or the implementer already ran it on this code it returns that result at once (`cached: true`): never run `./init.sh` again yourself. A failing gate is a High finding unless it is a demonstrated unrelated baseline failure under `work-standards`; then report its evidence and scope without requiring the repair, as long as every feature scenario is still verified.
+On the board, use the gate result supplied for the current tree. If you need to inspect it, run `gate <id> --status` and report any missing result or mismatched tree to the board with the digest and error. In standalone validation, run `gate <id>` to obtain or reuse its result. A failing gate is a High finding unless it is a demonstrated unrelated baseline failure under `work-standards`. In that case report its evidence and scope, as long as every feature scenario is still verified.
 
 ### 2. Delta and acceptance criteria
 
@@ -87,7 +87,7 @@ On `accept`, it is part of the validation record.
 
 When the task says it is a revalidation, with the findings of the last validation and the files that changed, do not review the whole feature again:
 
-- run `gate <id>` (normally cached) and check each earlier finding against the repair, and only those scenarios and acceptance criteria;
+- use the gate evidence as above and check each earlier finding against the repair, and only those scenarios and acceptance criteria;
 - check the scenarios whose code the changed files touch, even when no finding named them; when the findings are none, that is the whole check;
 - for user adjustments after the final review, also check that they answer the user's feedback and stay within the delta and its non-goals;
 - widen the review only when the changes touch shared code or the gate fails in an area no finding named;

@@ -135,6 +135,8 @@ Create or update `docs/features/<id>/plan.md` using `references/feature-template
 
 For a visual feature, use the Visual Design Impact section to list the affected screens and states and how to run them for the visual review, and point to the prototype, already built, as the visual target instead of redesigning it. When revising an open feature at the orchestrator’s explicit request, incorporate the requested changes into the delta, summary and plan.
 
+For web layout changes, put risks the implementer can measure in the verification table. Use the supported widths near layout breakpoints, text enlargement and relevant default or transient states. Where applicable, check the full primary action clears fixed navigation, date and time values stay legible, and loading text meets the contrast target.
+
 Keep it operational. A good default target is 80-200 lines.
 
 ### 7. Update State

@@ -44,7 +44,7 @@ You are the implementer, not the spec writer and not the validator.
 
 ## Select The Feature
 
-Run `python3` with the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root. Commands below refer to this CLI and return compact JSON; `context` prints Markdown. Run `select implementer [id]`.
+Run the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root using the Python command supplied by the board or an available Python 3 interpreter. On Windows, verify the interpreter with `--version` rather than using a Microsoft Store alias. Commands below refer to this CLI and return compact JSON. Run `select implementer [id]`.
 
 - If the selected feature is `draft` or has no `plan.md`, stop and ask the user to run `feature-delta` first.
 - If another feature is already `in_progress` in this checkout, stop and report it: at most one feature is in progress per checkout. On the feature board each feature has its own worktree and branch, so features in other worktrees never block this one.
@@ -86,7 +86,7 @@ If implementation shows that the delta or the plan cannot be followed as written
 
 ### 5. Self-Verify
 
-Run the plan's verification table and the repo's standard gate with `gate <id>` from the workflow CLI, which runs `./init.sh` and records the result for this code so the validators do not run it again; run it last, after your final code change. Every scenario of the delta must have a result. If a required check cannot run, record exactly why and what is missing.
+Run the plan's verification table. Start with the scenarios in the repair brief and the paths affected by the change. Reuse recorded evidence for unaffected scenarios. For visual changes, exercise the relevant viewport widths and UI states and measure visibility, clipping and contrast before handing off. On the board, its gate runs after you return. In a standalone implementation, run `gate <id>` last after the final code change. Every scenario of the delta must have a result. If a required check cannot run, record exactly why and what is missing.
 
 Use the strongest applicable levels available today:
 

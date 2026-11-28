@@ -954,6 +954,32 @@ def close(args):
 GATE_TAIL = 40
 
 
+def resolved_tool(name):
+    tool = shutil.which(name)
+    if tool and os.name == "nt" and Path(tool).parent.name.casefold() == "windowsapps":
+        return None
+    return tool
+
+
+def gate_bash():
+    candidates = [resolved_tool("bash")]
+    if os.name == "nt":
+        git = resolved_tool("git")
+        if git:
+            candidates.append(Path(git).parent.parent / "bin" / "bash.exe")
+    for candidate in candidates:
+        if not candidate:
+            continue
+        try:
+            probe = subprocess.run([str(candidate), "--noprofile", "--norc", "-c", "exit 0"],
+                                   capture_output=True, timeout=5, creationflags=BACKGROUND_FLAGS)
+            if probe.returncode == 0:
+                return str(candidate)
+        except (OSError, subprocess.TimeoutExpired):
+            continue
+    return None
+
+
 def code_tree():
     """The worktree as a Git tree without the feature folders: what the standard gate judges."""
     with tempfile.TemporaryDirectory() as temporary:
@@ -966,6 +992,13 @@ def code_tree():
 
 def gate(args):
     """Run ./init.sh once per code tree; later calls on the same tree reuse the recorded result."""
+    script = Path("init.sh")
+    if args.preflight:
+        tools = os.environ.get("PROJECT_WORKFLOW_REQUIRED_TOOLS", "").split()
+        missing = [tool for tool in tools if not resolved_tool(tool)]
+        if script.is_file() and not gate_bash():
+            missing.append("Bash (Git Bash o WSL operativo)")
+        return {"passed": not missing, "details": "Herramientas requeridas ausentes: " + ", ".join(missing) if missing else ""}
     tree = code_tree()
     store = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) / "workflow-gate" / f"{tree}.json"
     if not args.fresh and store.is_file():
@@ -973,16 +1006,19 @@ def gate(args):
             return {**json.loads(store.read_text(encoding="utf-8")), "cached": True}
         except ValueError:
             pass
-    script = Path("init.sh")
     if not script.is_file():
         return {"tree": tree, "passed": True, "outcome": "missing", "cached": False,
                 "details": "No init.sh: the repository has no standard gate yet."}
     if args.status:
         return {"tree": tree, "passed": False, "outcome": "not-run", "cached": False,
                 "details": "The standard gate has not run on this tree."}
+    bash = gate_bash()
+    if not bash:
+        return {"tree": tree, "passed": False, "outcome": "environment", "cached": False,
+                "details": "init.sh requires a working Bash (Git Bash or an initialized WSL distribution on Windows)."}
     started = date.today().isoformat()
     try:
-        done = subprocess.run(["bash", str(script)], capture_output=True, encoding="utf-8", errors="replace",
+        done = subprocess.run([bash, str(script)], capture_output=True, encoding="utf-8", errors="replace",
                               timeout=args.timeout, creationflags=BACKGROUND_FLAGS)
         code, output = done.returncode, (done.stdout + done.stderr).strip()
     except subprocess.TimeoutExpired as error:
@@ -992,8 +1028,8 @@ def gate(args):
               "date": started, "details": "\n".join(lines[-GATE_TAIL:])}
     try:
         atomic_write(store, encoded(result))
-    except OSError:
-        pass
+    except OSError as error:
+        result["record_error"] = str(error)
     return {**result, "cached": False}
 
 
@@ -1035,6 +1071,7 @@ def cli():
     command.add_argument("--fresh", action="store_true", help="run again even if this tree has a result")
     command.add_argument("--status", action="store_true", help="report the recorded result without running")
     command.add_argument("--timeout", type=int, default=1800)
+    command.add_argument("--preflight", action="store_true", help="verify tools required to run the gate")
     command.set_defaults(run=gate)
 
     command = commands.add_parser("check-role")
@@ -1099,4 +1136,6 @@ def cli():
 
 
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
     sys.exit(cli())

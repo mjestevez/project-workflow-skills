@@ -45,7 +45,7 @@ for (const name of expected) {
   const dir = path.join(skillsRoot, name);
   const skill = fs.readFileSync(path.join(dir, 'SKILL.md'), 'utf8');
   if (entry.name === 'project-workflow') {
-    assert.equal(skill, normalizeSkill(name, skill), `${name}: regenerate shared metadata`);
+    assert.equal(skill.replace(/\r\n/g, '\n'), normalizeSkill(name, skill), `${name}: regenerate shared metadata`);
   }
   const frontmatter = skill.match(/^---\r?\n([\s\S]*?)\r?\n---/);
   assert.ok(frontmatter, `${name}: missing frontmatter`);

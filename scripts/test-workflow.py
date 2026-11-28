@@ -1,4 +1,5 @@
 import json
+import os
 from pathlib import Path
 import subprocess
 import sys
@@ -37,14 +38,35 @@ class WorkflowTest(unittest.TestCase):
             return json.loads(path.read_text(encoding="utf-8"))
         path.write_text(json.dumps(items, indent=2) + "\n", encoding="utf-8")
 
-    def run_cli(self, *args, stdin=None, fails=False):
+    def run_cli(self, *args, stdin=None, fails=False, env=None):
         result = subprocess.run([sys.executable, str(CLI), "--root", str(self.root), *args],
-                                capture_output=True, text=True, input=stdin)
+                                capture_output=True, encoding="utf-8", input=stdin, env=env)
         if fails:
             self.assertEqual(result.returncode, 1, result.stdout)
             return json.loads(result.stderr)["error"]
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
+
+    def test_gate_preflight_reports_missing_project_tools(self):
+        env = {**os.environ, "PROJECT_WORKFLOW_REQUIRED_TOOLS": "missing-project-workflow-test-tool"}
+        result = self.run_cli("gate", "example", "--preflight", env=env)
+        self.assertFalse(result["passed"])
+        self.assertIn("missing-project-workflow-test-tool", result["details"])
+
+    def test_gate_reuses_evidence_for_the_same_code_tree(self):
+        env = {**os.environ, "PROJECT_WORKFLOW_REQUIRED_TOOLS": ""}
+        (self.root / "init.sh").write_bytes(b"#!/usr/bin/env bash\nexit 0\n")
+        if not self.run_cli("gate", "example", "--preflight", env=env)["passed"]:
+            self.skipTest("No working Bash")
+        first = self.run_cli("gate", "example")
+        self.assertTrue(first["passed"], first)
+        (self.folder / "progress.md").write_text("# Updated\n")
+        cached = self.run_cli("gate", "example", "--status")
+        self.assertEqual((cached["tree"], cached["cached"]), (first["tree"], True))
+        (self.root / "app.txt").write_text("changed")
+        changed = self.run_cli("gate", "example", "--status")
+        self.assertEqual(changed["outcome"], "not-run")
+        self.assertNotEqual(changed["tree"], first["tree"])
 
     def plan(self):
         (self.folder / "feature.md").write_text(DELTA, encoding="utf-8")
@@ -145,7 +167,7 @@ class WorkflowTest(unittest.TestCase):
 
         def context(role):
             result = subprocess.run([sys.executable, str(CLI), "--root", str(self.root), "context", "example",
-                                     "--role", role], capture_output=True, text=True, check=True)
+                                     "--role", role], capture_output=True, encoding="utf-8", check=True)
             return result.stdout
 
         self.assertIn("### Phase 1 — Backend", context("implementer"))

@@ -81,6 +81,11 @@
       "gate": [
         "gate",
         "{id}"
+      ],
+      "gate-preflight": [
+        "gate",
+        "{id}",
+        "--preflight"
       ]
     }
   },
@@ -333,6 +338,8 @@
   "roles": {
     "visual": {
       "skill": "feature-visual-validator",
+      "preflight": "gate-preflight",
+      "resume_evidence": "{folder}/screenshots",
       "label": "Validador visual",
       "avatar": "photographer",
       "node": "visual",
@@ -346,6 +353,7 @@
     },
     "validator": {
       "skill": "feature-validator",
+      "preflight": "gate-preflight",
       "label": "Validador",
       "avatar": "inspector",
       "node": "validacion",
@@ -359,6 +367,7 @@
     },
     "implementer": {
       "skill": "feature-implementer",
+      "preflight": "gate-preflight",
       "label": "Implementador",
       "avatar": "developer",
       "fresh": true,
@@ -429,7 +438,8 @@
           ]
         },
         {
-          "step": "validate"
+          "step": "validate",
+          "check": "gate"
         }
       ],
       "before": [
@@ -722,7 +732,7 @@
       "text": "Repara: ronda {repairs}",
       "profile": "repair",
       "avatar": "mechanic",
-      "task": "The planner amended the delta without changing the agreed behavior: {summary} Finish the repair you were doing against the amended delta, check it with `gate <id>` and set the status to implemented again.",
+      "task": "The planner amended the delta without changing the agreed behavior: {summary} Finish the repair you were doing against the amended delta and set the status to implemented again.",
       "on": {
         "implemented": {
           "subject": true,
@@ -758,7 +768,7 @@
       "role": "validator",
       "node": "validacion",
       "text": "Valida el código de forma independiente",
-      "task": "Validate the feature against its contract and return your verdict. The board ran the standard gate (`gate <id>`, which runs ./init.sh) on this tree and it passed; `gate <id>` returns that recorded result, so do not run ./init.sh again.",
+      "task": "Validate the feature against its contract and return your verdict. The board ran the standard gate (`gate <id>`, which runs ./init.sh) on this tree and it passed; `gate <id> --status` returns that recorded result, so do not run ./init.sh again.",
       "on": {
         "accept": {
           "write": "{folder}/validation.md",
@@ -837,7 +847,7 @@
       "node": "validacion",
       "text": "Revalida lo que falló: ronda {repairs}",
       "profile": "light",
-      "task": "Revalidate the feature after a repair instead of reviewing it all again. Findings of the last validation: {code_findings}. Files the repair changed: {changed_code}. The board ran the standard gate (`gate <id>`, which runs ./init.sh) on this tree and it passed; `gate <id>` returns that recorded result, so do not run ./init.sh again. Check those findings and the scenarios those files touch, and return the validation record for this round, with the earlier rounds summarized as the skill describes. When the findings are none, the repair answered the visual review: check only the scenarios those files touch.",
+      "task": "Revalidate the feature after a repair instead of reviewing it all again. Findings of the last validation: {code_findings}. Files the repair changed: {changed_code}. The board ran the standard gate (`gate <id>`, which runs ./init.sh) on this tree and it passed; `gate <id> --status` returns that recorded result, so do not run ./init.sh again. Check those findings and the scenarios those files touch, and return the validation record for this round, with the earlier rounds summarized as the skill describes. When the findings are none, the repair answered the visual review: check only the scenarios those files touch.",
       "on": {
         "accept": {
           "write": "{folder}/validation.md",
@@ -874,7 +884,7 @@
       "role": "implementer",
       "node": "implementacion",
       "text": "Aplica los ajustes pedidos",
-      "task": "The user reviewed the implementation and asked for changes; their feedback is at the end of this task. Apply the in-scope adjustments, check them with `gate <id>` and set the status to implemented again. If they change the agreed behavior or the approved prototype, return replan instead.",
+      "task": "The user reviewed the implementation and asked for changes; their feedback is at the end of this task. Apply the in-scope adjustments and set the status to implemented again. If they change the agreed behavior or the approved prototype, return replan instead.",
       "on": {
         "implemented": {
           "subject": true,
@@ -911,7 +921,7 @@
       "node": "validacion",
       "text": "Revalida los ajustes",
       "profile": "light",
-      "task": "The user reviewed the implementation and asked for adjustments; their feedback is at the end of this task, and the implementer applied them. Files changed: {changed_code}. The board ran the standard gate (`gate <id>`, which runs ./init.sh) on this tree and it passed; `gate <id>` returns that recorded result, so do not run ./init.sh again. Do not review the whole feature again: check that the adjustments answer the feedback and stay within the delta and its non-goals, and that the scenarios the changed files touch still pass. Return the validation record for this round, with the earlier rounds summarized as the skill describes.",
+      "task": "The user reviewed the implementation and asked for adjustments; their feedback is at the end of this task, and the implementer applied them. Files changed: {changed_code}. The board ran the standard gate (`gate <id>`, which runs ./init.sh) on this tree and it passed; `gate <id> --status` returns that recorded result, so do not run ./init.sh again. Do not review the whole feature again: check that the adjustments answer the feedback and stay within the delta and its non-goals, and that the scenarios the changed files touch still pass. Return the validation record for this round, with the earlier rounds summarized as the skill describes.",
       "on": {
         "accept": {
           "write": "{folder}/validation.md",
@@ -1073,7 +1083,7 @@
       "text": "Repara las pruebas: ronda {repairs}",
       "profile": "repair",
       "avatar": "mechanic",
-      "task": "The standard gate (`gate <id>`, which runs ./init.sh) failed on the implementation before validation. Fix the failure, check it with `gate <id>` and set the status to implemented again: {details}",
+      "task": "The standard gate (`gate <id>`, which runs ./init.sh) failed on the implementation before validation. Fix the failure and set the status to implemented again: {details}",
       "on": {
         "implemented": {
           "subject": true,
@@ -1111,7 +1121,7 @@
       "text": "Pule las pantallas: ronda {polish}",
       "profile": "repair",
       "avatar": "mechanic",
-      "task": "The visual validator asked for changes. Apply this repair brief, check it with `gate <id>` and set the status to implemented again. Return implemented when you changed only presentation (layout, styles, copy, assets) and logic when you also had to change behavior code (state, data, validation, navigation): {details}",
+      "task": "The visual validator asked for changes. Apply this repair brief and set the status to implemented again. Return implemented when you changed only presentation (layout, styles, copy, assets) and logic when you also had to change behavior code (state, data, validation, navigation): {details}",
       "on": {
         "implemented": {
           "subject": true,

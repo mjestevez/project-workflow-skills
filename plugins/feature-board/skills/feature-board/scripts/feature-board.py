@@ -102,6 +102,10 @@ class WorkflowError(Exception):
     pass
 
 
+class ExecutorError(WorkflowError):
+    pass
+
+
 class Blocked(WorkflowError):
     """A role stopped to ask the user; options are its suggested answers, the recommended one first."""
 
@@ -210,27 +214,74 @@ def kill_tree(process):
             pass
 
 
-def stream(args, cwd, timeout, log, stdin=None, env=None):
+def stream(args, cwd, timeout, log, stdin=None, env=None, recover=None):
     """Run an executor and stream its output into log so the board can follow the agent live."""
     log.parent.mkdir(parents=True, exist_ok=True)
     start = len(log.read_text(encoding="utf-8", errors="replace")) if log.exists() else 0
     # Some executors (OpenCode) take their directory from PWD, which Popen's cwd leaves pointing at the board.
     env = {**(env if env is not None else os.environ), "PWD": str(Path(cwd).resolve())}
+    started = time.time()
+    timed_out = False
+    answer_at = None
     with log.open("a", encoding="utf-8") as output, tempfile.TemporaryFile("w+", encoding="utf-8") as errors:
-        process = subprocess.Popen(args, cwd=cwd, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
-                                   stdout=output, stderr=errors, encoding="utf-8", errors="replace", env=env, **GROUP)
+        try:
+            process = subprocess.Popen(args, cwd=cwd, stdin=subprocess.PIPE if stdin is not None else subprocess.DEVNULL,
+                                       stdout=output, stderr=errors, encoding="utf-8", errors="replace", env=env, **GROUP)
+        except OSError as error:
+            raise ExecutorError(f"No se pudo iniciar {args[0]}: {error}") from error
         PROCESSES[threading.get_ident()] = process
         try:
-            process.communicate(stdin, timeout=timeout)
+            if recover is None:
+                process.communicate(stdin, timeout=timeout)
+            else:
+                deadline = time.monotonic() + timeout
+                while True:
+                    try:
+                        process.communicate(stdin, timeout=max(0, min(1, deadline - time.monotonic())))
+                        break
+                    except subprocess.TimeoutExpired:
+                        stdin = None
+                        if answer_at is None and recover():
+                            answer_at = time.time()
+                            deadline = min(deadline, time.monotonic() + 10)
+                        if time.monotonic() >= deadline:
+                            raise
         except subprocess.TimeoutExpired:
+            timed_out = True
             kill_tree(process)
-            process.wait()
-            raise WorkflowError(f"{args[0]}: la etapa superó {timeout} s")
+            try:
+                process.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
         finally:
             PROCESSES.pop(threading.get_ident(), None)
         errors.seek(0)
-        require(process.returncode == 0, f"{args[0]} {args[1]}: {errors.read().strip()[-2000:]}")
-    return log.read_text(encoding="utf-8", errors="replace")[start:]
+        error = errors.read().strip()[-2000:]
+    events = log.read_text(encoding="utf-8", errors="replace")[start:]
+    recovered = timed_out and recover is not None and recover()
+    parsed = list(json_lines(events))
+    usage = [event["usage"] for event in parsed
+             if event.get("type") == "turn.completed" and isinstance(event.get("usage"), dict)]
+    record_metric(log, started=started, answer_at=answer_at, process_exited=time.time(),
+                  exit=process.returncode, timed_out=timed_out,
+                  recovered=recovered, usage=usage,
+                  session=next((event.get("thread_id") for event in parsed if event.get("type") == "thread.started"), None),
+                  tools=sum(event.get("type") == "item.completed" and
+                            event.get("item", {}).get("type") in {"command_execution", "mcp_tool_call", "web_search"}
+                            for event in parsed))
+    if timed_out and not recovered:
+        raise ExecutorError(f"{args[0]}: la etapa superó {timeout} s sin un resultado válido")
+    require(recovered or process.returncode == 0, f"{args[0]} {args[1]}: {error}")
+    return events
+
+
+def record_metric(log, **record):
+    try:
+        with log.with_suffix(".metrics.jsonl").open("a", encoding="utf-8") as metrics:
+            metrics.write(json.dumps(record) + "\n")
+    except OSError as error:
+        print(f"No se pudo guardar la métrica de {log.name}: {error}", file=sys.stderr, flush=True)
 
 
 def json_lines(text):
@@ -315,6 +366,12 @@ def codex_environment():
     return env
 
 
+def role_environment(env=None):
+    env = dict(os.environ if env is None else env)
+    env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env.get("PATH", "")
+    return env
+
+
 def edit_rule(folder):
     """Claude Code permission rule matching every file under an absolute folder."""
     posix = Path(folder).as_posix()
@@ -363,8 +420,19 @@ def execute(executor, prompt, schema, path, timeout, log, title="Feature board",
                 output_args += ["-c", f'model_reasoning_effort="{model["effort"]}"'] if model.get("effort") else []
             args = (["resume", *output_args, "-c", 'sandbox_mode="danger-full-access"', resume, "-"] if resume
                     else [*output_args, "--sandbox", "danger-full-access", "-"])
+            def recover():
+                try:
+                    result = json.loads(answer.read_text(encoding="utf-8"))
+                except (OSError, ValueError):
+                    return False
+                return (isinstance(result, dict) and result.keys() == set(fields)
+                        and all(isinstance(value, str) for value in result.values()))
+
             output = stream(["codex", "--ask-for-approval", "never", "exec", *args],
-                            path, timeout, log, stdin=prompt, env=codex_environment())
+                            path, timeout, log, stdin=prompt, env=role_environment(codex_environment()),
+                            recover=recover)
+            if answer.is_file():
+                record_metric(log, answer_written_at=answer.stat().st_mtime)
             session = next((event["thread_id"] for event in json_lines(output)
                             if event.get("type") == "thread.started" and event.get("thread_id")), resume)
             return json.loads(answer.read_text(encoding="utf-8")), session
@@ -381,7 +449,7 @@ def execute(executor, prompt, schema, path, timeout, log, title="Feature board",
         output = stream(["claude", "-p", "--permission-mode", "bypassPermissions", *guard, *chosen,
                          "--output-format", "stream-json", "--verbose",
                          "--json-schema", json.dumps(schema), "--resume" if resume else "--session-id", session],
-                        path, timeout, log, stdin=prompt)
+                        path, timeout, log, stdin=prompt, env=role_environment())
         result = [event for event in json_lines(output) if event.get("type") == "result"]
         require(result, "claude -p: no result")
         require(not result[-1].get("is_error"), f'claude -p: {result[-1].get("result", "")}')
@@ -391,7 +459,7 @@ def execute(executor, prompt, schema, path, timeout, log, title="Feature board",
     # A standalone server, because the shared background service ignores this process's configuration.
     output = stream(["opencode", "run", "--standalone", "--auto", "--format", "json", "--title", title,
                      *(["--session", resume] if resume else []), prompt], path, timeout, log,
-                    env=opencode_environment(protect))
+                    env=role_environment(opencode_environment(protect)))
     events = list(json_lines(output))
     texts = [event["part"].get("text", "") for event in events
              if event.get("type") == "text" and isinstance(event.get("part"), dict)]
@@ -590,6 +658,13 @@ class Flow:
              and (self.folder / self.cli["script"]).is_file() and isinstance(self.cli.get("commands"), dict),
              "cli needs an existing script and its commands")
         commands = set(self.cli["commands"])
+        for name, role in self.roles.items():
+            need(role.get("preflight") in (None, *commands), f"role {name}: unknown preflight command")
+            need("resume_evidence" not in role or isinstance(role["resume_evidence"], str),
+                 f"role {name}: resume_evidence must be the path excluded from its worktree fingerprint")
+        for name, action in self.actions.items():
+            for item in action.get("start", []):
+                need(item.get("check") in (None, *commands), f"action {name}: unknown start check")
         need(isinstance(self.git, dict) and isinstance(self.git.get("branch"), str) and "{id}" in self.git["branch"],
              "git needs a branch pattern with {id}")
         need(isinstance(self.close, dict) and isinstance(self.close.get("record"), dict)
@@ -926,9 +1001,12 @@ def role_prompt(state, role, task, resumed, flow, path=None, ref=None):
     if resumed:
         head = f'Continue as the {role} of {state["id"]}.'
     else:
-        head = (f'Read {flow.folder.parent / spec["skill"] / "SKILL.md"} and act' if "skill" in spec else "Act") \
+        head = (f'Read {(flow.folder.parent / spec["skill"] / "SKILL.md").as_posix()} and act'
+                if "skill" in spec else "Act") \
             + f' as the {role} of {state["id"]} in this worktree.'
     head += f' The worktree is {path or state["path"]}, on branch {ref or state["branch"]}.'
+    interpreter = f'& "{sys.executable}"' if os.name == "nt" else json.dumps(sys.executable)
+    head += f' For the workflow CLI use this Python command: {interpreter}.'
     rules = " ".join(filter(None, [BOARD_RULES, flow.rules, f'Do not edit {", ".join(flow.protected)}: only closing '
                                                              "changes it." if flow.protected else ""]))
     return (f"{head} {rules}\n\nTask: {task.replace('<id>', state['id'])}\n\n"
@@ -1124,7 +1202,8 @@ class Board:
 
     def workflow(self, path, *args, timeout=120):
         return command(sys.executable, str(self.flow.folder / self.flow.cli["script"]), *args, cwd=path,
-                       timeout=timeout)
+                       timeout=timeout,
+                       env=role_environment(codex_environment() if self.args.executor == "codex" else None))
 
     def cli(self, path, name, values, timeout=120):
         """Run one command the manifest declares and return its JSON output, or its text when it is not JSON."""
@@ -1168,7 +1247,10 @@ class Board:
                 self.schedule_resume(state["id"], state["paused"]["until"])
             if state.get("running"):
                 state["error"] = "El tablero se detuvo mientras esta etapa estaba en marcha."
-                state["halt_node"] = self.live_node(state)[0]
+                checkpoint = state.get("checkpoint", {})
+                step = checkpoint.get("step")
+                state["halt_node"] = (self.flow.node_of(step) if step in self.flow.steps
+                                      and checkpoint.get("action") == state["running"] else self.live_node(state)[0])
                 state.pop("running", None)
                 for info in state.get("parallel", {}).get("branches", {}).values():
                     if info["status"] == "running":
@@ -1590,7 +1672,13 @@ class Board:
             self.drop_stale_branches(state, self.flow.block_names(job[0]))
             node = self.flow.run_node(job[0])
             if action in {"answer", "retry", "diagnose"}:
-                node = self.resume_node(state, job[0], state.get("halt_node") or node)
+                checkpoint = state.get("checkpoint")
+                if checkpoint and checkpoint["action"] == job[0] and checkpoint["step"] in self.flow.steps:
+                    node = self.flow.node_of(checkpoint["step"])
+                else:
+                    node = self.resume_node(state, job[0], state.get("halt_node") or node)
+            else:
+                state.pop("checkpoint", None)
             self.record(state, "start", node, reason, job[0])
             state.update(running=job[0], started=time.time(), last=[job[0], job[1]], start_node=node)
             for key in ("error", "blocked", "options", "halt_node", "conflict", "finish_reason", "paused", "needs_user"):
@@ -1598,6 +1686,8 @@ class Board:
             if action not in {"retry", "diagnose"}:
                 state.pop("diagnosis", None)
             self.save(state)
+            record_metric(self.store / f"{feature}.agent.jsonl", action=action, step_started=time.time(),
+                          node=node, resumed=job[2])
             self.jobs[feature] = self.pool.submit(self.run, feature, *job)
             # A done callback may run in this thread, under the guard, so the diagnosis starts in a thread of its own.
             self.jobs[feature].add_done_callback(
@@ -1676,6 +1766,7 @@ class Board:
                     "at": time.time(), "event": "finish", "node": node, "kind": self.flow.entry_kind(previous, node),
                     "reason": state.pop("finish_reason", "")})
                 state.pop("diagnoses", None)
+                state.pop("checkpoint", None)
             except Blocked as question:
                 state["blocked"] = str(question)
                 state["options"] = question.options
@@ -1687,6 +1778,8 @@ class Board:
                     self.schedule_resume(feature, pause["until"])
                 else:
                     state["error"] = str(error)
+                    if isinstance(error, ExecutorError):
+                        state["needs_user"] = True
                     state["conflict"] = isinstance(error, Conflict)
                     if self.closing == "now":
                         state["error"] = ("Detenida al cerrar el tablero. Su trabajo sigue en el worktree: "
@@ -1748,18 +1841,33 @@ class Board:
             with (path / fill(record["file"], **values)).open("a", encoding="utf-8") as output:
                 output.write("\n" + fill(record["line"], date=date.today(), head=state["head"], **values) + "\n")
             return {"stage": "integration", "summary": state.get("summary", ""), "subject": state.get("subject", "")}
-        for item in spec.get("before", []):
-            output = self.cli(path, item["run"], values)
-            values.update({name: output[field] for name, field in item.get("save", {}).items()})
-        item, task = self.flow.opening(action, self.item_status(path, ident))
         note = f" User feedback from the board: {feedback}" if feedback else ""
-        run = {"counts": {}, "subject": state.get("subject", "")}
-        if spec.get("mark"):
-            # What the action's later validations compare with: the worktree before its first step.
-            run["marks"] = dict.fromkeys(self.flow.names(spec["mark"]), self.tree(path))
-        if spec.get("share_feedback"):
-            # Every step of the action gets the feedback, not only the first.
-            run["shared_note"] = note
+        checkpoint = state.get("checkpoint")
+        if checkpoint and checkpoint["action"] == action and checkpoint["step"] in self.flow.steps:
+            item, task = {"step": checkpoint["step"]}, checkpoint["task"]
+            values, run = checkpoint["values"], checkpoint["run"]
+            added_feedback = feedback.removeprefix(checkpoint["feedback"]).strip()
+            note = checkpoint["note"] + (f" User feedback from the board: {added_feedback}" if added_feedback else "")
+            role = self.flow.role(self.flow.steps[item["step"]]["role"])
+            if ("resume_evidence" in role and checkpoint.get("evidence")
+                    and self.tree(path, exclude=fill(role["resume_evidence"], **values)) != checkpoint["evidence"]):
+                # The earlier verdict describes different code or a different contract.
+                state.pop("checkpoint")
+                return self.stage(state, action, feedback)
+        else:
+            for item in spec.get("before", []):
+                output = self.cli(path, item["run"], values)
+                values.update({name: output[field] for name, field in item.get("save", {}).items()})
+            item, task = self.flow.opening(action, self.item_status(path, ident))
+            if item.get("check"):
+                result = self.cli(path, item["check"], values, timeout=1860)
+                self.require_ready(result)
+            run = {"counts": {}, "subject": state.get("subject", "")}
+            if spec.get("mark"):
+                run["marks"] = dict.fromkeys(self.flow.names(spec["mark"]), self.tree(path))
+            if spec.get("share_feedback"):
+                run["shared_note"] = note
+        run["feedback"] = feedback
         if "step" in item:
             name, move = item["step"], None
         else:
@@ -1775,6 +1883,7 @@ class Board:
                 name, task, move = move["next"], None, None
                 continue
             block = move["parallel"]
+            state.pop("checkpoint", None)
             node = self.flow.node_of(name) if name else self.flow.block_node(block)
             result = self.fan_out(state, path, node, block, result, feedback)
             if result["subject"] and not run.get("chosen"):
@@ -1791,6 +1900,17 @@ class Board:
         """Run steps from name until a transition ends the chain (end, parallel or join) and return it."""
         while True:
             step = self.flow.steps[name]
+            role = self.flow.role(step["role"])
+            if branch is None and state.get("running"):
+                checkpoint = {"action": state["running"], "step": name, "task": task,
+                              "values": values.copy(), "run": json.loads(json.dumps(run)),
+                              "feedback": run["feedback"], "note": note}
+                if "resume_evidence" in role:
+                    checkpoint["evidence"] = self.tree(path, exclude=fill(role["resume_evidence"], **values))
+                state["checkpoint"] = checkpoint
+                self.save(state)
+            if role.get("preflight"):
+                self.require_ready(self.cli(path, role["preflight"], values))
             values.update(run["counts"])
             template = step["task"] if task is None else task
             for mark, tree in run.get("marks", {}).items():
@@ -1806,9 +1926,18 @@ class Board:
                           f"que el paso {name} no admite")
             values.update(details=result["details"], summary=result["summary"])
             move = self.apply(state, path, move, result, values, run, store, branch, step["role"])
+            log_name = f'{state["id"]}--{branch}' if branch else state["id"]
+            record_metric(self.store / f"{log_name}.agent.jsonl", transition_at=time.time(),
+                          step=name, role=step["role"], outcome=result["outcome"],
+                          transition=next(kind for kind in MOVES if kind in move))
             if {"end", "parallel", "join"} & set(move):
                 return move, result
             name, task = move["next"], None
+
+    @staticmethod
+    def require_ready(result):
+        if not result["passed"] or result.get("record_error"):
+            raise ExecutorError(result.get("record_error") or result["details"])
 
     def apply(self, state, path, move, result, values, run, store, branch=None, role=None):
         """Carry out a transition's side effects and return the transition to follow, its over one past a count."""
@@ -1817,6 +1946,12 @@ class Board:
             # with the command's details as the brief.
             verify = move["verify"]
             output = self.cli(path, verify["run"], values, timeout=verify.get("timeout", 120) + 60)
+            if verify["run"] == "gate" and isinstance(output, dict):
+                record_metric(self.store / f'{state["id"]}.agent.jsonl', gate_at=time.time(),
+                              tree=output.get("tree"), cached=output.get("cached"), actor="board",
+                              record_error=output.get("record_error"))
+                if output.get("record_error") or output.get("outcome") == "environment":
+                    raise ExecutorError(output.get("record_error") or output["details"])
             if isinstance(output, dict) and output.get(verify["field"]) == verify["equals"]:
                 move = {key: value for key, value in move.items() if key != "verify"}
                 break
@@ -1874,12 +2009,14 @@ class Board:
             return self.apply(state, path, move["else"], result, values, run, store, branch, role)
         return move
 
-    def tree(self, path):
+    def tree(self, path, exclude=None):
         """The worktree as a Git tree, untracked files included, without touching its index."""
         with tempfile.TemporaryDirectory() as temporary:
             env = {**os.environ, "GIT_INDEX_FILE": str(Path(temporary) / "index")}
             command("git", "read-tree", "HEAD", cwd=path, env=env)
             command("git", "add", "--all", cwd=path, env=env)
+            if exclude:
+                command("git", "rm", "-r", "--cached", "--ignore-unmatch", "--", exclude, cwd=path, env=env)
             return command("git", "write-tree", cwd=path, env=env)
 
     def changed_since(self, path, tree, ignore=()):
@@ -2180,6 +2317,9 @@ class Board:
         In a parallel branch the role works in the branch's worktree with a session and a log of its own."""
         path = Path(cwd or state["path"])
         spec = self.flow.role(role)
+        if not (self.flow.folder / MANIFEST).is_file():
+            raise ExecutorError(f"La instalación del workflow ya no está disponible en {self.flow.folder}. "
+                                "Reabre el tablero con la instalación activa.")
         name = f'{state["id"]}--{branch}' if branch else state["id"]
         session_key = f"{role}--{branch}" if branch else role
         fields = ROLE_FIELDS + tuple(extra)
@@ -2204,6 +2344,9 @@ class Board:
                                             state["parallel"]["branches"][branch]["branch"] if branch else None),
             schema, path, self.args.timeout, log, f"Feature board · {name} · {role}", resume=resume, fields=fields,
             protect=self.root, model=model))
+        if self.closing == "now" or state["id"] in self.stopping:
+            raise ExecutorError("La sesión se detuvo antes de aplicar su resultado")
+        record_metric(log, result_at=time.time(), role=role, node=node, session=session, resumed=bool(resume))
         for field in OPTIONAL_FIELDS & set(fields):
             result.setdefault(field, "")
         require(all(isinstance(result.get(field), str) for field in fields),
@@ -2444,7 +2587,7 @@ class Board:
             if spec.get("revalidate"):
                 action = spec["revalidate"]
                 start = self.flow.run_node(action)
-                state.update(running=action, started=time.time(), start_node=start)
+                state.update(running=action, last=[action, feedback], started=time.time(), start_node=start)
                 self.record(state, "start", start, f"{self.base} avanzó: se revalida antes de cerrar", action)
                 self.save(state)
         agent_head = self.git("rev-parse", "HEAD", cwd=path)
