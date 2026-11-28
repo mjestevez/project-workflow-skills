@@ -54,7 +54,8 @@ LIMIT_ERROR = re.compile(r"usage limit|hit your limit|rate.?limit|quota", re.IGN
 QUOTA_WINDOWS = {300: "5h", 10080: "semana"}
 CLAUDE_WINDOWS = {"five_hour": "5h", "seven_day": "semana"}
 CHILD_POLL = 8
-# Diagnoses in a row for one item before the user has to look at the error.
+# Diagnoses in a row for one item before the user has to look at the error. A failed stage gets them on its
+# own, without the user asking, unless the board runs with auto_diagnose off.
 MAX_DIAGNOSES = 2
 MOVES = ("next", "end", "block", "parallel", "join")
 ROLE_FIELDS = ("outcome", "summary", "subject", "details", "options")
@@ -84,8 +85,8 @@ DIAGNOSTICIAN = {
               "you changed. subject: empty. details: when blocked, in Spanish, what the user has to do.",
 }
 DIAGNOSE_TASK = (
-    "The board's last stage of this item failed and the user asked you to investigate and fix it before the board "
-    "runs the stage again. Find the root cause from the error, the recent agent steps, the item's documents and the "
+    "The board's last stage of this item failed and you investigate and fix it before the board runs the stage "
+    "again, with no user watching. Find the root cause from the error, the recent agent steps, the item's documents and the "
     "worktree, and fix it here when it is in the item's code, documents or the worktree's state: leave the worktree "
     "ready for the failed stage to run again, with checked changes and nothing half done. Do not do the stage's work "
     "itself. When the cause is outside this worktree (the executor CLI, its authentication, the network, the "
@@ -1105,6 +1106,7 @@ class Board:
         # Every item is independent: without --jobs each one runs its stage at once, in its own thread.
         self.pool = ThreadPoolExecutor(max_workers=args.jobs or UNLIMITED_JOBS)
         self.pause_at = getattr(args, "pause_at", PAUSE_AT)
+        self.auto_diagnose = getattr(args, "auto_diagnose", True)
         if getattr(args, "models", None):
             self.flow.override_models(args.models)
         self.model_view = {}
@@ -1560,7 +1562,7 @@ class Board:
         if self.closing and self.on_close:
             self.on_close()
 
-    def act(self, feature, action, feedback=""):
+    def act(self, feature, action, feedback="", auto=False):
         require(not self.closing, "El tablero se está cerrando")
         with self.guard:
             task = self.jobs.get(feature)
@@ -1582,20 +1584,39 @@ class Board:
                 state = self.load(feature)
                 job = self.next_job(state, action, feedback)
             state = self.load(feature)
-            reason = {"approve": "", "start": "", "retry": "Reintento", "diagnose": "Diagnóstico del error", "revise": "Cambios pedidos: " + feedback,
-                      "answer": "Respuesta: " + feedback}.get(action, "")
+            reason = {"approve": "", "start": "", "retry": "Reintento",
+                      "diagnose": "Diagnóstico automático del error" if auto else "Diagnóstico del error",
+                      "revise": "Cambios pedidos: " + feedback, "answer": "Respuesta: " + feedback}.get(action, "")
             self.drop_stale_branches(state, self.flow.block_names(job[0]))
             node = self.flow.run_node(job[0])
             if action in {"answer", "retry", "diagnose"}:
                 node = self.resume_node(state, job[0], state.get("halt_node") or node)
             self.record(state, "start", node, reason, job[0])
             state.update(running=job[0], started=time.time(), last=[job[0], job[1]], start_node=node)
-            for key in ("error", "blocked", "options", "halt_node", "conflict", "finish_reason", "paused"):
+            for key in ("error", "blocked", "options", "halt_node", "conflict", "finish_reason", "paused", "needs_user"):
                 state.pop(key, None)
             if action not in {"retry", "diagnose"}:
                 state.pop("diagnosis", None)
             self.save(state)
             self.jobs[feature] = self.pool.submit(self.run, feature, *job)
+            # A done callback may run in this thread, under the guard, so the diagnosis starts in a thread of its own.
+            self.jobs[feature].add_done_callback(
+                lambda _: threading.Thread(target=self.auto_diagnosis, args=(feature,), daemon=True).start())
+
+    def auto_diagnosis(self, feature):
+        """Send a failed stage to the diagnostician, which fixes the cause and runs the stage again.
+
+        The user only sees the error when the cause is outside the worktree, the board is closing or the item has
+        used its diagnoses in a row."""
+        if not self.auto_diagnose or self.closing:
+            return
+        try:
+            state = self.load(feature)
+            if (state.get("error") and state.get("last") and not state.get("running") and not state.get("needs_user")
+                    and state.get("diagnoses", 0) < MAX_DIAGNOSES):
+                self.act(feature, "diagnose", auto=True)
+        except WorkflowError as error:
+            print(f"{feature}: {error}", file=sys.stderr, flush=True)
 
     def next_job(self, state, action, feedback):
         stage = state["stage"]
@@ -2352,6 +2373,8 @@ class Board:
             raise failure(str(error)) from error
         state["diagnosis"] = result["summary"].strip()
         if result["outcome"] != "fixed":
+            # The cause is outside the diagnostician's reach: only the user can solve it.
+            state["needs_user"] = True
             if conflict:
                 self.git("merge", "--abort", cwd=path)
             raise failure("Diagnóstico: " + (result["details"].strip() or state["diagnosis"]))

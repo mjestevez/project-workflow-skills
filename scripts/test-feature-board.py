@@ -58,7 +58,7 @@ class BoardCase(unittest.TestCase):
         self.git("add", ".")
         self.git("commit", "-m", "docs(features): add drafts")
         opts = SimpleNamespace(base="main", worktrees=temporary / "worktrees", executor="codex", workflow=FLOW,
-                               push=False, jobs=1, timeout=60)
+                               push=False, jobs=1, timeout=60, auto_diagnose=False)
         with patch.object(board_module.Path, "cwd", return_value=root):
             self.board = board_module.Board(opts)
         self.addCleanup(self.board.pool.shutdown)
@@ -221,6 +221,52 @@ class BoardTest(BoardCase):
         self.assertEqual(self.view()["status"], "error")
         state = self.act("retry")
         self.assertEqual(state["stage"], "implementation")
+
+    def settle(self, feature="example"):
+        """Wait until the item stops working, including stages the board chains on its own."""
+        deadline = time.time() + 30
+        while time.time() < deadline:
+            time.sleep(0.2)
+            task = self.board.jobs.get(feature)
+            if task and task.done() and not self.board.load(feature).get("running"):
+                time.sleep(0.3)
+                if self.board.jobs.get(feature) is task:
+                    return self.board.load(feature)
+        self.fail("The item kept working")
+
+    def fail_approval_with(self, outcome, details=""):
+        """Approve the design with a stray file, so the stage fails, and let the board diagnose it on its own."""
+        self.board.auto_diagnose = True
+        diagnoses = []
+
+        def diagnostician(state, role, task, *args, **kwargs):
+            diagnoses.append((role, task))
+            if outcome == "fixed":
+                (Path(state["path"]) / "stray.txt").unlink()
+            return dict(outcome=outcome, summary="Sobraba stray.txt", subject="", details=details)
+
+        self.board.role = diagnostician
+        state = self.act("start")
+        (Path(state["path"]) / "stray.txt").write_text("x", encoding="utf-8")
+        self.act("approve")
+        return self.settle(), diagnoses
+
+    def test_a_failed_stage_is_diagnosed_fixed_and_resumed_on_its_own(self):
+        state, diagnoses = self.fail_approval_with("fixed")
+        self.assertEqual([role for role, _ in diagnoses], ["diagnostician"])
+        self.assertIn("cambios", diagnoses[0][1])
+        self.assertEqual(state["stage"], "implementation")
+        self.assertNotIn("error", state)
+        self.assertNotIn("diagnoses", state)
+        self.assertEqual(state["diagnosis"], "Sobraba stray.txt")
+        self.assertIn("Diagnóstico automático del error", [entry.get("reason") for entry in state["history"]])
+
+    def test_an_error_outside_the_worktree_waits_for_the_user(self):
+        state, diagnoses = self.fail_approval_with("blocked", "Inicia sesión en el CLI")
+        self.assertEqual(len(diagnoses), 1)
+        self.assertIn("Inicia sesión en el CLI", state["error"])
+        self.assertTrue(state["needs_user"])
+        self.assertEqual(self.view()["status"], "error")
 
     def test_suggested_answers_are_short_lines_without_markers(self):
         self.assertEqual(board_module.answer_options("1. Sí, con Google\n- No\n\n* Más tarde\n• Otra\nQuinta"),
@@ -1302,7 +1348,7 @@ class OtherFlowTest(unittest.TestCase):
                      ("commit", "-m", "Add the review queue")):
             board_module.command("git", *args, cwd=root)
         opts = SimpleNamespace(base="main", worktrees=temporary / "worktrees", executor="claude", workflow=flow,
-                               push=False, jobs=1, timeout=60)
+                               push=False, jobs=1, timeout=60, auto_diagnose=False)
         with patch.object(board_module.Path, "cwd", return_value=root):
             self.board = board_module.Board(opts)
         self.addCleanup(self.board.pool.shutdown)
