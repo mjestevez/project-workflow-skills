@@ -104,6 +104,13 @@ main { padding: 8px 24px 32px; position: relative; }
 .links a { color: var(--cyan); cursor: pointer; margin-right: 10px; text-decoration: none; }
 .links a.ok { color: var(--green); }
 .chip .back.repair { color: var(--magenta); border-color: var(--magenta); }
+.repair-round { border: 1px solid rgba(255,61,242,.35); border-radius: 10px; padding: 10px 12px; margin-bottom: 12px; }
+.repair-round header { display: flex; gap: 10px; align-items: baseline; flex-wrap: wrap; font-size: 13px; }
+.repair-round header b { color: var(--magenta); font-weight: 500; }
+.repair-round header span { color: var(--text); }
+.repair-round header time { color: var(--muted); font: 11px var(--mono); margin-left: auto; }
+.repair-round h4 { font: 500 11px var(--mono); color: var(--muted); text-transform: uppercase; letter-spacing: .08em; margin: 10px 0 4px; }
+.repair-round .md { font-size: 14px; }
 .trail li.repair::before { background: var(--magenta); box-shadow: 0 0 8px var(--magenta); }
 .trail .repair b { color: var(--magenta); }
 .chip .back { font: 10px var(--mono); color: var(--amber); border: 1px solid var(--amber); border-radius: 6px; padding: 1px 5px; margin: 7px 0 0 4px; display: inline-block; }
@@ -792,11 +799,12 @@ function renderPanel(full) {
   (f.artifacts || []).forEach((a) => tabs.push(["art:" + a.id, a.label]));
   if (f.branch) tabs.push(["diff", "Diff"]);
   if (f.feed && f.feed.length) tabs.push(["agent", "Agente"]);
+  if ((f.repair_log || []).length) tabs.push(["repairs", `Reparaciones (${f.repair_log.length})`]);
   if (f.trail && f.trail.length) tabs.push(["trail", "Historial"]);
   if (!tabs.some(([key]) => key === tab)) tab = "summary";
   $("tabs").innerHTML = tabs.map(([key, label]) => `<button class="tab${key === tab ? " on" : ""}" data-tab="${key}">${label}</button>`).join("");
   $("tabs").querySelectorAll(".tab").forEach((button) => button.onclick = () => { tab = button.dataset.tab; renderPanel(true); });
-  if (full || tab === "summary" || tab === "trail" || tab === "agent" || (tab.startsWith("art:") && $("p-body").dataset.shots !== shotsKey(f))) renderBody(f);
+  if (full || tab === "summary" || tab === "trail" || tab === "agent" || tab === "repairs" || (tab.startsWith("art:") && $("p-body").dataset.shots !== shotsKey(f))) renderBody(f);
   renderFoot(f, full);
 }
 
@@ -818,6 +826,10 @@ async function renderBody(f) {
   if (f.status === "paused") notice = `<div class="notice">⏸ ${esc(f.detail)}. ${f.paused_until ? `Sigue sola tras el reinicio: ${when(f.paused_until)}.` : ""}</div>`;
   if (f.quota_notice) notice += `<div class="notice">⚠ ${esc(f.quota_notice)} mientras el agente trabaja. Puedes dejar que termine la sesión, con riesgo de agotar la cuota, o detenerla: la etapa se repite tras el reinicio sobre lo que ya hay en el worktree.</div>`;
   if (f.returned && f.reason) notice += `<div class="notice">↺ ${esc(f.reason)}</div>`;
+  if (f.node === "reparacion" && (f.repair_log || []).length && tab === "summary") {
+    const last = f.repair_log[f.repair_log.length - 1];
+    notice += `<div class="notice">⟳ Ronda ${last.round}: ${esc(last.who)} pidió cambios. Lo que se mandó a reparar está en la pestaña Reparaciones.</div>`;
+  }
   if (f.diagnosis) notice += `<div class="notice diag"><b>Diagnóstico</b>${DOMPurify.sanitize(marked.parse(f.diagnosis))}</div>`;
   if (tab === "summary") {
     const summary = f.summary ? DOMPurify.sanitize(marked.parse(f.summary)) : `<p style="color:var(--muted)">${f.status === "ready" ? esc(ui().ready || "Lista para empezar.") : f.status === "waiting" ? esc(f.lacking || "Podrás iniciarla cuando se integren sus dependencias.") : "Todavía no hay resumen."}</p>`;
@@ -832,6 +844,14 @@ async function renderBody(f) {
     const time = (at) => new Date(at * 1000).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit", second: "2-digit" });
     body.innerHTML = notice + '<ol class="steps">' + [...f.feed].reverse().map((item) =>
       `<li><time>${time(item.at)}</time><b>${esc(item.who)}</b><span>${esc(item.what)}</span></li>`).join("") + "</ol>";
+  } else if (tab === "repairs") {
+    // Each time a validator sent the feature back: who, why, and the brief the repair got.
+    const when = (at) => new Date(at * 1000).toLocaleString("es", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+    const md = (text) => DOMPurify.sanitize(marked.parse(text));
+    body.innerHTML = notice + [...f.repair_log].reverse().map((item) => `<article class="repair-round">
+      <header><b>⟳ Ronda ${item.round}</b><span>${esc(item.who)} · ${esc(item.outcome)}</span><time>${when(item.at)}</time></header>
+      ${item.summary ? `<h4>Dónde falló</h4><div class="md">${md(item.summary)}</div>` : ""}
+      ${item.brief ? `<h4>Qué se mandó a reparar</h4><div class="md">${md(item.brief)}</div>` : ""}</article>`).join("");
   } else if (tab === "trail") {
     const time = (at) => new Date(at * 1000).toLocaleTimeString("es", { hour: "2-digit", minute: "2-digit" });
     body.innerHTML = notice + '<ol class="trail">' + f.trail.map((item) => `<li class="${item.event === "repair" ? "repair" : item.kind}"><time>${time(item.at)}</time>

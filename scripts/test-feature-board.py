@@ -534,6 +534,10 @@ class BoardTest(BoardCase):
                              ["Qué cambia para el usuario", "Qué se ha hecho a nivel técnico", "Validación",
                               "Cómo probarlo"])
             self.assertEqual((path / "app.txt").read_text(), "repaired")
+            # The panel keeps where validation failed and the brief the repair got.
+            log = self.view()["repair_log"]
+            self.assertEqual([(item["round"], item["who"], item["outcome"], item["brief"]) for item in log],
+                             [(1, "Validador", "revise", "Fix the label")])
             self.assertIn("- Verdict: accept", (path / "docs/features/example/validation.md").read_text())
             self.assertTrue(json.loads(self.board.workflow(path, "revision", "example"))["confirmed"])
             def amend(path):
@@ -1059,6 +1063,10 @@ class VisualFlowTest(BoardCase):
                          {"implementer": 2, "validator": 2, "visual": 2})
         repair = [prompt for role, prompt in calls if role == "implementer"][1]
         self.assertIn("# Visual review", repair)
+        log = self.view()["repair_log"]
+        self.assertEqual([(item["round"], item["outcome"]) for item in log], [(1, "polish")])
+        self.assertIn("Texto cortado en la lista", log[0]["brief"])
+        self.assertIn("Nota: 7/10", log[0]["summary"])
         self.assertEqual(roles, ["implementer", "validator", "visual", "implementer", "validator", "visual"])
         prompts = [prompt for _, prompt in calls]
         self.assertIn("Capture the implemented screens", prompts[2])

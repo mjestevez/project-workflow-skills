@@ -1222,6 +1222,7 @@ class Board:
                 "avatar": self.avatars.get(state["id"]) if running or status == "blocked" else None,
                 "options": options, "paused_until": (state.get("paused") or {}).get("until"),
                 "model": self.model_view.get(state["id"]) if running else None,
+                "repair_log": state.get("repair_log", []),
                 "quota_notice": self.notices.get(state["id"], "") if running else "",
             })
         by_id = {entry["id"]: entry for entry in entries}
@@ -1788,6 +1789,16 @@ class Board:
                     message = fill(move["limit"], max=move["max"], details=result["details"] or result["summary"])
                     raise (Blocked if move.get("blocks") else WorkflowError)(message)
             break
+        repair = self.flow.repair
+        if repair and move.get("next") and self.flow.steps[move["next"]]["node"] == repair["node"]:
+            # A validator sent the item back: keep where it failed and the brief the repair gets, for the panel.
+            run["rounds"] = run.get("rounds", 0) + 1
+            with self.saving:
+                state["repair_log"] = (state.get("repair_log", []) + [{
+                    "at": time.time(), "round": run["rounds"],
+                    "who": self.flow.label(role) if role else "", "outcome": result.get("outcome", ""),
+                    "summary": result.get("summary", "").strip(), "brief": result.get("details", "").strip(),
+                    "stage": state.get("running", "")}])[-20:]
         if "require" in move:
             self.check(state, path, move["require"])
         if move.get("subject") and result["subject"]:
