@@ -62,10 +62,10 @@ If `docs/features/feature_list.json` is missing, stop and tell the user to run `
 
 ## Workflow
 
-The work has two parts: the delta (steps 1 to 4b) and the plan (steps 5 to 8). In a session, do both in order. When the task asks for only one part, as the feature board does, do that part and stop:
+The work has two parts: the delta (steps 1 to 4b) and the plan (steps 5 to 8). Do both in order when the user runs this skill directly. When the task asks for only one part, as `feature-flow` and the feature board do, do that part and stop:
 
 - **Delta only**: steps 1 to 4b, then the delta checks of step 8. Leave the status at `draft`, do not write `plan.md`, and return outcome `drafted`. A visual feature's prototype is drawn from this delta next.
-- **Plan only**: read the delta already in `feature.md` and, for a visual feature, the prototype in `docs/features/<id>/prototype/`, then steps 5 to 8. If the delta needs to change, change it first and say so in the summary.
+- **Plan only**: read the delta already in `feature.md` and, for a visual feature, the prototype in `docs/features/<id>/prototype/`, then steps 5 to 8. If the delta needs to change, change it first and say so in the summary; for a visual feature, also name the prototype screens it no longer matches, so the proposal gate shows it.
 
 ### 1. Select The Feature
 

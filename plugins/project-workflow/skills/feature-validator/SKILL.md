@@ -25,7 +25,7 @@ All paths are relative to the repository root.
 
 - Judge the delta, acceptance criteria, evidence and diff; return `accept`, `revise` or `block` with a repair brief for every finding that prevents acceptance.
 - Do not implement fixes unless the user explicitly asks, and do not accept on the implementer's confidence or summary.
-- Do not close the feature, edit `docs/specs/` or change statuses. Return the verdict; the orchestrator persists it (see `feature-flow`). Write `docs/features/<id>/validation.md` only if the user explicitly asks when running you directly.
+- Do not close the feature, edit `docs/specs/` or change statuses. Return the verdict; the orchestrator persists it (see `feature-flow`). Write `docs/features/<id>/validation.md` only if the user explicitly asks when running you directly; otherwise every round returns the whole record, which the orchestrator saves.
 
 ## Inputs
 
@@ -91,7 +91,7 @@ When the task says it is a revalidation, with the findings of the last validatio
 - check the scenarios whose code the changed files touch, even when no finding named them; when the findings are none, that is the whole check;
 - for user adjustments after the final review, also check that they answer the user's feedback and stay within the delta and its non-goals;
 - widen the review only when the changes touch shared code or the gate fails in an area no finding named;
-- keep `validation.md` as one record: add the round with its checks and verdict, and keep the earlier rounds.
+- return one record for this round: its checks and its verdict as the only `- Verdict:` line, with the earlier rounds (from `validation.md` and the findings in the task) summarized under `## Earlier Rounds`, one plain line each (`Round N — revise: <findings>`), never as `- Verdict:` lines.
 
 ## Output Summary
 

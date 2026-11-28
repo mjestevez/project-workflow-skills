@@ -171,8 +171,8 @@ class BoardTest(BoardCase):
         self.assertTrue((self.root / "docs/specs/example.md").is_file())
         archived = self.root / "docs/features/archive/example"
         self.assertTrue((archived / "validation.md").is_file())
-        self.assertFalse((archived / "sketch.html").exists() or (archived / "screenshots").exists())
-        self.assertNotIn("sketch", self.git("log", "--name-only", "--format=", "main"))
+        self.assertFalse((archived / "prototype").exists() or (archived / "screenshots").exists())
+        self.assertNotIn("prototype/", self.git("log", "--name-only", "--format=", "main"))
         self.assertNotIn("screenshots", self.git("log", "--name-only", "--format=", "main"))
         self.assertFalse(Path(self.board.worktrees / "example").exists())
         self.assertEqual(self.git("branch", "--list", "feature/example"), "")
@@ -553,6 +553,9 @@ class BoardTest(BoardCase):
             self.assertEqual(state["stage"], "implementation", state.get("error"))
             progress = (path / "docs/features/example/progress.md").read_text(encoding="utf-8")
             self.assertIn("Delta amended without changing the agreed behavior", progress)
+            # An amendment during a repair finishes the repair and revalidates only what changed.
+            self.assertIn("Finish the repair you were doing", calls[-2][2])
+            self.assertIn("Revalidate the feature after a repair", calls[-1][2])
             script += [("implementer", "replan", None, "The export needs a new field"),
                        ("planner", "design", lambda path: (path / "docs/features/example/progress.md").write_text(
                            "# Progress\n\nReplanned\n", encoding="utf-8"), "")]

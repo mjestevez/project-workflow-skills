@@ -547,9 +547,9 @@
             "timeout": 1800,
             "else": {
               "next": "repair-gate",
-              "count": "repairs",
+              "count": "gates",
               "max": 3,
-              "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+              "limit": "El gate estándar sigue fallando tras {max} reparaciones: {details}",
               "blocks": true
             }
           },
@@ -566,7 +566,8 @@
           "next": "replan",
           "count": "amendments",
           "max": 3,
-          "limit": "El delta cambió más de {max} veces en una etapa"
+          "limit": "El delta cambió más de {max} veces en una etapa",
+          "blocks": true
         },
         "blocked": {
           "block": true
@@ -589,9 +590,9 @@
             "timeout": 1800,
             "else": {
               "next": "repair-gate",
-              "count": "repairs",
+              "count": "gates",
               "max": 3,
-              "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+              "limit": "El gate estándar sigue fallando tras {max} reparaciones: {details}",
               "blocks": true
             }
           },
@@ -608,7 +609,8 @@
           "next": "replan",
           "count": "amendments",
           "max": 3,
-          "limit": "El delta cambió más de {max} veces en una etapa"
+          "limit": "El delta cambió más de {max} veces en una etapa",
+          "blocks": true
         },
         "blocked": {
           "block": true
@@ -643,6 +645,34 @@
         }
       }
     },
+    "replan-repair": {
+      "role": "planner",
+      "node": "delta",
+      "text": "Revisa el cambio del delta",
+      "task": "The implementer needs the delta to change: {details} Check the current diff and follow the skill's delta changes during implementation: amend it yourself when it keeps the agreed behavior, or revise the delta, client summary and plan and stop again at the proposal gate when it changes that behavior or needs a user decision.",
+      "on": {
+        "amended": {
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "El planner modificó el delta sin registrar la enmienda con revision --amend"
+          },
+          "append": "plan",
+          "next": "resume-repair"
+        },
+        "design": {
+          "subject": true,
+          "end": "design",
+          "reason": "Vuelve a planificar: cambia el comportamiento acordado"
+        },
+        "blocked": {
+          "block": true
+        }
+      }
+    },
     "resume": {
       "role": "implementer",
       "node": "implementacion",
@@ -659,9 +689,9 @@
             "timeout": 1800,
             "else": {
               "next": "repair-gate",
-              "count": "repairs",
+              "count": "gates",
               "max": 3,
-              "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+              "limit": "El gate estándar sigue fallando tras {max} reparaciones: {details}",
               "blocks": true
             }
           },
@@ -678,7 +708,46 @@
           "next": "replan",
           "count": "amendments",
           "max": 3,
-          "limit": "El delta cambió más de {max} veces en una etapa"
+          "limit": "El delta cambió más de {max} veces en una etapa",
+          "blocks": true
+        },
+        "blocked": {
+          "block": true
+        }
+      }
+    },
+    "resume-repair": {
+      "role": "implementer",
+      "node": "reparacion",
+      "text": "Repara: ronda {repairs}",
+      "profile": "repair",
+      "avatar": "mechanic",
+      "task": "The planner amended the delta without changing the agreed behavior: {summary} Finish the repair you were doing against the amended delta, check it with `gate <id>` and set the status to implemented again.",
+      "on": {
+        "implemented": {
+          "subject": true,
+          "save": "build",
+          "verify": {
+            "run": "gate",
+            "field": "passed",
+            "equals": true,
+            "timeout": 1800,
+            "else": {
+              "next": "repair",
+              "count": "gates",
+              "max": 3,
+              "limit": "El gate estándar sigue fallando tras {max} reparaciones: {details}",
+              "blocks": true
+            }
+          },
+          "next": "revalidate"
+        },
+        "replan": {
+          "next": "replan-repair",
+          "count": "amendments",
+          "max": 3,
+          "limit": "El delta cambió más de {max} veces en una etapa",
+          "blocks": true
         },
         "blocked": {
           "block": true
@@ -768,7 +837,7 @@
       "node": "validacion",
       "text": "Revalida lo que falló: ronda {repairs}",
       "profile": "light",
-      "task": "Revalidate the feature after a repair instead of reviewing it all again. Findings of the last validation: {code_findings}. Files the repair changed: {changed_code}. The board ran the standard gate (`gate <id>`, which runs ./init.sh) on this tree and it passed; `gate <id>` returns that recorded result, so do not run ./init.sh again. Check those findings and the scenarios those files touch, and return the validation record with this round added. When the findings are none, the repair answered the visual review: check only the scenarios those files touch.",
+      "task": "Revalidate the feature after a repair instead of reviewing it all again. Findings of the last validation: {code_findings}. Files the repair changed: {changed_code}. The board ran the standard gate (`gate <id>`, which runs ./init.sh) on this tree and it passed; `gate <id>` returns that recorded result, so do not run ./init.sh again. Check those findings and the scenarios those files touch, and return the validation record for this round, with the earlier rounds summarized as the skill describes. When the findings are none, the repair answered the visual review: check only the scenarios those files touch.",
       "on": {
         "accept": {
           "write": "{folder}/validation.md",
@@ -817,19 +886,20 @@
             "timeout": 1800,
             "else": {
               "next": "repair",
-              "count": "repairs",
+              "count": "gates",
               "max": 3,
-              "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+              "limit": "El gate estándar sigue fallando tras {max} reparaciones: {details}",
               "blocks": true
             }
           },
           "next": "revalidate-adjust"
         },
         "replan": {
-          "next": "replan",
+          "next": "replan-repair",
           "count": "amendments",
           "max": 3,
-          "limit": "El delta cambió más de {max} veces en una etapa"
+          "limit": "El delta cambió más de {max} veces en una etapa",
+          "blocks": true
         },
         "blocked": {
           "block": true
@@ -841,7 +911,7 @@
       "node": "validacion",
       "text": "Revalida los ajustes",
       "profile": "light",
-      "task": "The user reviewed the implementation and asked for adjustments; their feedback is at the end of this task, and the implementer applied them. Files changed: {changed_code}. The board ran the standard gate (`gate <id>`, which runs ./init.sh) on this tree and it passed; `gate <id>` returns that recorded result, so do not run ./init.sh again. Do not review the whole feature again: check that the adjustments answer the feedback and stay within the delta and its non-goals, and that the scenarios the changed files touch still pass. Return the validation record with this round added.",
+      "task": "The user reviewed the implementation and asked for adjustments; their feedback is at the end of this task, and the implementer applied them. Files changed: {changed_code}. The board ran the standard gate (`gate <id>`, which runs ./init.sh) on this tree and it passed; `gate <id>` returns that recorded result, so do not run ./init.sh again. Do not review the whole feature again: check that the adjustments answer the feedback and stay within the delta and its non-goals, and that the scenarios the changed files touch still pass. Return the validation record for this round, with the earlier rounds summarized as the skill describes.",
       "on": {
         "accept": {
           "write": "{folder}/validation.md",
@@ -879,7 +949,7 @@
       "node": "validacion",
       "text": "Revalida tras actualizar con la rama principal",
       "profile": "light",
-      "task": "The principal branch moved and was merged into the feature branch after your last accept. Do not review the feature again: run `check-delta <id>` and `gate <id>`, look only at the files the merge brought that the feature also touches, and return the validation record with this round added, or revise when the merge broke a scenario or the gate.",
+      "task": "The principal branch moved and was merged into the feature branch after your last accept. Do not review the feature again: run `check-delta <id>` and `gate <id>`, look only at the files the merge brought that the feature also touches, and return the validation record for this round, with the earlier rounds summarized as the skill describes, or revise when the merge broke a scenario or the gate.",
       "on": {
         "accept": {
           "write": "{folder}/validation.md",
@@ -890,9 +960,9 @@
             "timeout": 1800,
             "else": {
               "next": "repair",
-              "count": "repairs",
+              "count": "gates",
               "max": 3,
-              "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+              "limit": "El gate estándar sigue fallando tras {max} reparaciones: {details}",
               "blocks": true
             }
           },
@@ -922,7 +992,7 @@
       "node": "visual",
       "text": "Revisa de nuevo las pantallas",
       "profile": "visual-light",
-      "task": "Review the screens again after a repair. Findings of the last visual review: {look_findings}. Files the repair changed: {changed_look}. Capture again only the screens and states with findings, those the changed files affect and those any user feedback at the end of this task names, keep the score of the rest from visual-review.md, compare them with the approved prototype and return your verdict with the whole record. When the findings are none and there is no user feedback, the visual review has not run in this stage yet: do the full review.",
+      "task": "Review the screens again after a repair. Findings of the last visual review: {look_findings}. Files the repair changed: {changed_look}. Capture again only the screens and states with findings, those the changed files affect and those any user feedback at the end of this task names, keep the score of the rest from visual-review.md, compare them with the approved prototype and return your verdict with the whole record for this round, earlier rounds summarized as the skill describes. When the findings are none and there is no user feedback, the visual review has not run in this stage yet: do the full review.",
       "on": {
         "accept": {
           "write": "{folder}/visual-review.md",
@@ -977,19 +1047,20 @@
             "timeout": 1800,
             "else": {
               "next": "repair",
-              "count": "repairs",
+              "count": "gates",
               "max": 3,
-              "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+              "limit": "El gate estándar sigue fallando tras {max} reparaciones: {details}",
               "blocks": true
             }
           },
           "next": "revalidate"
         },
         "replan": {
-          "next": "replan",
+          "next": "replan-repair",
           "count": "amendments",
           "max": 3,
-          "limit": "El delta cambió más de {max} veces en una etapa"
+          "limit": "El delta cambió más de {max} veces en una etapa",
+          "blocks": true
         },
         "blocked": {
           "block": true
@@ -1014,9 +1085,9 @@
             "timeout": 1800,
             "else": {
               "next": "repair-gate",
-              "count": "repairs",
+              "count": "gates",
               "max": 3,
-              "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+              "limit": "El gate estándar sigue fallando tras {max} reparaciones: {details}",
               "blocks": true
             }
           },
@@ -1026,7 +1097,8 @@
           "next": "replan",
           "count": "amendments",
           "max": 3,
-          "limit": "El delta cambió más de {max} veces en una etapa"
+          "limit": "El delta cambió más de {max} veces en una etapa",
+          "blocks": true
         },
         "blocked": {
           "block": true
@@ -1051,9 +1123,9 @@
             "timeout": 1800,
             "else": {
               "next": "repair",
-              "count": "repairs",
+              "count": "gates",
               "max": 3,
-              "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+              "limit": "El gate estándar sigue fallando tras {max} reparaciones: {details}",
               "blocks": true
             }
           },
@@ -1069,19 +1141,20 @@
             "timeout": 1800,
             "else": {
               "next": "repair",
-              "count": "repairs",
+              "count": "gates",
               "max": 3,
-              "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+              "limit": "El gate estándar sigue fallando tras {max} reparaciones: {details}",
               "blocks": true
             }
           },
           "next": "revalidate"
         },
         "replan": {
-          "next": "replan",
+          "next": "replan-repair",
           "count": "amendments",
           "max": 3,
-          "limit": "El delta cambió más de {max} veces en una etapa"
+          "limit": "El delta cambió más de {max} veces en una etapa",
+          "blocks": true
         },
         "blocked": {
           "block": true

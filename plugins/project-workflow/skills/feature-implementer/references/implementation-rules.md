@@ -7,10 +7,10 @@ All paths are relative to the repository root.
 | Artifact | Implementer may change it? | When |
 |---|---|---|
 | `docs/specs/<area>.md` | **No** | Only on close, by the orchestrator, applying the delta. |
-| `docs/features/<id>/feature.md` | Only the delta, within the limits of "When The Delta Is Wrong" | When the delta is wrong without changing agreed behavior. |
+| `docs/features/<id>/feature.md` | **No** | Hand any delta change to the planner, as "When The Delta Is Wrong" says. |
 | `docs/features/<id>/plan.md` | Yes | When the technical approach has to change; record why in `progress.md`. |
 | `docs/features/<id>/progress.md` | Yes, append only | Every session. |
-| `docs/features/feature_list.json` | Only the selected entry's `status` | `in_progress` → `implemented` / `blocked`. |
+| `docs/features/feature_list.json` | Only the selected entry's `status`, with `status <id> <status> --role implementer` | `specified` → `in_progress` → `implemented` / `blocked`. |
 | `AGENTS.md` | Rarely | Only if the agent workflow, startup path, verification path or repo-wide rules change. Keep it short. |
 | `ARCHITECTURE.md` | Yes | Create/update when layers, runtime surfaces, dependency direction, adapters or architectural boundaries are established or changed. |
 | `CONSTRAINTS.md` | Yes | Create/update when a durable MUST / MUST NOT rule appears that future agents must obey, with a short reason. |
@@ -60,4 +60,4 @@ An informational-only `init.sh` is allowed only while the repo is explicitly pre
 - One feature per implementation session.
 - No opportunistic adjacent features.
 - No false `implemented` status.
-- If the feature grows beyond its delta, stop: update the delta (within the limits above) or ask for a split with `feature-propose`.
+- If the feature grows beyond its delta, stop: hand the delta change to the planner or ask for a split with `feature-propose`.

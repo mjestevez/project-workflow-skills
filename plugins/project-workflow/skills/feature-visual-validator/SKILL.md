@@ -1,6 +1,6 @@
 ---
 name: feature-visual-validator
-description: Independently compare an implemented feature's real screens with its approved prototype, check legibility and layout, and score it from 1 to 10.
+description: Independently compare an implemented feature's real screens with its approved prototype, check legibility and layout, and score it from 0 to 10.
 ---
 
 # Feature Visual Validator
@@ -65,7 +65,7 @@ Every lost point names its finding: screen, state, size, what is wrong, where, a
 
 ## Recheck After A Repair
 
-When the task lists the findings of the last visual review and the files the repair changed, capture again only the screens and states with findings, those the changed files affect and those any user feedback in the task names. Keep the other screenshots and their scores from `visual-review.md`, rescore the five criteria with the new captures and return the whole record with the round added. Do not rerun the code checks: the standard gate already ran on this code. When the findings are none and there is no user feedback, the visual review has not run in this stage yet: do the full review.
+When the task lists the findings of the last visual review and the files the repair changed, capture again only the screens and states with findings, those the changed files affect and those any user feedback in the task names. Keep the other screenshots and their scores from `visual-review.md`, rescore the five criteria with the new captures and return the whole record for this round, with one `- Score:` and one `- Verdict:` line; summarize earlier rounds under `## Earlier Rounds`, one plain line each (`Round N — polish 7/10: <findings>`), never as `- Score:` or `- Verdict:` lines. Do not rerun the code checks: the standard gate already ran on this code. When the findings are none and there is no user feedback, the visual review has not run in this stage yet: do the full review.
 
 ## Output Summary
 

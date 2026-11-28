@@ -17,8 +17,8 @@ BACKGROUND_FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 FEATURES = Path("docs/features")
 INDEX = FEATURES / "feature_list.json"
 SPECS = Path("docs/specs")
-# Review-only artifacts: the prototype and the screenshots (and older sketches) die when the feature closes.
-REVIEW_ONLY = {"prototype", "screenshots", "sketch.html", "sketch.md"}
+# Review-only artifacts: the prototype and the screenshots die when the feature closes.
+REVIEW_ONLY = {"prototype", "screenshots"}
 IMAGES = {".png", ".jpg", ".jpeg", ".webp"}
 SCORE = re.compile(r"(?m)^\s*-\s*Score:\s*(\d{1,2})\s*/\s*10\s*$")
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"

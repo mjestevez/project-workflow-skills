@@ -110,6 +110,8 @@ At the end of every session, finished or not:
   - `in_progress` — partial or unverified work, including a finished phase with more phases pending (on the feature board, return outcome `phase`, with the next phase as the entry's next step);
   - `blocked` — cannot continue; reason in `progress.md`.
 
+After a repair from the visual validator, report whether it changed only presentation (layout, styles, copy, assets) or also behavior code (state, data, validation, navigation): on the feature board, return outcome `logic` for the latter, so the validator rechecks it.
+
 ### 7. Leave Validator-Ready State
 
 Before finishing, ensure a fresh validator can review without this chat: changes saved, temporary files removed, evidence in `progress.md`, docs and state consistent, `docs/specs/` untouched.

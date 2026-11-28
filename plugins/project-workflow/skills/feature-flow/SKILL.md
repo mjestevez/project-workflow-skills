@@ -27,7 +27,7 @@ Use this skill to let the main agent coordinate the roles of one feature:
 
 The main agent is the orchestrator. It chooses the next role, launches the right subagent, reviews the result, keeps the same feature moving until an explicit stop condition and, after all applicable approvals, **closes** the feature: the only moment when `docs/specs/` changes.
 
-All paths are relative to the repository root.
+All paths are relative to the repository root. Questions, role summaries and handoffs addressed to the user are in Spanish; project documents follow the repository's docs language.
 
 ## Board or session
 
@@ -41,7 +41,7 @@ In this session, follow the rest of this skill.
 
 - Work on one feature per orchestrator, one role at a time. Independent features can run in separate worktrees on the feature board.
 - Do not skip roles unless the required artifact already exists and is current.
-- Do not do a role's work in the main agent. Delegate every role to its subagent and do not read application code or run builds in the orchestrator, so its context stays small.
+- Do not do a role's work in the main agent. Delegate every role to its subagent and do not read application code or run builds in the orchestrator, so its context stays small. The only check it runs itself is the standard gate (`gate <id>`).
 - `implemented` is not accepted: it means the implementer self-verified. Closing requires validator `accept`, for a visual feature a visual review, and explicit user approval of the reviewed implementation.
 - `revise` or `polish` → send the repair brief back to `implementer`, then validate again: the validator, and for a visual feature the visual validator after its accept.
 - `block` → stop and report the blocker.
@@ -76,7 +76,7 @@ Run `select flow [id]`. If it returns `resume_close`, use [closing.md](reference
 
 Launch the subagents configured for the active runtime for each role. If none are configured, launch a general-purpose subagent instructed to follow the role's skill (`../<skill>/SKILL.md`).
 
-Use fresh validators independent from the implementation agent. Launch one role at a time: planner for the delta, prototyper, planner for the plan in a new subagent, and after implementation the validator and then the visual validator. Resolve the packaged role skill path before delegation. If the runtime cannot launch independent subagents, stop and explain the requirement; the individual skills remain usable directly.
+Use fresh validators independent from the implementation agent. Launch one role at a time: planner for the delta, prototyper (visual feature), planner for the plan in a new subagent (its own context, and the stronger model where profiles apply), and after implementation the validator and then the visual validator. Resolve the packaged role skill path before delegation. If the runtime cannot launch independent subagents, stop and explain the requirement; the individual skills remain usable directly.
 
 Send only dynamic handoff context: repository path, feature id, role, the feature folder path, the validator's repair brief when applicable, the task baseline revision, any verified local task commit, expected existing task changes, applicable project exceptions and the expected output summary. Do not duplicate the role instructions here.
 
@@ -85,15 +85,15 @@ Send only dynamic handoff context: repository path, feature id, role, the featur
 - **Until-accepted (default)**: planner (delta) → prototyper (visual feature) → planner (plan) → proposal gate → implementer → standard gate → validator → visual validator (visual feature) → final review, then close. Pause for pending user decisions, `block`, or a subagent that cannot continue.
 - **Proposal gate**: follow [confirmation.md](../feature-delta/references/confirmation.md). The planner writes the delta, client summary and plan; present them, with the prototype of a visual feature, for one approval. Route corrections back through the planner (delta), the prototyper and the planner (plan), each updating only what the feedback changes, and wait for the updated artifacts before presenting them again. Record the approval for that revision before implementing. Resolve any open functional question before requesting approval.
 - **Visual review**: for a visual feature, follow `references/visual-review.md`: the prototype before implementation and the visual validator after it. Closing deletes the prototype and screenshots.
-- **Delta change**: when the implementer reports that the delta must change, send it to the planner. If the planner amends it without changing the agreed behavior, resume the implementer; otherwise present the revised summary for confirmation.
-- **Standard gate**: after every implementer or repair round, run `gate <id>` yourself before any validator. It runs `./init.sh` once per code tree (feature folders left out) and records the result, so later calls on the same tree, by validators or at close, reuse it instead of running it again. A failing gate goes back to the implementer with its output, without spending a validator.
-- **Repair loop**: on `revise`, a new implementer subagent with the repair brief, the gate, then fresh validators in the same order, each told the findings of its last round and the files the repair changed so it rechecks only those (see the revalidation sections of the validator skills). On `polish`, the repair brief and the gate, then straight to the visual validator; the validator runs again only if the repair had to change behavior code. After three `polish` rounds go to the final review with the score. A new implementer resumes from `progress.md`, so it does not resend a long session's context. Continue the same planner when a design revision sends feedback back to it. Never resume a validator or visual validator.
+- **Delta change**: when the implementer reports that the delta must change, send it to the planner. If the planner amends it without changing the agreed behavior, resume the implementer, and after a repair revalidate only what changed; otherwise present the revised summary for confirmation. After three amendments in one stage, block the feature.
+- **Standard gate**: after every implementer or repair round, run `gate <id>` yourself before any validator. It runs `./init.sh` once per code tree (feature folders left out) and records the result, so later calls on the same tree, by validators or at close, reuse it instead of running it again. A failing gate goes back to the implementer with its output, without spending a validator; after three failing gates in a row, block the feature.
+- **Repair loop**: on `revise`, a new implementer subagent with the repair brief, the gate, then fresh validators in the same order, each told the findings of its last round and the files the repair changed so it rechecks only those (see the revalidation sections of the validator skills). On `polish`, the repair brief and the gate, then straight to the visual validator; the validator runs again only if the implementer reports `logic` (the repair had to change behavior code). After three `revise` rounds block the feature; after three `polish` rounds go to the final review with the score. A new implementer resumes from `progress.md`, so it does not resend a long session's context. Continue the same planner when a design revision sends feedback back to it. Never resume a validator or visual validator.
 - **One-step**: run only the next required role when the user asks for a single step, dry run, preview or next-role-only execution.
 - **Next feature**: after closing, select the next feature and report its next role; do not start it unless asked.
 
 ## Reviewing Subagent Results
 
-After each subagent returns, run `check-role <id> --role <role>` and send what it reports back to that role. Run it for the validator only after saving an `accept` record, and for the visual validator after saving its record. It checks:
+After each subagent returns, run `check-role <id> --role <role>` and send what it reports back to that role. Run it for the validator only after saving an `accept` record, and for the visual validator after saving its record. Save each record as the validator returns it, replacing the previous one: it holds only the current verdict and summarizes earlier rounds. It checks:
 
 - the expected artifact or verdict exists (planner: delta, client summary, `plan.md`, status `specified` and `areas` matching the delta; prototyper: `check-visual --stage design`; implementer: a new `progress.md` entry and a status it may set; validator: `- Verdict: accept` in `validation.md`; visual validator: its record and `check-visual --stage implementation`);
 - nobody edited `docs/specs/`, and validators left the status at `implemented`.
@@ -106,7 +106,7 @@ Use [closing.md](references/closing.md) with the validator's accepted revision a
 
 ## Final User Handoff
 
-After closing and committing, give a concise handoff. Its headings are in Spanish because it is addressed to a Spanish-speaking user:
+After closing and committing, give a concise handoff. Its headings are in Spanish:
 
 - `Qué cambia en la app`: the validator's client summary, in plain words, including differences from the summary confirmed before implementation.
 - `Specs actualizadas`: one line per spec (e.g. `scoring.md: +SCO-003, ~SCO-001`).
