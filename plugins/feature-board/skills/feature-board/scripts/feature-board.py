@@ -891,6 +891,13 @@ class Flow:
                 steps.append({"at": event["at"], "event": "repair", "node": node, "kind": "back", "repair": repairs,
                               "reason": fill(repair["reason"], count=repairs) + (f" · {text}" if text else "")})
                 continue
+            if event.get("step"):
+                # A step the board started: the item is on its node, even one before the last, as when replanning.
+                if target != node:
+                    steps.append({"at": event["at"], "event": "progress", "node": target,
+                                  "kind": self.entry_kind(node, target), "reason": text})
+                    node = target
+                continue
             moved = self.clamp(action, node, target)
             if moved != node:
                 node = moved
@@ -1278,6 +1285,11 @@ class Board:
     def job_events(self, state, start, end):
         statuses = state.get("status_log", []) + self.status_seen.get(state["id"], [])
         activity = self.activity_of(state["id"]).get("log", [])
+        steps = [dict(item) for item in activity if item.get("step") and start <= item["at"] < end]
+        if steps:
+            # The board started these steps itself, so their nodes are where the item is. Statuses the roles write,
+            # their reports and words in their commands only guess it, and once moved the guess cannot go back.
+            return sorted(steps, key=lambda item: item["at"])
         events = [dict(item) for item in statuses + activity if start <= item["at"] < end]
         if state.get("running") and end == float("inf"):
             events += [{"at": item["at"], "node": item["node"], "text": item["what"]}
@@ -2122,7 +2134,7 @@ class Board:
             task += " " + fill(spec["task_suffix"], baseline=state.get("initial_head"))
         self.roles[name] = spec["label"]
         self.avatars[name] = avatar or spec.get("avatar", "robot")
-        record_activity(name, node, text, self.flow.reportable, cwd=path)
+        record_activity(name, node, text, self.flow.reportable, cwd=path, step=True)
         schema = {"type": "object", "additionalProperties": False,
                   "properties": {field: {"type": "string"} for field in fields}, "required": list(fields)}
         log = self.store / f"{name}.agent.jsonl"
@@ -2679,11 +2691,12 @@ def stop_board():
     print(f'Stopped board PID {info["pid"]}.', flush=True)
 
 
-def record_activity(feature, node, text, nodes, cwd=None):
+def record_activity(feature, node, text, nodes, cwd=None, step=False):
+    """Record where an item's work is. step: the board itself started a step there, which outranks any guess."""
     require(ACTIVITY_ID.fullmatch(feature), "Invalid item ID")
     require(node in nodes, "Report the node of the work in progress: " + ", ".join(nodes))
     path = activity_dir(cwd or Path.cwd()) / f"{feature}.json"
-    entry = {"node": node, "text": text[:160], "at": time.time()}
+    entry = {"node": node, "text": text[:160], "at": time.time(), **({"step": True} if step else {})}
     log = (read_json(path, {}) or {}).get("log", [])[-199:] + [entry]
     write_json(path, {**entry, "log": log})
 

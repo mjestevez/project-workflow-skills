@@ -246,6 +246,35 @@ class BoardTest(BoardCase):
         self.board.recover()
         self.assertEqual(self.view()["status"], "error")
 
+    def test_the_running_step_decides_the_node_not_the_agents_guesses(self):
+        self.board.register("example")
+        state = self.board.load("example")
+        state.update(running="design:approve", started=time.time() - 1, start_node="implementacion")
+        self.board.save(state)
+        path = Path(state["path"])
+        nodes = self.board.flow.reportable
+
+        def step(node, text="", board=True):
+            time.sleep(0.01)
+            with patch.object(board_module.Path, "cwd", return_value=path):
+                board_module.record_activity("example", node, text, nodes, step=board)
+            return self.view()
+
+        self.assertEqual(step("implementacion", "Implementa la feature")["node"], "implementacion")
+        # The implementer writes implemented before its session ends: the card stays with it.
+        entries = json.loads((path / INDEX).read_text(encoding="utf-8"))
+        entries[0]["status"] = "implemented"
+        self.write_index(entries, path)
+        self.assertEqual(self.view()["node"], "implementacion")
+        self.assertEqual(step("validacion", "Valida")["node"], "validacion")
+        # The validator reading visual-review.md does not move it to the visual review.
+        self.assertEqual(step("visual", "Lee visual-review.md", board=False)["node"], "validacion")
+        view = step("reparacion", "Repara: ronda 1")
+        self.assertEqual((view["node"], view["repairs"]), ("reparacion", 1))
+        self.assertEqual(step("validacion", "Revalida")["node"], "validacion")
+        # Replanning shows the planner on the delta, behind the implementation.
+        self.assertEqual(step("delta", "Revisa el cambio del delta")["node"], "delta")
+
     def test_worktree_status_moves_feature_and_reports_silence(self):
         self.board.register("example")
         state = self.board.load("example")
