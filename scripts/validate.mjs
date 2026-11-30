@@ -16,7 +16,7 @@ assert.deepEqual(
   catalog.plugins.map(entry => [entry.name, entry.source.path]).sort(),
 );
 const inventories = {
-  'project-workflow': ['build-brief', 'feature-delta', 'feature-flow', 'feature-implementer', 'feature-propose', 'feature-prototyper', 'feature-validator', 'feature-visual-validator', 'harness-starter', 'spec-baseline'],
+  'project-workflow': ['build-brief', 'feature-delta', 'feature-flow', 'feature-implementer', 'feature-propose', 'feature-prototyper', 'feature-validator', 'feature-visual-validator', 'harness-starter', 'spec-baseline', 'workflow-migrate'],
   'project-standards': ['work-standards'],
   'feature-board': ['feature-board'],
 };
@@ -71,6 +71,10 @@ for (const name of expected) {
   }
   walk(dir);
   console.log(`OK ${name}`);
+}
+if (entry.name === 'project-workflow') {
+  const migrations = fs.readFileSync(path.join(skillsRoot, 'workflow-migrate/references/migrations.md'), 'utf8');
+  assert.equal(migrations.match(/^## (\S+)$/m)?.[1], manifest.version, 'migrations.md: add an entry for the new version');
 }
 console.log(`OK ${manifest.name}@${manifest.version}: marketplace, manifest, ${expected.length} skills and references`);
 }

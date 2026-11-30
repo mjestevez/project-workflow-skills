@@ -18,6 +18,12 @@ FEATURES = Path("docs/features")
 INDEX = FEATURES / "feature_list.json"
 ENVIRONMENT = Path("ENVIRONMENT.md")
 ENVIRONMENT_SECTIONS = {"required": {"required", "obligatorio"}, "optional": {"optional", "opcional"}}
+ENVIRONMENT_SKELETON = ("# Environment\n\nTools the checks need on every host. The preflight (`gate --preflight`) "
+                        "resolves them on each host; keep host-specific paths out.\n\n## Required\n\n"
+                        "## Optional\n\n## Known Issues\n")
+# The project records the skills version it is migrated to; migrations.md lists what each version changes.
+PROJECT_VERSION = Path(".project-workflow.json")
+MIGRATIONS = Path(__file__).resolve().parents[2] / "workflow-migrate" / "references" / "migrations.md"
 SPECS = Path("docs/specs")
 # Review-only artifacts: the prototype and the screenshots die when the feature closes.
 REVIEW_ONLY = {"prototype", "screenshots"}
@@ -780,7 +786,11 @@ def scaffold(args):
         make_file(index, "[]\n")
     if not claude.is_symlink():
         claude.symlink_to(agents.name)
-    return {"paths": [str(path) for path in (agents, claude, init, index)]}
+    if not ENVIRONMENT.exists():
+        make_file(ENVIRONMENT, ENVIRONMENT_SKELETON)
+    if not PROJECT_VERSION.exists():
+        record_version(migrations()[0]["version"])
+    return {"paths": [str(path) for path in (agents, claude, init, ENVIRONMENT, PROJECT_VERSION, index)]}
 
 
 def render_spec(name, before, prefix, purpose, changes, ident, tests, fixed, today):
@@ -1129,6 +1139,96 @@ def gate(args):
     return {**result, "cached": False}
 
 
+def version_key(value):
+    return tuple(int(part) for part in value.split("."))
+
+
+def migrations():
+    """Entries of migrations.md, newest first: version, the automatic steps and the full text."""
+    text = MIGRATIONS.read_text(encoding="utf-8")
+    entries = []
+    for title, start, body, end in sections(text, 2):
+        require(re.fullmatch(r"\d+\.\d+\.\d+", title), f"Invalid migration heading: {title}")
+        automatic = re.search(r"^- Automatic:(.*)$", text[body:end], re.M)
+        entries.append({"version": title, "automatic": re.findall(r"`([a-z0-9-]+)`", automatic[1]) if automatic else [],
+                        "text": text[start:end].strip()})
+    require(entries, "migrations.md has no entries")
+    return entries
+
+
+def recorded_version():
+    text = read_text(safe_path(PROJECT_VERSION))
+    return json.loads(text).get("version") if text else None
+
+
+def record_version(version):
+    with PROJECT_VERSION.open("w", encoding="utf-8", newline="\n") as output:
+        output.write(json.dumps({"version": version}, indent=2) + "\n")
+
+
+def pending_migrations():
+    entries = migrations()
+    recorded = recorded_version()
+    pending = [entry for entry in entries if recorded is None or version_key(entry["version"]) > version_key(recorded)]
+    return entries[0]["version"], recorded, list(reversed(pending))
+
+
+def open_features():
+    """Open features in every worktree: a feature on the board is migrated in its own worktree."""
+    listing = git("worktree", "list", "--porcelain")
+    worktrees = [line[len("worktree "):] for line in listing.splitlines() if line.startswith("worktree ")]
+    found = []
+    for worktree in worktrees:
+        index = Path(worktree) / INDEX
+        try:
+            items = json.loads(index.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        for item in items:
+            if item.get("status") != "done":
+                found.append({"id": item["id"], "status": item["status"], "worktree": Path(worktree).as_posix(),
+                              "plan": (Path(worktree) / FEATURES / item["id"] / "plan.md").is_file()})
+    main = Path(worktrees[0]).as_posix() if worktrees else None
+    elsewhere = {item["id"] for item in found if item["worktree"] != main}
+    return [item for item in found if item["worktree"] != main or item["id"] not in elsewhere]
+
+
+AUTOMATIC = {
+    "environment-skeleton": lambda: None if ENVIRONMENT.exists() else make_file(ENVIRONMENT, ENVIRONMENT_SKELETON),
+}
+
+
+def migrate(args):
+    installed, recorded, pending = pending_migrations()
+    if args.record:
+        record_version(installed)
+        return {"recorded": installed}
+    applied = []
+    if args.apply:
+        for entry in pending:
+            for step in entry["automatic"]:
+                require(step in AUTOMATIC, f"Unknown automatic migration step: {step}")
+                if step not in applied:
+                    AUTOMATIC[step]()
+                    applied.append(step)
+    result = {"installed": installed, "recorded": recorded, "pending": [entry["version"] for entry in pending]}
+    if args.apply:
+        result["applied"] = applied
+    elif pending:
+        result["entries"] = [entry["text"] for entry in pending]
+        result["features"] = open_features()
+    return result
+
+
+def select_flow(args):
+    result = select(args)
+    installed, recorded, pending = pending_migrations()
+    if args.role == "flow" and pending and recorded != installed:
+        result["migration"] = {"installed": installed, "recorded": recorded,
+                               "pending": [entry["version"] for entry in pending]}
+    return result
+
+
 def cli():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path.cwd(), help="target project root")
@@ -1138,7 +1238,13 @@ def cli():
     command.add_argument("role", choices=SELECTION)
     command.add_argument("id", nargs="?")
     command.add_argument("--all", action="store_true")
-    command.set_defaults(run=select)
+    command.set_defaults(run=select_flow)
+
+    command = commands.add_parser("migrate")
+    mode = command.add_mutually_exclusive_group()
+    mode.add_argument("--apply", action="store_true", help="run the automatic steps of the pending migrations")
+    mode.add_argument("--record", action="store_true", help="record the installed skills version as migrated")
+    command.set_defaults(run=migrate)
 
     command = commands.add_parser("check-index")
     command.add_argument("--candidate", type=Path)

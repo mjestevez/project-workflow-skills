@@ -1,0 +1,4 @@
+interface:
+  display_name: "Workflow Migrate"
+  short_description: "Adapt a project and its open features to the installed skills version"
+  default_prompt: "Use $workflow-migrate to adapt this project to the installed Project Workflow version."

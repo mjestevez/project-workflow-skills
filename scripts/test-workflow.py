@@ -1,5 +1,6 @@
 import json
 import os
+import shutil
 from pathlib import Path
 import subprocess
 import sys
@@ -211,6 +212,34 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(len(warnings), 2, warnings)
         self.assertIn("Phase 1 — Backend and web has 7 tasks", warnings[0])
         self.assertIn("5 phases", warnings[1])
+
+    def test_migrate_lists_pending_versions_applies_and_records(self):
+        self.plan()
+        self.index([{**self.index()[0], "status": "specified"}])
+        check = self.run_cli("migrate")
+        self.assertIsNone(check["recorded"])
+        self.assertEqual(check["pending"][-1], check["installed"])
+        self.assertIn("0.9.5", check["pending"])
+        self.assertEqual([(item["id"], item["status"], item["plan"]) for item in check["features"]],
+                         [("example", "specified", True)])
+        self.assertIn("migration", self.run_cli("select", "flow"))
+        self.assertIn("environment-skeleton", self.run_cli("migrate", "--apply")["applied"])
+        self.assertIn("## Required", (self.root / "ENVIRONMENT.md").read_text(encoding="utf-8"))
+        self.run_cli("migrate", "--record")
+        self.assertEqual(self.run_cli("migrate")["pending"], [])
+        self.assertNotIn("migration", self.run_cli("select", "flow"))
+        (self.root / ".project-workflow.json").write_text('{"version": "0.9.5"}\n', encoding="utf-8")
+        self.assertNotIn("0.9.5", self.run_cli("migrate")["pending"])
+
+    def test_migrate_finds_board_features_in_their_worktree(self):
+        board = self.root.parent / f"{self.root.name}-board"
+        subprocess.run(["git", "worktree", "add", "-q", "-b", "feature/example", str(board)], cwd=self.root, check=True)
+        self.addCleanup(shutil.rmtree, board, True)
+        index = board / "docs/features/feature_list.json"
+        index.write_text(json.dumps([{**self.index()[0], "status": "in_progress"}]), encoding="utf-8")
+        features = self.run_cli("migrate")["features"]
+        self.assertEqual([(item["id"], item["status"]) for item in features], [("example", "in_progress")])
+        self.assertEqual(Path(features[0]["worktree"]).resolve(), board.resolve())
 
     def test_log_appends_a_dated_entry(self):
         entry = self.folder / "entry.md"

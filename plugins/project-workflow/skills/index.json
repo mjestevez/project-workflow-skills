@@ -23,7 +23,7 @@
     },
     {
       "name": "feature-flow",
-      "version": "0061fc733152e681472ace4a63bd5ac4ba9ea8c31580fa1be3f15b6870c5064c",
+      "version": "dce571312dd421e446c5e6ddc84169f879205e289ca656980d2ff1fb06af111e",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -84,7 +84,7 @@
     },
     {
       "name": "harness-starter",
-      "version": "d4bbcd143e4278e94c0389f8d65eb1d091f5e85fe336059768cbb79f55a0fa56",
+      "version": "91bd994ffc630d6ec48d3706239329ef627f63a82acbe7001e625b0523cf86ce",
       "files": [
         "SKILL.md",
         "agents/openai.yaml"
@@ -97,6 +97,15 @@
         "SKILL.md",
         "agents/openai.yaml",
         "references/spec-template.md"
+      ]
+    },
+    {
+      "name": "workflow-migrate",
+      "version": "70de62e2f6b488f3c7b8eb30cbb7adf526ac2b41edcaa52d79faeeb08e16536a",
+      "files": [
+        "SKILL.md",
+        "agents/openai.yaml",
+        "references/migrations.md"
       ]
     }
   ]

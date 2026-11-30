@@ -70,7 +70,7 @@ Run `python3` with the installed [workflow.py](../feature-flow/scripts/workflow.
 
 - Run `scaffold harness --summary "<project summary>" --language es|en`, or supply a prepared document with `--agents <file>` for other languages or project-specific instructions. Merge any existing agent instructions separately.
 - Pass `--pre-bootstrap` for a new project or `--init <file>` with the repository's existing non-blocking verification commands. Supply an init file for languages other than Spanish or English.
-- The CLI fills missing files and creates the relative `CLAUDE.md` link. Reconcile an existing regular `CLAUDE.md` using step 2 before running it.
+- The CLI fills missing files, including an `ENVIRONMENT.md` skeleton and `.project-workflow.json` with the installed skills version, and creates the relative `CLAUDE.md` link. A project that already uses Project Workflow is brought up to date with `workflow-migrate`, not with this skill. Reconcile an existing regular `CLAUDE.md` using step 2 before running it.
 - Write or update `ENVIRONMENT.md` from the manifests, scripts and CI config found in step 2, with three sections: `## Required` (one item per tool the checks need: `` `tool` >= version — check: `tool --version` ``), `## Optional` (tools that enable extra checks, and what is lost without them) and `## Known Issues` (environment problems and their fix). Keep host-specific paths out: the preflight (`gate --preflight`) resolves them on each host and reports what is present, missing or too old.
 
 ### 4. Delegate The Specs

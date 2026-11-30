@@ -8,6 +8,7 @@ export const descriptions = {
   'feature-validator': 'Independently review an implemented feature against its delta and existing specs, and return accept, revise or block.',
   'feature-visual-validator': 'Independently compare an implemented feature\'s real screens with its approved prototype, check legibility and layout, and score it from 0 to 10.',
   'harness-starter': 'Prepare a new or existing repository for spec-driven agent work with startup checks, agent instructions and initial specs.',
+  'workflow-migrate': 'Adapt a project and its open features to the installed Project Workflow version after an upgrade.',
   'spec-baseline': 'Create or complete living functional specs for a project from discovery documents or existing code.',
 };
 
