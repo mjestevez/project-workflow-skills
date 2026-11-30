@@ -1444,6 +1444,41 @@ class OtherFlowTest(unittest.TestCase):
         self.assertIn("- Aprobado", (self.root / "reviews/intro/log.md").read_text(encoding="utf-8"))
         self.assertEqual(board_module.command("git", "branch", "--list", "doc/intro", cwd=self.root), "")
 
+    def close_from_another_branch(self, integrate):
+        def write(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None):
+            path = Path(path)
+            (path / "reviews/intro/draft.md").write_text("Hello\n", encoding="utf-8")
+            entries = json.loads((path / "reviews/index.json").read_text(encoding="utf-8"))
+            entries[0]["state"] = "written"
+            (path / "reviews/index.json").write_text(json.dumps(entries), encoding="utf-8")
+            return {"outcome": "written", "summary": "", "subject": "Write the intro", "details": ""}, None
+
+        self.board.flow.git["integrate"] = integrate
+        with patch.object(board_module, "execute", side_effect=write):
+            state = self.act("start")
+        # The main checkout sits on another branch, and a parallel part was left behind.
+        board_module.command("git", "switch", "-c", "wip", cwd=self.root)
+        part = self.board.worktrees / "intro--a"
+        board_module.command("git", "worktree", "add", "-b", "doc/intro--a", str(part), state["head"], cwd=self.root)
+        state = self.act("approve")
+        self.assertEqual(state["stage"], "done", state.get("error"))
+        self.assertFalse(Path(self.board.worktrees / "intro").exists())
+        return lambda pattern: board_module.command("git", "branch", "--list", pattern, cwd=self.root)
+
+    def test_an_integrated_close_deletes_the_item_and_part_branches(self):
+        branches = self.close_from_another_branch(integrate=True)
+        self.assertEqual(board_module.command("git", "log", "-1", "--format=%s", "main", cwd=self.root),
+                         "Write the intro")
+        self.assertEqual((branches("doc/intro"), branches("doc/intro--*")), ("", ""))
+        self.assertFalse((self.board.worktrees / "intro--a").exists())
+
+    def test_a_close_without_integration_keeps_the_branch(self):
+        branches = self.close_from_another_branch(integrate=False)
+        self.assertEqual(board_module.command("git", "log", "-1", "--format=%s", "main", cwd=self.root),
+                         "Add the review queue")
+        self.assertIn("doc/intro", branches("doc/intro"))
+        self.assertEqual(branches("doc/intro--*"), "")
+
     def test_only_the_close_may_change_protected_paths(self):
         def write(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None):
             path = Path(path)

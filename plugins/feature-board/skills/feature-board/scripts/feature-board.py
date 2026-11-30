@@ -2667,12 +2667,31 @@ class Board:
             if self.args.push:
                 self.git("push", "origin", self.base)
         self.git("worktree", "remove", str(path))
+        self.drop_part_branches(state["branch"])
         if git.get("integrate", True):
-            # Without integration the closed branch stays for the user to publish or merge.
-            self.git("branch", "-d", state["branch"])
+            # `branch -d` checks against the main checkout's HEAD, which need not be the base: check the base itself.
+            require(self.merged(state["branch"]), f'{state["branch"]} no está integrada en {self.base}')
+            self.git("branch", "-D", state["branch"])
+        # Without integration the closed branch stays for the user to publish or merge.
         state.update(stage="done", merged_from=merged_from, path=str(self.root))
         state.pop("last", None)
         self.save(state)
+
+    def merged(self, branch):
+        try:
+            self.git("merge-base", "--is-ancestor", f"refs/heads/{branch}", f"refs/heads/{self.base}")
+            return True
+        except WorkflowError:
+            return False
+
+    def drop_part_branches(self, branch):
+        """Remove the worktrees and branches of parallel parts (`<branch>--<part>`) left behind at close."""
+        prefix = f"refs/heads/{branch}--"
+        for worktree, line in list(self.worktree_branches()):
+            if line.split(" ", 1)[1].startswith(prefix):
+                self.git("worktree", "remove", "--force", worktree)
+        for ref in self.git("for-each-ref", "--format=%(refname:short)", prefix + "*").splitlines():
+            self.git("branch", "-D", ref)
 
     def worktree_branches(self):
         worktree = None
