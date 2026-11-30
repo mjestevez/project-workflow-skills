@@ -575,6 +575,8 @@ class BoardTest(BoardCase):
             result = {"outcome": outcome, "summary": summaries[role] if outcome in {"design", "implemented", "accept"}
                       else f"## {role}", "subject": "feat(app): add feature",
                       "details": details}
+            if outcome == "drafted":
+                result["options"] = []  # Some models return options as a JSON list.
             return result, resume or f"{role}-{len(calls)}"
 
         script += [("planner", "drafted", planner_design, ""), ("planner", "design", lambda path: status(path, "specified"), "")]

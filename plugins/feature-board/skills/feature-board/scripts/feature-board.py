@@ -2348,7 +2348,11 @@ class Board:
             raise ExecutorError("La sesión se detuvo antes de aplicar su resultado")
         record_metric(log, result_at=time.time(), role=role, node=node, session=session, resumed=bool(resume))
         for field in OPTIONAL_FIELDS & set(fields):
-            result.setdefault(field, "")
+            value = result.get(field) or ""
+            # Some models return the answers as a JSON list instead of one per line.
+            if isinstance(value, list) and all(isinstance(item, str) for item in value):
+                value = "\n".join(value)
+            result[field] = value
         require(all(isinstance(result.get(field), str) for field in fields),
                 f'El {spec["label"].lower()} devolvió un resultado inválido')
         result["outcome"] = result["outcome"].strip().casefold()
