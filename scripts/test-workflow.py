@@ -223,6 +223,10 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual([(item["id"], item["status"], item["plan"]) for item in check["features"]],
                          [("example", "specified", True)])
         self.assertIn("migration", self.run_cli("select", "flow"))
+        since = self.run_cli("migrate", "--from", "0.9.5")["pending"]
+        self.assertEqual((since[0], since[-1]), ("0.10.0", check["installed"]))
+        self.assertEqual(check["pending"][:2], ["0.2.2", "0.2.7"])
+        self.assertIn("Invalid version", self.run_cli("migrate", "--from", "latest", fails=True))
         self.assertIn("environment-skeleton", self.run_cli("migrate", "--apply")["applied"])
         self.assertIn("## Required", (self.root / "ENVIRONMENT.md").read_text(encoding="utf-8"))
         self.run_cli("migrate", "--record")
@@ -230,6 +234,24 @@ class WorkflowTest(unittest.TestCase):
         self.assertNotIn("migration", self.run_cli("select", "flow"))
         (self.root / ".project-workflow.json").write_text('{"version": "0.9.5"}\n', encoding="utf-8")
         self.assertNotIn("0.9.5", self.run_cli("migrate")["pending"])
+
+    def test_migrate_applies_mechanical_steps_from_an_old_version(self):
+        init = ('#!/usr/bin/env bash\nset -euo pipefail\necho "Startup command: $START_CMD"\n'
+                'if [ "${RUN_START_COMMAND:-0}" = "1" ]; then\n  exec $START_CMD\nfi\n')
+        (self.root / "init.sh").write_text(init, encoding="utf-8")
+        (self.root / "AGENTS.md").write_text(
+            "## Flujo de trabajo\n\n- Trabaja en una feature a la vez. Usa `feature-flow` para seguir.\n", encoding="utf-8")
+        (self.folder / "validation.md").write_text("# Validation\n\n- **Verdict:** `accept` after the repair\n",
+                                                   encoding="utf-8")
+        applied = self.run_cli("migrate", "--apply", "--from", "0.2.0")["applied"]
+        self.assertEqual(applied, ["init-start-command", "validation-verdict-line",
+                                   "agents-one-feature-per-checkout", "environment-skeleton"])
+        self.assertEqual((self.root / "init.sh").read_text(encoding="utf-8"),
+                         '#!/usr/bin/env bash\nset -euo pipefail\necho "Startup command: $START_CMD"\n')
+        self.assertIn("a la vez en cada checkout; el tablero", (self.root / "AGENTS.md").read_text(encoding="utf-8"))
+        self.assertEqual((self.folder / "validation.md").read_text(encoding="utf-8"), "# Validation\n\n- Verdict: accept\n")
+        self.run_cli("migrate", "--apply", "--from", "0.2.0")
+        self.assertEqual((self.folder / "validation.md").read_text(encoding="utf-8"), "# Validation\n\n- Verdict: accept\n")
 
     def test_migrate_finds_board_features_in_their_worktree(self):
         board = self.root.parent / f"{self.root.name}-board"

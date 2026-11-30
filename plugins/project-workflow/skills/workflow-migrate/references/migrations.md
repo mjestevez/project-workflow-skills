@@ -1,16 +1,26 @@
 # Migrations
 
-One entry per released version of Project Workflow, newest first. Every version bump adds its entry, even when projects need nothing (`- Steps: none`). Entries are idempotent: each step says how to tell it is already done.
+One entry per Project Workflow version that changed what projects contain, newest first; the oldest supported version is 0.2.0, the first release. Every version bump adds its entry, even when projects need nothing (`- Steps: none`). Entries are idempotent: each step says how to tell it is already done.
 
 Fields:
 
+- `Released`: the release date, used to estimate the version of a project set up before 0.10.0, which has no record.
 - `Changes`: what changed for projects, in one or two lines.
-- `Automatic`: the CLI steps `migrate --apply` runs in the main checkout (names in backticks), or `none`.
+- `Automatic`: the CLI steps `migrate --apply` runs (names in backticks), or `none`. Steps on feature files act on the open features of the checkout they run in.
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.10.1
+
+- Released: 2026-11-30
+- Changes: migrations cover every version since 0.2.0, and a project without a record migrates with `migrate --from <version>`.
+- Automatic: none
+- Steps: none
+- Ask: none
+
 ## 0.10.0
 
+- Released: 2026-11-30
 - Changes: projects record the skills version they are migrated to in `.project-workflow.json`, and `workflow-migrate` adapts them on each upgrade.
 - Automatic: none
 - Steps: none beyond recording the version.
@@ -18,10 +28,92 @@ Fields:
 
 ## 0.9.5
 
+- Released: 2026-11-30
 - Changes: the implementer verifies at two levels, keeps command output out of the session and takes the environment as ready; plans size their phases and say which verification rows each one closes; the project lists its toolchain in `ENVIRONMENT.md`, which the preflight checks.
 - Automatic: `environment-skeleton`
 - Steps:
   - Project: fill `ENVIRONMENT.md` (done when its Required section lists every tool `init.sh` and the plans' verification commands use). Take the tools and minimum versions from `init.sh`, the manifests and the CI config, as `` `tool` >= version — check: `tool --version` ``. Move the environment workarounds recorded in the `progress.md` of open features (missing PATH entries, line endings, temporary installs, JDK or Node versions) to Known Issues, and fix them in the repository when you can (for example line endings in `.gitattributes`). Run `gate --preflight` and report what this host is missing.
   - Each open feature with a `plan.md` (`specified`, `in_progress`, `blocked`): add a `- Verifies:` line to every phase not yet finished, naming the verification rows it closes (done when every pending phase has one). Give each visual or layout row of the verification plan its trigger (layout of a screen, color tokens, palette or theme). Run `check-delta <id>` and split a pending phase it warns about along areas (backend, web), keeping the order by dependency. Leave finished phases and the phase in progress as they are, and do not edit `feature.md`.
   - `implemented` features: nothing; validation does not read the phases.
+- Ask: none
+
+## 0.9.1
+
+- Released: 2026-11-28
+- Changes: `validation.md` and `visual-review.md` hold only the current round, with one `- Verdict:` line (and one `- Score: N/10` line in the visual review); earlier rounds go under `## Earlier Rounds`, one plain line each.
+- Automatic: none
+- Steps:
+  - Each open feature whose `validation.md` or `visual-review.md` has more than one `- Verdict:` or `- Score:` line: keep the latest round as the record and rewrite each earlier round as one line under `## Earlier Rounds` (`Round N — revise: <findings>`, or `Round N — polish 7/10: <findings>`), without the `- Verdict:` or `- Score:` prefix (done when `check-role <id> --role validator`, or `--role visual`, no longer reports the "exactly one" error). The format changes, never the verdict.
+- Ask: none
+
+## 0.6.1
+
+- Released: 2026-11-28
+- Changes: `AGENTS.md` limits work to one feature at a time per checkout, because the feature board runs features in parallel, each in its own worktree.
+- Automatic: `agents-one-feature-per-checkout`
+- Steps:
+  - Project: if the user reworded the bullet and the automatic step did not match it, adjust only its "one feature at a time" part (done when `AGENTS.md` says one feature at a time per checkout).
+- Ask: none
+
+## 0.5.25
+
+- Released: 2026-11-27
+- Changes: `feature.md` has an `## Agreed Scope` section (`## Alcance acordado`) between Motivation and Client Summary; the planner and the prototyper work from it.
+- Automatic: none
+- Steps:
+  - Each open `draft` feature: add `## Agreed Scope` after Motivation with three to seven plain-language bullets agreed with the user through `feature-propose`; never invent them (done when `feature.md` has the heading).
+  - Other statuses: nothing; the approved delta and client summary already hold the contract.
+- Ask: the agreed scope of each `draft` feature without one.
+
+## 0.5.22
+
+- Released: 2026-11-27
+- Changes: every index entry has a boolean `visual` field (`select flow` sends an entry without it back to `propose`). The planner's `sketch.html` / `sketch.md` became `docs/features/<id>/prototype/` (`prototype.html` and its images), checked by `check-visual`; a visual feature ends with `screenshots/` and a `visual-review.md`. The plan's Visual Design Impact names the `Prototype:` and the `Visual review:` setup. The close deletes only `prototype/` and `screenshots/`, so a leftover sketch would be archived.
+- Automatic: none
+- Steps:
+  - Project: give every open entry of `docs/features/feature_list.json` a boolean `visual`, settled with the user through `feature-propose` (done when every non-`done` entry has one). `done` entries can stay without it.
+  - Each open `draft` or `specified` feature with `visual: true`: have `feature-prototyper` build `prototype/` from the delta and the decisions of any approved sketch, then delete `sketch.*` and present the prototype at the proposal gate (done when `check-visual <id> --stage design` passes and no `sketch.*` is left).
+  - Each open `in_progress`, `implemented` or `blocked` feature with `visual: true`: copy the approved sketch's decisions into the plan's Visual Design Impact, rewrite its sketch and screenshot lines as `Prototype:` and `Visual review:` (format only) and delete `sketch.*` (done when the plan has the `Prototype:` line and no `sketch.*` is left). The visual validator blocks without a prototype: see Ask.
+  - Each open feature with `visual: false` that still has `sketch.*`: delete it once its decisions are in the plan (done when no `sketch.*` is left).
+- Ask: the `visual` value of each open entry; approval of prototypes built for features already approved with a sketch; for a visual feature already implemented without a prototype, whether to build one now from the base branch's screens and the sketch decisions, or to set `visual: false`.
+
+## 0.5.12
+
+- Released: 2026-11-24
+- Changes: `validation.md` has exactly one plain `- Verdict: <value>` line (no bold, code or trailing notes); `select flow` and `check-role` read it.
+- Automatic: `validation-verdict-line`
+- Steps:
+  - Each open feature with a `validation.md` that still has several `Verdict:` lines: see 0.9.1 (done when it has exactly one line matching `- Verdict: <value>`). Never change the value.
+- Ask: none
+
+## 0.5.0
+
+- Released: 2026-11-24
+- Changes: the opt-in GitHub pull request runner (`github-review.py`, `github-flow`) was replaced by the local feature board.
+- Automatic: none
+- Steps:
+  - Project: stop any running `github-review.py watch`, delete `<git common dir>/project-workflow-pr/` (done when it is gone) and remove from `AGENTS.md` any line that selects GitHub worktree delivery or points to `github-review.md` or `github-flow` (done when `AGENTS.md` does not mention them).
+  - Project: the board keeps its state in `<git common dir>/project-workflow-board/`. If state from the 0.5.x board does not load in the current one, clear that folder while no feature is mid-stage.
+  - Each open feature in a runner worktree (`codex/feature-<id>` branch): leave it and list it with its pull request.
+- Ask: for each runner worktree and draft pull request, whether to continue it on the main checkout or the feature board (`feature/<id>`), or to close the pull request and discard the branch.
+
+## 0.2.7
+
+- Released: 2026-11-19
+- Changes: the CLI parses deltas and specs and the agents change project files only through it. A delta uses English structural headings (`## Delta`, `` ### `docs/specs/<area>.md` `` or `` ### New spec: `docs/specs/<area>.md` ``, `#### Added/Modified/Removed`, `##### ABC-001 — title`, `- Prefix:`, `- Purpose:`); a spec has `- Prefix:`, its requirements as `### ABC-001 …` under Requirements and a History table. A proposal approval counts only as the `progress.md` line `` - Client summary approved (YYYY-MM-DD): `<digest>` ``. `AGENTS.md` became a short template; an interrupted close lives in `project-workflow/closing.json`.
+- Automatic: none
+- Steps:
+  - Project: in `AGENTS.md`, replace the sections of the old long template ("Working Model", "Startup Workflow", "Working Rules", "Closing A Feature", "End Of Session") with the current Workflow bullets that `scaffold harness` writes, in the document language; keep the summary, the references and project-specific rules (done when none of those sections is left).
+  - Project: if `$(git rev-parse --git-path project-workflow/closing)` exists, it is an interrupted close the CLI no longer resumes (done when it does not exist).
+  - Each open feature with a delta: run `check-delta <id>`; if it fails only on structure (translated operation or metadata headings, a spec heading without backticks, a requirement heading without ` — title`), rewrite the format of `feature.md` without touching requirement text or scenarios (done when `check-delta` passes or fails only because of a spec).
+  - Each `specified` feature: done when `revision <id>` returns `confirmed: true`; otherwise `select flow` sends it back to the proposal approval.
+- Ask: re-approval of each `specified` feature without a valid stamp; what to do with an interrupted old close (finish it by hand or discard it); spec fixes `check-delta` asks for, made through a feature or `spec-baseline`, never by editing `docs/specs/` directly.
+
+## 0.2.2
+
+- Released: 2026-11-18
+- Changes: `init.sh` only runs non-blocking checks; the branch that started the app (`RUN_START_COMMAND`) was removed, and the standard gate runs `init.sh` as it is.
+- Automatic: `init-start-command`
+- Steps:
+  - Project: if `init.sh` still mentions `RUN_START_COMMAND` (a variant the automatic step did not match), remove the block that starts the app and keep the checks (done when it does not mention it).
 - Ask: none

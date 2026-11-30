@@ -715,7 +715,7 @@ def harness_agents(summary, language):
 ## Flujo de trabajo
 
 - Usa `docs/features/feature_list.json` como índice y fuente de estados. Los contratos, planes y registros viven en `docs/features/<id>/`.
-- Trabaja en una feature a la vez. Usa `feature-flow` para seleccionar o reanudar una feature y registrar el progreso. Usa `feature-propose` para añadir trabajo al backlog.
+- Trabaja en una feature a la vez en cada checkout; el tablero de features las ejecuta en paralelo, cada una en su propio worktree. Usa `feature-flow` para seleccionar o reanudar una feature y registrar el progreso. Usa `feature-propose` para añadir trabajo al backlog.
 - `ENVIRONMENT.md` lista las herramientas obligatorias y opcionales y los problemas de entorno conocidos. Ejecuta `./init.sh` para las comprobaciones habituales. Sigue el plan y registra evidencias en `progress.md`.
 - Tras la validación independiente y las aprobaciones aplicables, `feature-flow` actualiza las specs y archiva la feature.
 """
@@ -1166,9 +1166,12 @@ def record_version(version):
         output.write(json.dumps({"version": version}, indent=2) + "\n")
 
 
-def pending_migrations():
+def pending_migrations(start=None):
+    """Entries newer than the recorded version, or than `start` for a project with no record."""
     entries = migrations()
-    recorded = recorded_version()
+    if start:
+        require(re.fullmatch(r"\d+\.\d+\.\d+", start), f"Invalid version: {start}")
+    recorded = start or recorded_version()
     pending = [entry for entry in entries if recorded is None or version_key(entry["version"]) > version_key(recorded)]
     return entries[0]["version"], recorded, list(reversed(pending))
 
@@ -1193,13 +1196,59 @@ def open_features():
     return [item for item in found if item["worktree"] != main or item["id"] not in elsewhere]
 
 
+def rewrite(path, change):
+    """Apply a text change to a project file only when it changes something."""
+    text = read_text(safe_path(path))
+    if text is None:
+        return
+    updated = change(text)
+    if updated != text:
+        with Path(path).open("w", encoding="utf-8", newline="") as output:
+            output.write(updated)
+
+
+def open_feature_files(name):
+    """A file of every open feature in this checkout, read from the raw index so old entries still load."""
+    try:
+        items = json.loads(INDEX.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    return [FEATURES / item["id"] / name for item in items if item.get("status") != "done" and re.fullmatch(SLUG, str(item.get("id", "")))]
+
+
+def single_verdict(text):
+    lines = re.findall(r"^[ \t]*[-*][ \t]*\**Verdict:?\**:?[ \t]*.*$", text, re.M)
+    if len(lines) != 1:
+        return text
+    value = re.search(r"\b(accept|revise|polish|block)\b", lines[0], re.I)
+    return text.replace(lines[0], f"- Verdict: {value[1].lower()}") if value else text
+
+
+AGENTS_BULLETS = {
+    "- Work on one feature at a time. Use `feature-flow`":
+        "- Work on one feature at a time in each checkout; the feature board runs features in parallel, each in its own worktree. Use `feature-flow`",
+    "- Trabaja en una feature a la vez. Usa `feature-flow`":
+        "- Trabaja en una feature a la vez en cada checkout; el tablero de features las ejecuta en paralelo, cada una en su propio worktree. Usa `feature-flow`",
+}
+
+
+def migrate_agents_bullet(text):
+    for old, new in AGENTS_BULLETS.items():
+        text = text.replace(old, new)
+    return text
+
+
 AUTOMATIC = {
     "environment-skeleton": lambda: None if ENVIRONMENT.exists() else make_file(ENVIRONMENT, ENVIRONMENT_SKELETON),
+    "init-start-command": lambda: rewrite("init.sh", lambda text: re.sub(
+        r'^if \[ "\$\{RUN_START_COMMAND:-0\}" = "1" \]; then\r?\n[ \t]*exec \$START_CMD\r?\nfi\r?\n?', "", text, flags=re.M)),
+    "agents-one-feature-per-checkout": lambda: rewrite("AGENTS.md", migrate_agents_bullet),
+    "validation-verdict-line": lambda: [rewrite(path, single_verdict) for path in open_feature_files("validation.md")],
 }
 
 
 def migrate(args):
-    installed, recorded, pending = pending_migrations()
+    installed, recorded, pending = pending_migrations(args.start)
     if args.record:
         record_version(installed)
         return {"recorded": installed}
@@ -1244,6 +1293,7 @@ def cli():
     mode = command.add_mutually_exclusive_group()
     mode.add_argument("--apply", action="store_true", help="run the automatic steps of the pending migrations")
     mode.add_argument("--record", action="store_true", help="record the installed skills version as migrated")
+    command.add_argument("--from", dest="start", help="version the project was set up or last migrated with, when it has no record")
     command.set_defaults(run=migrate)
 
     command = commands.add_parser("check-index")

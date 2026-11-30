@@ -33,13 +33,13 @@ All paths are relative to the repository root.
 
 ### 1. Check
 
-Run the installed [workflow.py](../feature-flow/scripts/workflow.py) from the main checkout: `migrate`. It returns the `installed` and `recorded` versions, the `pending` versions with their entries, and the open `features` with the worktree that holds each one (a feature on the feature board lives in its own worktree). Without a record every entry is pending: each step says how to tell it is already done.
+Run the installed [workflow.py](../feature-flow/scripts/workflow.py) from the main checkout: `migrate`. It returns the `installed` and `recorded` versions, the `pending` versions with their entries, and the open `features` with the worktree that holds each one (a feature on the feature board lives in its own worktree). Without a record (a project set up before 0.10.0), estimate the version it uses: take the date of the latest commit that changed its workflow files (`git log -1 --format=%ad --date=short -- docs/features AGENTS.md init.sh`) and pick the newest entry released before that day (several versions can share a day, so the estimate errs on the old side). Confirm it with the user in the dialog, offering that version and "desde el principio" (every entry, which is safe but slower), and pass it as `migrate --from <version>` to every later `migrate` call. Each step says how to tell it is already done, so an estimate that is too old only costs time.
 
 If nothing is pending, say so and stop. Start from a clean worktree in the main checkout. If the feature board is running, ask the user to stop it (`feature-board` `stop`) before migrating features in its worktrees, and to reopen it afterwards.
 
 ### 2. Automatic Steps
 
-Run `migrate --apply` in the main checkout. It runs the CLI steps the pending entries name under `Automatic` and skips those already done.
+Run `migrate --apply` in the main checkout, and `migrate --apply --root <worktree> --from <version>` in each feature worktree the check reported, with the version the main checkout started from. It runs the CLI steps the pending entries name under `Automatic`, oldest first, and leaves files already migrated unchanged; steps on feature files act on the open features of that checkout.
 
 ### 3. Project Steps
 
