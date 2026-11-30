@@ -276,7 +276,7 @@
       "strong": {
         "codex": {
           "model": "gpt-6.2-sol",
-          "effort": "high"
+          "effort": "medium"
         },
         "claude": {
           "model": "opus",
@@ -290,7 +290,7 @@
         },
         "claude": {
           "model": "sonnet",
-          "effort": "high"
+          "effort": "medium"
         }
       },
       "visual": {

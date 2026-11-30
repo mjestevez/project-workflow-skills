@@ -795,7 +795,7 @@ class BoardTest(BoardCase):
 
         with patch.object(board_module, "execute", side_effect=fake):
             self.board.role(state, "planner", "Plan it.", "plan", "Prepara", profile="strong")
-            self.assertEqual(self.board.model_view["example"], "gpt-6.2-sol · high")
+            self.assertEqual(self.board.model_view["example"], "gpt-6.2-sol · medium")
             self.board.role(state, "planner", "Replan it.", "delta", "Revisa")
             self.board.role(state, "validator", "Recheck it.", "validacion", "Revalida", profile="light")
             self.board.role(state, "validator", "Validate it.", "validacion", "Valida")
@@ -807,8 +807,8 @@ class BoardTest(BoardCase):
             self.board.args.executor = "claude"
             self.board.role(state, "prototyper", "Draw it.", "prototipo", "Prepara")
         self.assertEqual(models, [
-            ("planner", None, {"model": "gpt-6.2-sol", "effort": "high"}),
-            ("planner", "session-1", {"model": "gpt-6.2-sol", "effort": "high"}),
+            ("planner", None, {"model": "gpt-6.2-sol", "effort": "medium"}),
+            ("planner", "session-1", {"model": "gpt-6.2-sol", "effort": "medium"}),
             ("validator", None, {"model": "gpt-6-luna", "effort": "medium"}),
             ("validator", None, {"model": "gpt-6.2-sol", "effort": "medium"}),
             ("visual", None, {"model": "gpt-6.1-terra", "effort": "medium"}),
