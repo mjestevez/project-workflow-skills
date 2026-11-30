@@ -46,7 +46,7 @@ A stage that fails goes to a diagnostician on its own, with no one pressing anyt
 
 ### Runtime and diagnostics
 
-The board supplies its Python interpreter and the resolved skill path to roles. Reopen the board after updating the installed workflow. For Project Workflow, set `PROJECT_WORKFLOW_REQUIRED_TOOLS` in the board's launch environment to the project's space-separated list of required executables, such as `node npm java`. When `init.sh` exists, preflight also checks that Bash can start. On Windows it can fall back to Git Bash beside the resolved Git installation.
+The board supplies its Python interpreter and the resolved skill path to roles. Reopen the board after updating the installed workflow. For Project Workflow, preflight checks the Required tools and minimum versions listed in the project's `ENVIRONMENT.md` and blocks the stage with what is missing or too old. Without that file it falls back to `PROJECT_WORKFLOW_REQUIRED_TOOLS` in the board's launch environment, a space-separated list of required executables such as `node npm java`. When `init.sh` exists, preflight also checks that Bash can start. On Windows it can fall back to Git Bash beside the resolved Git installation.
 
 Codex has a short grace period to exit once its structured result is available. If the process still hangs, the board stops it and can apply the validated result. A timeout without a usable result leaves the step pending for retry. Beside the executor stream, `<id>.agent.metrics.jsonl` records action starts, process exit, answer timestamps, transition times and gate fingerprints. Codex entries include the CLI-reported usage and completed tool call counts. The activity and quota history provide the context for approvals and pauses.
 

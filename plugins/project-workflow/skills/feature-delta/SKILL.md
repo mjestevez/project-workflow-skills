@@ -135,7 +135,7 @@ Create or update `docs/features/<id>/plan.md` using `references/feature-template
 
 For a visual feature, use the Visual Design Impact section to list the affected screens and states and how to run them for the visual review, and point to the prototype, already built, as the visual target instead of redesigning it. When revising an open feature at the orchestrator’s explicit request, incorporate the requested changes into the delta, summary and plan.
 
-For web layout changes, put risks the implementer can measure in the verification table. Use the supported widths near layout breakpoints, text enlargement and relevant default or transient states. Where applicable, check the full primary action clears fixed navigation, date and time values stay legible, and loading text meets the contrast target.
+For web layout changes, put risks the implementer can measure in the verification table. Use the supported widths near layout breakpoints, text enlargement and relevant default or transient states. Where applicable, check the full primary action clears fixed navigation, date and time values stay legible, and loading text meets the contrast target. Give each of these rows its trigger: layout checks for the screens whose layout changes, contrast only when colors, tokens, palette or theme change.
 
 Keep it operational. A good default target is 80-200 lines.
 
@@ -148,12 +148,12 @@ Keep it operational. A good default target is 80-200 lines.
 
 Before finishing, check:
 
-- Run `check-delta <id>` to verify that it can be merged. Ensure modified requirements carry their full new text. If it warns about the plan size, trim `plan.md` as the template describes.
+- Run `check-delta <id>` to verify that it can be merged. Ensure modified requirements carry their full new text. If it warns about the plan or a phase size, trim `plan.md` or split the phase as the template describes.
 - Every added or modified requirement has scenarios, and every scenario maps to at least one verification step in the plan.
 - The client summary matches the delta and has no technical terms.
 - A future implementer knows exactly what to build without reading this chat; a future validator can decide pass/fail from the acceptance criteria.
 - The plan names concrete files or directories where possible, and says so when paths are provisional (pre-bootstrap).
-- Phases are ordered by dependency, each with executable tasks and a "Done when" check; a small feature has one phase.
+- Phases are ordered by dependency and sized for one session as the template describes (one area, at most six tasks), each with executable tasks, the verification rows it closes and a "Done when" check; a small feature has one phase.
 - Verification uses commands or manual checks that exist in the repo today. If a persistent E2E command exists and the feature changes user-visible behavior, auth, routing or API flows, the plan adds or updates focused E2E coverage or justifies why not.
 - For `init.sh`, the plan states what it must do; the default rule is that it runs non-blocking startup/verification checks and never starts long-running servers.
 - Non-goals prevent scope creep, and unknowns are explicit.

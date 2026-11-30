@@ -13,6 +13,7 @@ All paths are relative to the repository root.
 | `docs/features/feature_list.json` | Only the selected entry's `status`, with `status <id> <status> --role implementer` | `specified` → `in_progress` → `implemented` / `blocked`. |
 | `AGENTS.md` | Rarely | Only if the agent workflow, startup path, verification path or repo-wide rules change. Keep it short. |
 | `ARCHITECTURE.md` | Yes | Create/update when layers, runtime surfaces, dependency direction, adapters or architectural boundaries are established or changed. |
+| `ENVIRONMENT.md` | Yes | Add a tool the feature needs, or a new environment problem and its fix. Never host-specific paths: the preflight resolves them. |
 | `CONSTRAINTS.md` | Yes | Create/update when a durable MUST / MUST NOT rule appears that future agents must obey, with a short reason. |
 
 Functional behavior never goes into `ARCHITECTURE.md` or `CONSTRAINTS.md`: it reaches `docs/specs/` through the delta. Do not create docs just to look complete.
@@ -37,8 +38,8 @@ One per session, newest last. `log <id> --title "<short goal>"` writes the headi
   | Scenario / criterion | Check | Result |
   |---|---|---|
   | `ABC-003` — [scenario] | [test / command / manual] | pass / fail / not run (why) |
-- Standard gate: `./init.sh` — [result]
-- Evidence: [test names, command output, screenshots]
+- Standard gate: `gate <id>` — [result, or "run by the board"]
+- Evidence: [commands, test names and pass/fail counts; no pasted command output]
 - Decisions or deviations: [plan or delta changes and why]
 - Blockers: [none / blocker]
 - Next step: [the exact next action]

@@ -16,6 +16,8 @@ from pathlib import Path
 BACKGROUND_FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 FEATURES = Path("docs/features")
 INDEX = FEATURES / "feature_list.json"
+ENVIRONMENT = Path("ENVIRONMENT.md")
+ENVIRONMENT_SECTIONS = {"required": {"required", "obligatorio"}, "optional": {"optional", "opcional"}}
 SPECS = Path("docs/specs")
 # Review-only artifacts: the prototype and the screenshots die when the feature closes.
 REVIEW_ONLY = {"prototype", "screenshots"}
@@ -24,6 +26,8 @@ SCORE = re.compile(r"(?m)^\s*-\s*Score:\s*(\d{1,2})\s*/\s*10\s*$")
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 REQUIREMENT = r"[A-Z][A-Z0-9]*-\d{3,}"
 PLAN_LINES = 120
+PHASE_TASKS = 6
+PHASES = 4
 # progress.md lines that keep the contract confirmed: the user's approval, or a planner amendment of an
 # approved delta that does not change the agreed behavior.
 APPROVED = "Client summary approved"
@@ -358,10 +362,31 @@ def check_delta(args):
     require(args.id, "Supply a feature ID or --next-id PREFIX")
     reviewed, fingerprint = review_delta(args.id)
     result = {"revision": fingerprint, "specs": {name: list(changes) for name, (_, _, _, changes) in reviewed.items()}}
-    lines = len((read_text(safe_path(feature_path(args.id) / "plan.md")) or "").splitlines())
+    plan = read_text(safe_path(feature_path(args.id) / "plan.md")) or ""
+    warnings = phase_warnings(plan)
+    lines = len(plan.splitlines())
     if lines > PLAN_LINES:
-        result["warnings"] = [f"plan.md has {lines} lines; every role reads it, keep it near {PLAN_LINES}"]
+        warnings.insert(0, f"plan.md has {lines} lines; every role reads it, keep it near {PLAN_LINES}")
+    if warnings:
+        result["warnings"] = warnings
     return result
+
+
+def phase_warnings(plan):
+    """Phases too big for one implementer session: too many tasks, or too many phases."""
+    section = [part for part in sections(plan, 2)
+               if part[0].casefold() in {"implementation phases", "fases de implementación"}]
+    if not section:
+        return []
+    _, _, body, end = section[0]
+    text = plan[body:end]
+    phases = sections(text, 3)
+    warnings = [f"{title} has {tasks} tasks; split it to keep each phase near {PHASE_TASKS} tasks and one area"
+                for title, _, start, stop in phases
+                if (tasks := len(re.findall(r"^\s*[-*] \[[ xX]\]", text[start:stop], re.M))) > PHASE_TASKS]
+    if len(phases) > PHASES:
+        warnings.append(f"plan.md has {len(phases)} phases; more than {PHASES} means the feature should be split")
+    return warnings
 
 
 def images(folder):
@@ -590,6 +615,17 @@ def spec_context(text, changed):
     return "\n\n".join(part for part in (head, "\n".join(body).strip(), tail) if part)
 
 
+def environment_context():
+    """ENVIRONMENT.md and what this host has of it, so roles do not rediscover the toolchain."""
+    host = environment()
+    describe = lambda item: f"{item['tool']} {item.get('version') or ''} ({item['path']})".replace("  ", " ")
+    lines = [read_text(safe_path(ENVIRONMENT)) or "ENVIRONMENT.md: missing", "", "## This host",
+             f"- Present: {', '.join(map(describe, host['present'])) or 'none'}",
+             f"- Required but missing or old: {', '.join([*host['missing'], *(describe(item) for item in host['outdated'])]) or 'none'}",
+             f"- Optional missing: {', '.join(host['optional_missing']) or 'none'}"]
+    return "\n".join(lines).strip()
+
+
 def context(args):
     folder = feature_path(args.id)
     skipped = CONTEXT_SKIPPED[args.role]
@@ -616,7 +652,8 @@ def context(args):
                 touched = {ident for ident, (operation, _) in changes.items() if operation != "added"}
                 blocks.append((Path(name), spec_context(spec, touched)))
                 notes.append(f"{name}: unchanged requirements as headings only")
-    header = [f"# Context — {args.id} ({args.role})", ""]
+    blocks.append((ENVIRONMENT, environment_context()))
+    header =[f"# Context — {args.id} ({args.role})", ""]
     if notes:
         header += ["Reduced for this role; read the full file when you need an omitted part:",
                    *[f"- {note}" for note in notes], ""]
@@ -673,7 +710,7 @@ def harness_agents(summary, language):
 
 - Usa `docs/features/feature_list.json` como índice y fuente de estados. Los contratos, planes y registros viven en `docs/features/<id>/`.
 - Trabaja en una feature a la vez. Usa `feature-flow` para seleccionar o reanudar una feature y registrar el progreso. Usa `feature-propose` para añadir trabajo al backlog.
-- Ejecuta `./init.sh` para las comprobaciones habituales. Sigue el plan y registra evidencias en `progress.md`.
+- `ENVIRONMENT.md` lista las herramientas obligatorias y opcionales y los problemas de entorno conocidos. Ejecuta `./init.sh` para las comprobaciones habituales. Sigue el plan y registra evidencias en `progress.md`.
 - Tras la validación independiente y las aprobaciones aplicables, `feature-flow` actualiza las specs y archiva la feature.
 """
     return f"""# Project Agent Instructions
@@ -688,7 +725,7 @@ def harness_agents(summary, language):
 
 - Use `docs/features/feature_list.json` for the index and statuses. Contracts, plans and session logs live in `docs/features/<id>/`.
 - Work on one feature at a time in each checkout; the feature board runs features in parallel, each in its own worktree. Use `feature-flow` to select or resume a feature and record progress. Use `feature-propose` to add work to the backlog.
-- Run `./init.sh` for standard checks. Follow the plan and capture evidence in `progress.md`.
+- `ENVIRONMENT.md` lists the required and optional tools and known environment issues. Run `./init.sh` for standard checks. Follow the plan and capture evidence in `progress.md`.
 - After independent validation and applicable approvals, `feature-flow` updates the specs and archives the feature.
 """
 
@@ -961,6 +998,64 @@ def resolved_tool(name):
     return tool
 
 
+def environment_tools(text):
+    """Tools listed in ENVIRONMENT.md: `tool`, an optional `>= version` and an optional `check command`."""
+    tools = {kind: [] for kind in ENVIRONMENT_SECTIONS}
+    for title, _, body, end in sections(text, 2):
+        kind = next((kind for kind, names in ENVIRONMENT_SECTIONS.items() if title.casefold() in names), None)
+        if not kind:
+            continue
+        for item in re.findall(r"^[-*]\s+(.+)$", text[body:end], re.M):
+            code = re.findall(r"`([^`]+)`", item)
+            if not code:
+                continue
+            minimum = re.search(r"(?:>=|≥)\s*v?(\d+(?:\.\d+)*)", item)
+            tools[kind].append({"tool": code[0], "minimum": minimum[1] if minimum else None,
+                                "check": code[1] if len(code) > 1 else f"{code[0]} --version"})
+    return tools
+
+
+def tool_version(check):
+    command = check.split()
+    path = resolved_tool(command[0])
+    try:
+        result = subprocess.run([path, *command[1:]], capture_output=True, encoding="utf-8", errors="replace",
+                                timeout=15, creationflags=BACKGROUND_FLAGS)
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    found = re.search(r"\d+(?:\.\d+)*", result.stdout + result.stderr)
+    return found[0] if found else None
+
+
+def environment():
+    """This host against ENVIRONMENT.md: what is present, what is missing and what is required but missing or old."""
+    text = read_text(safe_path(ENVIRONMENT))
+    if text is None:
+        tools = {"required": [{"tool": tool, "minimum": None, "check": None}
+                              for tool in os.environ.get("PROJECT_WORKFLOW_REQUIRED_TOOLS", "").split()],
+                 "optional": []}
+    else:
+        tools = environment_tools(text)
+    host = {"source": str(ENVIRONMENT) if text is not None else "PROJECT_WORKFLOW_REQUIRED_TOOLS",
+            "present": [], "missing": [], "outdated": [], "optional_missing": []}
+    for kind, items in tools.items():
+        for item in items:
+            path = resolved_tool(item["tool"].split()[0])
+            if not path:
+                host["missing" if kind == "required" else "optional_missing"].append(item["tool"])
+                continue
+            found = {"tool": item["tool"], "path": path}
+            if item["minimum"]:
+                version = tool_version(item["check"])
+                found["version"] = version
+                as_tuple = lambda value: tuple(int(part) for part in value.split("."))
+                if kind == "required" and (not version or as_tuple(version) < as_tuple(item["minimum"])):
+                    host["outdated"].append({**found, "version": version or "desconocida", "minimum": item["minimum"]})
+                    continue
+            host["present"].append(found)
+    return host
+
+
 def gate_bash():
     candidates = [resolved_tool("bash")]
     if os.name == "nt":
@@ -994,11 +1089,12 @@ def gate(args):
     """Run ./init.sh once per code tree; later calls on the same tree reuse the recorded result."""
     script = Path("init.sh")
     if args.preflight:
-        tools = os.environ.get("PROJECT_WORKFLOW_REQUIRED_TOOLS", "").split()
-        missing = [tool for tool in tools if not resolved_tool(tool)]
+        host = environment()
+        missing = [*host["missing"], *(f"{item['tool']} {item['version']} (requiere {item['minimum']})" for item in host["outdated"])]
         if script.is_file() and not gate_bash():
             missing.append("Bash (Git Bash o WSL operativo)")
-        return {"passed": not missing, "details": "Herramientas requeridas ausentes: " + ", ".join(missing) if missing else ""}
+        return {"passed": not missing, "environment": host,
+                "details": "Herramientas requeridas ausentes o antiguas: " + ", ".join(missing) if missing else ""}
     tree = code_tree()
     store = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) / "workflow-gate" / f"{tree}.json"
     if not args.fresh and store.is_file():

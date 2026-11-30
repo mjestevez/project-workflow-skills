@@ -53,6 +53,29 @@ class WorkflowTest(unittest.TestCase):
         self.assertFalse(result["passed"])
         self.assertIn("missing-project-workflow-test-tool", result["details"])
 
+    def test_preflight_and_context_read_the_project_environment(self):
+        python = Path(sys.executable).name
+        (self.root / "ENVIRONMENT.md").write_text(
+            "# Environment\n\n## Required\n\n"
+            f"- `{python}` >= 3.0 — check: `{python} --version`\n- `{python}` >= 99 — too new\n"
+            "- `missing-workflow-test-tool`\n\n## Optional\n\n- `missing-optional-test-tool` — E2E in WebKit\n\n"
+            "## Known Issues\n\n- `init.sh` needs LF endings.\n", encoding="utf-8")
+        env = {**os.environ, "PATH": f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}",
+               "PROJECT_WORKFLOW_REQUIRED_TOOLS": "ignored-when-environment-exists"}
+        result = self.run_cli("gate", "example", "--preflight", env=env)
+        host = result["environment"]
+        self.assertFalse(result["passed"])
+        self.assertEqual(host["missing"], ["missing-workflow-test-tool"])
+        self.assertEqual([item["minimum"] for item in host["outdated"]], ["99"])
+        self.assertEqual([item["tool"] for item in host["present"]], [python])
+        self.assertEqual(host["optional_missing"], ["missing-optional-test-tool"])
+        self.assertNotIn("ignored-when-environment-exists", result["details"])
+        self.plan()
+        context = subprocess.run([sys.executable, str(CLI), "--root", str(self.root), "context", "example",
+                                  "--role", "implementer"], capture_output=True, encoding="utf-8", check=True, env=env).stdout
+        self.assertIn("init.sh` needs LF endings", context)
+        self.assertIn("- Optional missing: missing-optional-test-tool", context)
+
     def test_gate_reuses_evidence_for_the_same_code_tree(self):
         env = {**os.environ, "PROJECT_WORKFLOW_REQUIRED_TOOLS": ""}
         (self.root / "init.sh").write_bytes(b"#!/usr/bin/env bash\nexit 0\n")
@@ -175,6 +198,19 @@ class WorkflowTest(unittest.TestCase):
         self.assertNotIn("Phase 1", validator)
         self.assertIn("omitted Technical Approach, Implementation Phases", validator)
         self.assertIn("## Verification Plan", validator)
+
+    def test_check_delta_warns_about_oversized_phases(self):
+        self.plan()
+        self.assertNotIn("warnings", self.run_cli("check-delta", "example"))
+        tasks = "".join(f"- [ ] Task {n}\n" for n in range(7))
+        phases = "".join(f"### Phase {n} — Part\n\n- [ ] Task\n\n" for n in range(2, 6))
+        (self.folder / "plan.md").write_text(
+            f"# Plan\n\n## Implementation Phases\n\n### Phase 1 — Backend and web\n\n{tasks}\n{phases}"
+            "## Verification Plan\n\n- `./init.sh`\n", encoding="utf-8")
+        warnings = self.run_cli("check-delta", "example")["warnings"]
+        self.assertEqual(len(warnings), 2, warnings)
+        self.assertIn("Phase 1 — Backend and web has 7 tasks", warnings[0])
+        self.assertIn("5 phases", warnings[1])
 
     def test_log_appends_a_dated_entry(self):
         entry = self.folder / "entry.md"

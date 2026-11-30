@@ -158,6 +158,7 @@ If UI is involved, follow `DESIGN.md` and list the feature-specific visual state
 - `AGENTS.md`: update/not needed — [reason]
 - `ARCHITECTURE.md`: create/update/not needed — [reason]
 - `CONSTRAINTS.md`: create/update/not needed — [reason]
+- `ENVIRONMENT.md`: update/not needed — [new required or optional tools]
 - Other docs: [path or none] — [reason]
 
 Rules:
@@ -166,6 +167,7 @@ Rules:
 - Update `AGENTS.md` only when the agent workflow, startup path or repo-wide rules change.
 - Create or update `ARCHITECTURE.md` when the feature establishes or changes layers, runtime surfaces, dependency direction, adapters or other architectural boundaries.
 - Create or update `CONSTRAINTS.md` when the feature introduces a durable MUST / MUST NOT rule for future agents.
+- Update `ENVIRONMENT.md` when the feature needs a tool, runtime or browser the project does not list yet; the user installs it before implementation.
 
 ## Implementation Phases
 
@@ -173,14 +175,16 @@ Rules:
 
 - [ ] [Small executable task.]
 - [ ] [Small executable task.]
+- Verifies: [verification rows this phase closes, by ID].
 - Done when: [checks that pass at the end of this phase].
 
 ### Phase 2 — [goal]
 
 - [ ] [Small executable task.]
+- Verifies: [verification rows this phase closes, by ID].
 - Done when: [checks that pass at the end of this phase].
 
-One phase for a small feature. Each phase runs in its own implementer session on the feature board, so split only when the work spans areas (for example backend, then app) or would not fit one session: two to four phases, ordered by dependency, each leaving the repo building and its tests passing.
+One phase for a small feature. Each phase runs in its own implementer session, so size it to fit one: one area (for example backend, then web), about two requirements, ten files and six tasks at most. Split anything larger into two to four phases, ordered by dependency, each leaving the repo building and its tests passing. A feature that needs more than four phases is too big: propose a split.
 
 ## Verification Plan
 
@@ -188,7 +192,7 @@ One phase for a small feature. Each phase runs in its own implementer session on
 |---|---|---|
 | `[ABC]-00N` — [scenario name] | [test name / command / manual check] | [result] |
 
-One row per scenario or criterion, referenced by ID: the scenario text stays in `feature.md`.
+One row per scenario or criterion, referenced by ID: the scenario text stays in `feature.md`. A visual or layout row names the change that triggers it (layout of a screen, color tokens, palette or theme); the implementer skips it when the diff does not touch that trigger.
 
 - Standard gate: `./init.sh` [and any other command].
 - E2E: [command and specs to add or update, or why not needed].
@@ -199,7 +203,7 @@ For `init.sh`: it runs non-blocking startup/verification checks, never starts lo
 
 Record in `progress.md`:
 
-- [Command output, test names, screenshots or manual results.]
+- [Commands, test names and pass/fail counts, or manual results; no pasted command output.]
 
 ## Validator Checklist
 

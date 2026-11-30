@@ -37,10 +37,10 @@ You are the implementer, not the spec writer and not the validator.
 
 1. `AGENTS.md`
 2. The selected entry from the CLI.
-3. `context <id> --role implementer` from the workflow CLI (`../feature-flow/scripts/workflow.py`): the delta, acceptance criteria, non-goals, the plan without its research, the last `progress.md` entry with earlier decisions, and the touched specs with unchanged requirements as headings. Read a full file only when you need an omitted part.
+3. `context <id> --role implementer` from the workflow CLI (`../feature-flow/scripts/workflow.py`): the delta, acceptance criteria, non-goals, the plan without its research, the last `progress.md` entry with earlier decisions, the touched specs with unchanged requirements as headings, and `ENVIRONMENT.md` with what this host has of it. Read a full file only when you need an omitted part.
 4. Other specs in the feature's `areas` only when the change may affect their behavior
 5. Durable docs if present and relevant: `ARCHITECTURE.md`, `CONSTRAINTS.md`, `DESIGN.md` when the feature has UI
-6. Application files named in the plan
+6. Application files named in the plan. Locate what you need with search (`rg`, `grep`) and read only the relevant ranges; read a whole file only when it is short or you will change most of it. Do not reread a file you already read unless it changed since: work from the diff.
 
 ## Select The Feature
 
@@ -59,6 +59,8 @@ From `feature.md` and `plan.md`, identify the delta (requirements added, modifie
 When resuming, start from the "Next step" of the last `progress.md` entry. For a visual feature, build the screens to match the approved prototype in `docs/features/<id>/prototype/` and the plan's visual decisions. A repair brief from the visual validator lists findings with their screen, state and size: fix each one. Leave every screen and state reproducible and record the run command, route, setup and data in `progress.md`, so the visual validator can capture them. Do not take screenshots: the visual validator does.
 
 If the contract is too vague to implement, stop with a concise blocker and recommend revising it with `feature-delta`.
+
+Take the environment as ready: use the tools and fixes in `ENVIRONMENT.md` and the paths the context reports for this host instead of searching for them. Do not install or download toolchains, runtimes or browsers. If a required tool is missing or too old, or the feature needs a new one, add it to `ENVIRONMENT.md` and stop with outcome `blocked`, naming what the user must install. An optional tool that is missing turns its checks into `not run (missing <tool>)`. When you find and solve a new environment problem (line endings, a path, a flag), record the problem and its fix under Known Issues in `ENVIRONMENT.md`, not in `progress.md`, and prefer fixing it in the repository (for example `.gitattributes`) over working around it.
 
 ### 2. Set Feature State
 
@@ -86,7 +88,16 @@ If implementation shows that the delta or the plan cannot be followed as written
 
 ### 5. Self-Verify
 
-Run the plan's verification table. Start with the scenarios in the repair brief and the paths affected by the change. Reuse recorded evidence for unaffected scenarios. For visual changes, exercise the relevant viewport widths and UI states and measure visibility, clipping and contrast before handing off. On the board, its gate runs after you return. In a standalone implementation, run `gate <id>` last after the final code change. Every scenario of the delta must have a result. If a required check cannot run, record exactly why and what is missing.
+Verify at two levels:
+
+- **While working**, run only the narrowest check that covers what you just changed: the affected test file or spec, filtered by test name, with one browser engine and one viewport width. Do not run the whole verification table, the full E2E suite or `./init.sh` inside the edit loop.
+- **At the end of the phase or repair**, once, after the last code change, run the verification rows that this phase covers (its "Verifies" line), starting with the scenarios in the repair brief and the paths affected by the change. Reuse recorded evidence for unaffected scenarios. When a check fails, fix it and rerun only that check until it passes, then its row once.
+
+Run a check only when the diff can affect it. For visual changes, check widths, text enlargement and clipping only on screens whose layout changed, and contrast only when colors, tokens, palette or theme changed; record the others as `not run (unaffected: <reason>)`. The visual validator measures the screens afterwards: you only make sure nothing obvious is broken before handing off.
+
+On the board, do not run `./init.sh`: the board's gate runs it after you return. In a standalone implementation, run `gate <id>` last after the final code change. Every scenario of the delta must have a result. If a required check cannot run, record exactly why and what is missing.
+
+Send the output of builds, tests and E2E runs to a log file in the system temporary directory, never into the session, and read only the exit code, the summary and the failures: for example `<command> > "$log" 2>&1; echo "exit $?"; tail -n 30 "$log"`, then `grep` the failing tests with a few lines of context. Prefer quiet or summary reporters where the tool has them (Playwright `--reporter=line`, Gradle `-q --console=plain`). Everything printed stays in the context of every later call.
 
 Use the strongest applicable levels available today:
 

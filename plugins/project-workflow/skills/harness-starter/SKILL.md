@@ -23,7 +23,7 @@ It owns the repo-level files and orchestrates the rest:
 
 | Piece | Owner |
 |---|---|
-| `AGENTS.md`, `CLAUDE.md` symlink, `init.sh`, empty `docs/features/feature_list.json` | this skill |
+| `AGENTS.md`, `CLAUDE.md` symlink, `init.sh`, `ENVIRONMENT.md`, empty `docs/features/feature_list.json` | this skill |
 | `docs/specs/<area>.md` | `spec-baseline` |
 | Initial backlog in `feature_list.json` and `docs/features/<id>/` | `feature-propose` (new projects only) |
 
@@ -42,7 +42,7 @@ All paths are relative to the repository root.
 
 - Do not implement product code, initialize frameworks, install dependencies or modify application source.
 - Do not reopen product discovery unless the discovery docs are missing (new project) or contradictory enough to block the harness.
-- This skill itself writes only `AGENTS.md`, the `CLAUDE.md` symlink, `init.sh` and `docs/features/feature_list.json` (as `[]` when it does not exist). Everything else is written by the delegated skills.
+- This skill itself writes only `AGENTS.md`, the `CLAUDE.md` symlink, `init.sh`, `ENVIRONMENT.md` and `docs/features/feature_list.json` (as `[]` when it does not exist). Everything else is written by the delegated skills.
 - `AGENTS.md` is the single source of truth for agent instructions; `CLAUDE.md` is always a symlink to it, never a separate file.
 - Do not create a root `PROGRESS.md`, `ARCHITECTURE.md`, implementation plans or extra docs unless the user explicitly asks after this skill finishes.
 - Keep `AGENTS.md` short and routing-oriented. It is a landing page, not an encyclopedia.
@@ -71,6 +71,7 @@ Run `python3` with the installed [workflow.py](../feature-flow/scripts/workflow.
 - Run `scaffold harness --summary "<project summary>" --language es|en`, or supply a prepared document with `--agents <file>` for other languages or project-specific instructions. Merge any existing agent instructions separately.
 - Pass `--pre-bootstrap` for a new project or `--init <file>` with the repository's existing non-blocking verification commands. Supply an init file for languages other than Spanish or English.
 - The CLI fills missing files and creates the relative `CLAUDE.md` link. Reconcile an existing regular `CLAUDE.md` using step 2 before running it.
+- Write or update `ENVIRONMENT.md` from the manifests, scripts and CI config found in step 2, with three sections: `## Required` (one item per tool the checks need: `` `tool` >= version — check: `tool --version` ``), `## Optional` (tools that enable extra checks, and what is lost without them) and `## Known Issues` (environment problems and their fix). Keep host-specific paths out: the preflight (`gate --preflight`) resolves them on each host and reports what is present, missing or too old.
 
 ### 4. Delegate The Specs
 
@@ -92,6 +93,7 @@ Before finishing, verify:
 - `CLAUDE.md` is a symlink to `AGENTS.md` (`ls -l CLAUDE.md`).
 - `init.sh` is executable (or tell the user to run `chmod +x init.sh`) and contains only real commands.
 - `docs/features/feature_list.json` is valid JSON.
+- `gate --preflight` lists every tool of `ENVIRONMENT.md` as present on this host, or the user knows what to install.
 - The delegated skills passed their own quality gates.
 - No extra files were created.
 
