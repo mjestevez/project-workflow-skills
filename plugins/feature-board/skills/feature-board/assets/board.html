@@ -353,9 +353,17 @@ function renderBoard() {
       <div class="lane">${items.map(chip).join("")}${forks.map(([f, b]) => branchChip(f, b)).join("")}</div></section>`;
   };
   const row = branches.length ? 2 : 1;
-  $("track").innerHTML = columns.map((group, i) => `<div class="col${group.length > 1 ? " stack" : ""}" style="grid-column: ${i * 2 + 1} / span 2; grid-row: ${row}">${group.map(section).join("")}</div>`).join("")
+  const html = columns.map((group, i) => `<div class="col${group.length > 1 ? " stack" : ""}" style="grid-column: ${i * 2 + 1} / span 2; grid-row: ${row}">${group.map(section).join("")}</div>`).join("")
     + branches.map((node) => `<div class="branch${node.branch.tone ? " " + node.branch.tone : ""}" style="grid-column: ${at[node.branch.after] * 2 + 2} / span 2; grid-row: 1">${section(node)}</div>`).join("");
-  drawWires();
+  // The server pushes on every change, often just a running clock: leave the track alone then, so the wires and
+  // cards keep their animations instead of restarting each time; the timers already tick the clocks in place.
+  const key = html.replace(/(<span class="(?:clock|ago)"[^>]*>)[^<]*/g, "$1");
+  if (key !== renderBoard.key) {
+    renderBoard.key = key;
+    $("track").querySelectorAll(":scope > :not(.wires)").forEach((element) => element.remove());
+    $("track").insertAdjacentHTML("beforeend", html);
+    drawWires();
+  }
   const after = new Map();
   document.querySelectorAll(".chip").forEach((element) => {
     element.onclick = () => openPanel(element.dataset.id);
@@ -386,7 +394,6 @@ function renderBoard() {
 // joins them, with a dot where they part and where they meet.
 function drawWires() {
   const track = $("track");
-  track.querySelector(".wires")?.remove();
   // Keep the main lane on one axis: shift each column so its orb, or the middle of its parallel orbs, lines up.
   const groups = [...track.querySelectorAll(":scope > .col")];
   groups.forEach((group) => { group.style.marginTop = ""; });
@@ -420,7 +427,11 @@ function drawWires() {
     node.branch.from.forEach((id) => { if (orbs[id]) paths += `<path${tone} d="${elbow(orbs[id], orbs[node.id])}"/>`; });
     node.branch.to.forEach((id) => { if (orbs[id]) paths += `<path${tone} d="${elbow(orbs[node.id], orbs[id])}"/>`; });
   });
-  track.insertAdjacentHTML("afterbegin", `<svg class="wires" aria-hidden="true">${paths}${dots}</svg>`);
+  // Rewriting the same wires would restart their flow; only touch them when a path moved.
+  const wires = track.querySelector(".wires");
+  if (!wires) track.insertAdjacentHTML("afterbegin", `<svg class="wires" aria-hidden="true">${paths}${dots}</svg>`);
+  else if (wires.dataset.key !== paths + dots) wires.innerHTML = paths + dots;
+  track.querySelector(".wires").dataset.key = paths + dots;
 }
 new ResizeObserver(() => { if ($("track").children.length) drawWires(); }).observe($("track"));
 
