@@ -223,6 +223,29 @@ textarea:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 1px
 @keyframes f3 { 0%, 33.32% { opacity: 1; } 33.33%, 100% { opacity: 0; } }
 @keyframes f4 { 0%, 24.99% { opacity: 1; } 25%, 100% { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .buddy .f { opacity: 0 !important; } .buddy .f:first-child { opacity: 1 !important; } }
+/* The operator: a chat with the robot that fixes what blocks the board. */
+.bot-open { display: flex; align-items: center; gap: 8px; padding: 4px 12px 4px 6px; font-size: 13px; }
+.bot-open .buddy, .bot h2 .buddy { position: static; display: block; width: 26px; height: 26px; }
+.bot-open.busy { border-color: var(--cyan); color: var(--cyan); }
+.pill.maint { border-color: var(--amber); color: var(--amber); }
+.bot { z-index: 12; width: min(620px, 100vw); border-left-color: var(--cyan); }
+.bot h2 { display: flex; align-items: center; gap: 8px; }
+.bot .tools { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; padding: 10px 20px 0; font: 12px var(--mono); color: var(--muted); }
+.bot select { background: var(--panel-2); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 5px 8px; font: 13px var(--font); }
+.bot select.full { border-color: var(--red); color: var(--red); }
+.bot .tools .btn { padding: 5px 10px; font-size: 13px; margin-left: auto; }
+.bubble { max-width: 88%; margin: 0 0 12px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--line); font-size: 14px; line-height: 1.55; overflow-wrap: anywhere; }
+.bubble.user { margin-left: auto; background: rgba(46,242,255,.07); border-color: rgba(46,242,255,.35); white-space: pre-wrap; }
+.bubble.bot { background: var(--panel-2); }
+.bubble.bot p:first-child { margin-top: 0; } .bubble.bot p:last-child { margin-bottom: 0; }
+.bubble.note { max-width: 100%; border: none; padding: 0; text-align: center; font: 12px var(--mono); color: var(--muted); }
+.bubble.error { border-color: var(--red); background: rgba(255,77,109,.08); white-space: pre-wrap; }
+.bubble small { display: block; font: 11px var(--mono); color: var(--muted); margin-bottom: 4px; }
+.bot .steps { font: 12px var(--mono); color: var(--muted); border-left: 2px solid var(--cyan); padding: 2px 0 2px 10px; margin-bottom: 12px; }
+.bot .steps div:last-child { color: var(--text); }
+.bot .empty { color: var(--muted); font-size: 14px; line-height: 1.6; }
+.bot .request { border: 1px solid var(--amber); background: rgba(255,197,61,.08); border-radius: 12px; padding: 10px 12px; margin-bottom: 12px; font-size: 14px; }
+.bot .request .actions { margin-top: 8px; }
 @media (max-width: 640px) { header, main { padding-left: 16px; padding-right: 16px; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
 </style>
@@ -233,7 +256,9 @@ textarea:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 1px
   <span class="pill">rama <b id="base">…</b></span>
   <span class="pill">ejecutor <b id="executor">…</b></span>
   <span class="pill" id="quota" hidden title="Cuota del ejecutor: el tablero pausa las sesiones al llegar al umbral">cuota <b id="quota-v">…</b></span>
+  <span class="pill maint" id="maint" hidden title="El operador está cambiando cosas: el tablero no inicia nada hasta que termine">mantenimiento</span>
   <div class="live" id="live"><i></i><span>conectando</span></div>
+  <button class="btn bot-open" id="bot-open" title="Pide ayuda al operador con un problema del tablero"><span id="bot-face"></span>Operador</button>
   <button class="btn power" id="close-board" title="Cerrar el tablero">⏻ Cerrar tablero</button>
 </header>
 <main>
@@ -248,6 +273,27 @@ textarea:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 1px
   <nav class="tabs" id="tabs"></nav>
   <div class="body" id="p-body"></div>
   <div class="foot" id="p-foot"></div>
+</aside>
+<aside class="panel bot" id="bot" aria-label="Operador">
+  <header>
+    <div><h2><span id="bot-face2"></span>Operador</h2><div class="sub">Problemas del tablero, sus proyectos, sus agentes y esta máquina</div></div>
+    <button class="close" id="bot-close" aria-label="Cerrar">✕</button>
+  </header>
+  <div class="tools">
+    <label for="bot-level">Permisos</label>
+    <select id="bot-level" title="Lo que puede cambiar el operador en esta conversación">
+      <option value="read">Solo mirar</option>
+      <option value="board">Tablero y proyectos</option>
+      <option value="full">Acceso total</option>
+    </select>
+    <span id="bot-about"></span>
+    <button class="btn" id="bot-new" title="Empieza otra conversación con un agente nuevo">Nueva conversación</button>
+  </div>
+  <div class="body" id="bot-body"></div>
+  <div class="foot">
+    <textarea id="bot-text" placeholder="¿Qué le pasa al tablero?"></textarea>
+    <div class="actions"><span class="msg" id="bot-msg"></span><button class="btn" id="bot-stop" hidden>Detener</button><button class="btn go" id="bot-send">Enviar</button></div>
+  </div>
 </aside>
 <div class="toast" id="toast"></div>
 <div class="banner" id="banner"></div>
@@ -959,6 +1005,7 @@ function update(data, full) {
   renderTitle();
   renderBoard();
   renderClosing();
+  renderBot();
   if (!selected) return;
   const current = feature();
   const changed = !previous || !current || previous.status !== current.status || previous.summary !== current.summary || previous.updated !== current.updated
@@ -1023,8 +1070,89 @@ $("p-close").onclick = () => { $("panel").classList.remove("open"); selected = n
 document.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
   if ($("modal").classList.contains("on")) $("modal").classList.remove("on");
+  else if ($("bot").classList.contains("open")) $("bot").classList.remove("open");
   else $("p-close").click();
 });
+
+// ---- Operator ----------------------------------------------------------------------------------------------------
+const LEVELS = { read: "Solo mirar", board: "Tablero y proyectos", full: "Acceso total" };
+let botAbout = null, botLevel = null, botKey = "";
+
+function botActivity(bot) {
+  if (!bot || !bot.busy) return "think";
+  return activityOf("working", { at: Date.now() / 1000, what: (bot.steps || []).slice(-1)[0] || "" });
+}
+
+function renderBot() {
+  const bot = state.bot;
+  if (!bot) return;
+  $("maint").hidden = !state.maintenance;
+  $("bot-open").classList.toggle("busy", bot.busy);
+  const face = buddy("robot", botActivity(bot));
+  if ($("bot-face").dataset.face !== face) { $("bot-face").innerHTML = face; $("bot-face2").innerHTML = face; $("bot-face").dataset.face = face; }
+  if (botLevel === null) botLevel = bot.level;
+  $("bot-level").value = botLevel;
+  $("bot-level").classList.toggle("full", botLevel === "full");
+  $("bot-about").textContent = botAbout ? `sobre ${botAbout}` : "";
+  $("bot-stop").hidden = !bot.busy;
+  $("bot-send").disabled = bot.busy;
+  $("bot-new").disabled = bot.busy;
+  const key = JSON.stringify([bot.id, bot.messages.length, bot.busy, bot.steps, bot.request]);
+  if (key === botKey) return;
+  botKey = key;
+  const body = $("bot-body");
+  const bottom = body.scrollHeight - body.scrollTop - body.clientHeight < 40;
+  const bubbles = bot.messages.map((m) => {
+    if (m.who === "user") return `<div class="bubble user"><small>${esc(LEVELS[m.level] || "")}${m.feature ? ` · sobre ${esc(m.feature)}` : ""}</small>${esc(m.text)}</div>`;
+    if (m.who === "bot") return `<div class="bubble bot md">${DOMPurify.sanitize(marked.parse(m.text || ""))}</div>`;
+    return `<div class="bubble ${m.who === "error" ? "error" : "note"}">${esc(m.text)}</div>`;
+  }).join("");
+  const empty = bot.messages.length ? "" : `<p class="empty">Cuéntale al operador qué está atascado: una tarjeta que no avanza, un error de una herramienta, algo de Git o de la máquina. Investiga y lo arregla con los permisos que elijas arriba; si necesita más, te los pide para una sola vez. Solo atiende problemas del tablero.</p>`;
+  const steps = bot.busy ? `<div class="steps">${(bot.steps.length ? bot.steps : ["Pensando…"]).map((step) => `<div>${esc(step)}</div>`).join("")}</div>` : "";
+  const request = bot.request && !bot.busy ? `<div class="request"><b>Necesita ${esc(LEVELS[bot.request.level])}</b> para esto:<div class="md">${DOMPurify.sanitize(marked.parse(bot.request.action))}</div>
+    <div class="actions"><button class="btn" data-allow="0">No</button><button class="btn hot" data-allow="1">Permitir esta vez</button></div></div>` : "";
+  body.innerHTML = empty + bubbles + steps + request;
+  body.querySelectorAll("[data-allow]").forEach((button) => button.onclick = () => botPost("answer", { allow: button.dataset.allow === "1" }, button));
+  if (bottom || bot.busy) body.scrollTop = body.scrollHeight;
+}
+
+async function botPost(action, payload, button) {
+  if (button) button.disabled = true;
+  try {
+    const response = await fetch(api(`/api/bot/${action}`), {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN }, body: JSON.stringify(payload || {}) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "No se pudo completar la acción");
+    update(data, false);
+    return true;
+  } catch (error) {
+    $("bot-msg").textContent = error.message;
+    return false;
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+function openBot() {
+  botAbout = selected;
+  $("bot").classList.add("open");
+  botKey = "";
+  renderBot();
+  $("bot-text").focus();
+}
+
+$("bot-open").onclick = openBot;
+$("bot-close").onclick = () => $("bot").classList.remove("open");
+$("bot-level").onchange = () => { botLevel = $("bot-level").value; renderBot(); };
+$("bot-text").oninput = () => { $("bot-msg").textContent = ""; };
+$("bot-text").onkeydown = (event) => { if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) $("bot-send").click(); };
+$("bot-send").onclick = async () => {
+  const text = $("bot-text").value.trim();
+  if (!text) { $("bot-msg").textContent = "Escribe qué le pasa al tablero."; return; }
+  if (await botPost("send", { text, level: botLevel, feature: botAbout }, $("bot-send"))) $("bot-text").value = "";
+};
+$("bot-stop").onclick = () => botPost("stop", {}, $("bot-stop"));
+$("bot-new").onclick = async () => { if (await botPost("new", {}, $("bot-new"))) { botLevel = "board"; botAbout = selected; } };
 
 function connect() {
   const source = new EventSource(api("/api/events"));

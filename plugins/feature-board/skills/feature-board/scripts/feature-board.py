@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
+import platform
 from pathlib import Path
 import re
 import secrets
@@ -120,6 +121,36 @@ DIAGNOSE_CONFLICT = (
     "and left it in progress. Resolve every conflicted file keeping both sides' intent, check the result and stage "
     "the files with git add; this is the only Git command you may run that changes the repository. The board "
     "commits the merge.")
+
+# The board's operator: a chat with an agent of the board's executor that fixes what blocks the board.
+BOT_LEVELS = ("read", "board", "full")
+BOT_FIELDS = ("reply", "level", "action")
+BOT_RULES = (
+    "You are the operator of a feature board: a local service that runs agent sessions on the items of a project. "
+    "You only help with problems of the board, its projects, its agents and executors, and the machine they run "
+    "on: stuck or failed items, state files, worktrees, Git, tools, PATH, Docker, authentication. Turn down "
+    "anything else in one short sentence. Reply in Spanish, briefly, in Markdown. Investigate before changing "
+    "anything, change only what the problem needs and check that it worked. Do not do an item's stage work "
+    "yourself: leave the item ready and retry it through the board.")
+BOT_ACCESS = {
+    "read": "Your access this turn is read-only: look, but change nothing.",
+    "board": "Your access this turn covers the project, its worktrees, its Git data and the board's state, with "
+             "commands there and the network; you may not install software, use sudo or change the machine's "
+             "configuration (PATH, shell startup files, system settings).",
+    "full": "Your access this turn is the whole machine. Say what you changed.",
+}
+BOT_ESCALATE = (
+    "When the fix needs more access than this turn has, do not try it: return level with the access it needs "
+    "(board or full) and action with the exact change you would make and why, in Spanish; the user may allow it "
+    "for one turn. Otherwise return level and action empty. reply: your answer to the user.")
+# Read-only commands for the read level, and machine-wide commands the board level denies to Claude and OpenCode.
+READ_COMMANDS = ("ls", "cat", "head", "tail", "grep", "rg", "find", "wc", "stat", "file", "pwd", "which", "type",
+                 "env", "printenv", "echo", "uname", "sw_vers", "ps", "lsof", "df", "du", "jq", "git status",
+                 "git log", "git diff", "git show", "git branch", "git worktree list", "git rev-parse", "git remote",
+                 "docker ps", "docker version", "docker info")
+SYSTEM_COMMANDS = ("sudo", "su", "brew", "apt", "apt-get", "dnf", "yum", "pacman", "port", "snap", "softwareupdate",
+                   "installer", "launchctl", "systemctl", "chsh", "defaults write", "npm install -g", "npm i -g",
+                   "pnpm add -g", "pip install", "pip3 install", "pipx install")
 
 
 class WorkflowError(Exception):
@@ -425,13 +456,46 @@ def opencode_environment(protect):
     return env
 
 
+def bot_access(executor, level, dirs):
+    """The executor arguments and environment of an operator turn at an access level: (args, env).
+
+    Codex enforces the levels with its sandbox; Claude and OpenCode with permission rules, which bound the
+    operator's tools but not what a permitted shell command can reach."""
+    dirs = [str(Path(folder).resolve()) for folder in dirs]
+    if executor == "codex":
+        mode = {"read": "read-only", "board": "workspace-write", "full": "danger-full-access"}[level]
+        extra = (["-c", f"sandbox_workspace_write.writable_roots={json.dumps(dirs)}",
+                  "-c", "sandbox_workspace_write.network_access=true"] if level == "board" else [])
+        return ["-c", f'sandbox_mode="{mode}"', *extra], None
+    if executor == "claude":
+        if level == "full":
+            return ["--permission-mode", "bypassPermissions"], None
+        if level == "read":
+            tools = ["Read", "Grep", "Glob", "WebFetch", "WebSearch", *(f"Bash({name}:*)" for name in READ_COMMANDS)]
+            return ["--permission-mode", "dontAsk", "--allowedTools", *tools], None
+        return ["--permission-mode", "acceptEdits", "--add-dir", *dirs, "--allowedTools", "Bash", "WebFetch",
+                "WebSearch", "--disallowedTools", *(f"Bash({name}:*)" for name in SYSTEM_COMMANDS)], None
+    env = os.environ.copy()
+    if level == "read":
+        bash = {"*": "deny", **{f"{name}*": "allow" for name in READ_COMMANDS}}
+        env["OPENCODE_CONFIG_CONTENT"] = json.dumps({"permission": {"edit": "deny", "bash": bash}})
+    elif level == "board":
+        bash = {"*": "allow", **{f"{name}*": "deny" for name in SYSTEM_COMMANDS}}
+        external = {"*": "deny", **{os.path.join(folder, "*"): "allow" for folder in dirs}}
+        env["OPENCODE_CONFIG_CONTENT"] = json.dumps(
+            {"permission": {"edit": "allow", "bash": bash, "external_directory": external}})
+    return [], env
+
+
 def execute(executor, prompt, schema, path, timeout, log, title="Feature board", resume=None, fields=RESULT_FIELDS,
-            protect=None, model=None):
+            protect=None, model=None, access=None):
     """Run one agent session, new or resumed, and return its result object and session ID.
 
     Sessions get the same access as the board's own process: no sandbox and no approval prompts, so they can run
     Docker, reach the network and install tools such as browsers. protect: the main checkout; Claude and OpenCode get
-    permission rules that deny it, and every role is told to work only in its worktree."""
+    permission rules that deny it, and every role is told to work only in its worktree. access: the operator's
+    {"level", "dirs"}, which replaces that full access with the level's (see bot_access)."""
+    limits, limited_env = bot_access(executor, access["level"], access["dirs"]) if access else (None, None)
     if executor == "codex":
         with tempfile.TemporaryDirectory() as temporary:
             schema_file = Path(temporary) / "schema.json"
@@ -442,8 +506,8 @@ def execute(executor, prompt, schema, path, timeout, log, title="Feature board",
             if model:
                 output_args += ["-c", f'model="{model["model"]}"']
                 output_args += ["-c", f'model_reasoning_effort="{model["effort"]}"'] if model.get("effort") else []
-            args = (["resume", *output_args, "-c", 'sandbox_mode="danger-full-access"', resume, "-"] if resume
-                    else [*output_args, "--sandbox", "danger-full-access", "-"])
+            sandbox = limits or ["-c", 'sandbox_mode="danger-full-access"']
+            args = ["resume", *output_args, *sandbox, resume, "-"] if resume else [*output_args, *sandbox, "-"]
             def recover():
                 try:
                     result = json.loads(answer.read_text(encoding="utf-8"))
@@ -453,7 +517,7 @@ def execute(executor, prompt, schema, path, timeout, log, title="Feature board",
                         and all(isinstance(value, str) for value in result.values()))
 
             output = stream(["codex", "--ask-for-approval", "never", "exec", *args],
-                            path, timeout, log, stdin=prompt, env=role_environment(codex_environment()),
+                            path, timeout, log, stdin=prompt, env=role_environment(limited_env or codex_environment()),
                             recover=recover)
             if answer.is_file():
                 record_metric(log, answer_written_at=answer.stat().st_mtime)
@@ -470,7 +534,7 @@ def execute(executor, prompt, schema, path, timeout, log, title="Feature board",
                  if protect and not nested else [])
         chosen = (["--model", model["model"]] + (["--effort", model["effort"]] if model.get("effort") else [])
                   if model else [])
-        output = stream(["claude", "-p", "--permission-mode", "bypassPermissions", *guard, *chosen,
+        output = stream(["claude", "-p", *(limits or ["--permission-mode", "bypassPermissions"]), *guard, *chosen,
                          "--output-format", "stream-json", "--verbose",
                          "--json-schema", json.dumps(schema), "--resume" if resume else "--session-id", session],
                         path, timeout, log, stdin=prompt, env=role_environment())
@@ -483,7 +547,7 @@ def execute(executor, prompt, schema, path, timeout, log, title="Feature board",
     # A standalone server, because the shared background service ignores this process's configuration.
     output = stream(["opencode", "run", "--standalone", "--auto", "--format", "json", "--title", title,
                      *(["--session", resume] if resume else []), prompt], path, timeout, log,
-                    env=role_environment(opencode_environment(protect)))
+                    env=role_environment(limited_env if access else opencode_environment(protect)))
     events = list(json_lines(output))
     texts = [event["part"].get("text", "") for event in events
              if event.get("type") == "text" and isinstance(event.get("part"), dict)]
@@ -1222,6 +1286,10 @@ class Board:
         self.resume_now = set()
         # Pauses the user asked for on running items: "step" waits for the agent session, "now" stops it.
         self.pausing = {}
+        # While the operator may change things, the board starts nothing on its own or for the user.
+        self.maintenance = False
+        self.url = self.token = None
+        self.bot = Bot(self)
         self.timers = {}
 
     def git(self, *args, cwd=None):
@@ -1362,7 +1430,8 @@ class Board:
             feature["blocks"] = [entry["id"] for entry in entries
                                  if feature["id"] in entry["depends_on"] and entry["status"] not in self.flow.items["done"]]
         return {"base": self.base, "executor": self.args.executor, "nodes": self.flow.nodes, "ui": self.flow.ui,
-                "features": features, "closing": self.closing, "quota": self.quota, "pause_at": self.pause_at}
+                "features": features, "closing": self.closing, "quota": self.quota, "pause_at": self.pause_at,
+                "maintenance": self.maintenance, "bot": self.bot.view()}
 
     def lacking(self, entry):
         """The message for an index entry that lacks a field the manifest requires before it can start."""
@@ -1676,8 +1745,9 @@ class Board:
         if self.closing and self.on_close:
             self.on_close()
 
-    def act(self, feature, action, feedback="", auto=False):
+    def act(self, feature, action, feedback="", auto=False, operator=False):
         require(not self.closing, "El tablero se está cerrando")
+        require(operator or not self.maintenance, "El operador está trabajando en el tablero: espera a que termine")
         with self.guard:
             task = self.jobs.get(feature)
             require(task is None or task.done(), f"{feature} ya está trabajando")
@@ -1730,7 +1800,7 @@ class Board:
 
         The user only sees the error when the cause is outside the worktree, the board is closing or the item has
         used its diagnoses in a row."""
-        if not self.auto_diagnose or self.closing:
+        if not self.auto_diagnose or self.closing or self.maintenance:
             return
         try:
             state = self.load(feature)
@@ -2513,6 +2583,8 @@ class Board:
     def auto_resume(self, feature):
         """Retry a stage paused for the quota once the quota resets; the gate waits again if it is still over."""
         self.timers.pop(feature, None)
+        if self.maintenance:
+            return self.schedule_resume(feature, time.time() + 25)
         try:
             state = self.load(feature)
             if state.get("paused") and not state.get("running") and not self.closing:
@@ -2555,7 +2627,7 @@ class Board:
         if mode == "now":
             self.stop_agents(feature)
 
-    def resume(self, feature):
+    def resume(self, feature, operator=False):
         """Resume an item the user paused, cancel a pause still waiting for its session, or skip the quota pause
         for this item until its stage ends."""
         state = self.load(feature)
@@ -2569,7 +2641,7 @@ class Board:
             timer = self.timers.pop(feature, None)
             if timer:
                 timer.cancel()
-            self.act(feature, "retry")
+            self.act(feature, "retry", operator=operator)
 
     def diagnose(self, state, diagnosis):
         """Investigate and fix the last error in the worktree; the failed stage then runs again."""
@@ -2807,6 +2879,187 @@ class Board:
         (self.activity / f"{feature}.json").unlink(missing_ok=True)
 
 
+class Bot:
+    """The board's operator: a chat with an agent of the board's executor that investigates and fixes what blocks
+    the board, from its state files to the machine's tools, at the access level the user picks.
+
+    Each conversation keeps one executor session in <store>/bot/<id>.json, with its event stream, which records
+    every command, in <id>.agent.jsonl. A turn above read-only puts the board in maintenance."""
+
+    def __init__(self, board):
+        self.board = board
+        self.folder = board.store / "bot"
+        self.lock = threading.RLock()
+        self.worker = None
+        self.ident = None
+        self.offset = 0
+        self.stopped = False
+        self.steps = (None, [])
+
+    def path(self, conversation, suffix=".json"):
+        return self.folder / f"{conversation}{suffix}"
+
+    def current(self):
+        ident = (read_json(self.folder / "current.json") or {}).get("id")
+        chat = read_json(self.path(ident)) if ident else None
+        return chat or {"id": time.strftime("%Y%m%d-%H%M%S"), "level": "board", "session": None, "messages": [],
+                        "request": None}
+
+    def save(self, chat):
+        self.folder.mkdir(parents=True, exist_ok=True)
+        write_json(self.path(chat["id"]), chat)
+        write_json(self.folder / "current.json", {"id": chat["id"]})
+
+    def busy(self):
+        return self.worker is not None and self.worker.is_alive()
+
+    def view(self):
+        chat = self.current()
+        return {"id": chat["id"], "level": chat["level"], "messages": chat["messages"][-60:],
+                "request": chat.get("request"), "busy": self.busy(), "steps": self.live_steps(chat) if self.busy() else []}
+
+    def live_steps(self, chat):
+        """What the agent did this turn, from its event stream."""
+        log = self.path(chat["id"], ".agent.jsonl")
+        try:
+            size = log.stat().st_size
+        except OSError:
+            return []
+        if self.steps[0] != (log, size):
+            with log.open("rb") as handle:
+                handle.seek(self.offset)
+                text = handle.read().decode("utf-8", "replace")
+            now, roles = time.time(), {}
+            items = [item for event in json_lines(text)
+                     for item in parse_agent_line(self.board.args.executor, event, now, roles)]
+            self.steps = ((log, size), [item["what"] for item in items][-12:])
+        return self.steps[1]
+
+    def send(self, text, level, feature=""):
+        """Start a turn with the user's message at the conversation's access level."""
+        require(text.strip(), "Escribe qué te pasa con el tablero")
+        require(level in BOT_LEVELS, "Nivel de permisos desconocido")
+        with self.lock:
+            require(not self.busy(), "El operador todavía está trabajando")
+            chat = self.current()
+            if chat.get("request"):
+                chat["messages"].append({"who": "note", "text": "Permiso no concedido", "at": time.time()})
+                chat["request"] = None
+            chat["level"] = level
+            chat["messages"].append({"who": "user", "text": text.strip(), "at": time.time(), "level": level,
+                                     "feature": feature or None})
+            self.start(chat, self.prompt(chat, text.strip(), level, feature), level)
+
+    def answer(self, allow):
+        """Allow the access the operator asked for during one turn, or turn it down."""
+        with self.lock:
+            require(not self.busy(), "El operador todavía está trabajando")
+            chat = self.current()
+            request = chat.get("request")
+            require(request, "El operador no ha pedido ningún permiso")
+            chat["request"] = None
+            label = "Permitido esta vez" if allow else "Permiso no concedido"
+            chat["messages"].append({"who": "note", "text": f'{label}: {request["action"]}', "at": time.time()})
+            if not allow:
+                return self.save(chat)
+            task = (f'The user allowed this change for this turn only: {request["action"]}\n'
+                    "Make it now, check that it worked and report.")
+            self.start(chat, self.prompt(chat, task, request["level"], "", user=False), request["level"])
+
+    def new(self):
+        with self.lock:
+            require(not self.busy(), "El operador todavía está trabajando")
+            chat = self.current()
+            chat.update(id=time.strftime("%Y%m%d-%H%M%S"), session=None, messages=[], request=None, level="board")
+            self.save(chat)
+
+    def stop(self):
+        require(self.busy(), "El operador no está trabajando")
+        self.stopped = True
+        process = PROCESSES.get(self.ident)
+        if process:
+            kill_tree(process)
+
+    def start(self, chat, prompt, level):
+        self.save(chat)
+        log = self.path(chat["id"], ".agent.jsonl")
+        self.offset = log.stat().st_size if log.exists() else 0
+        self.steps = (None, [])
+        self.worker = threading.Thread(target=self.turn, args=(chat["id"], prompt, level), daemon=True)
+        self.worker.start()
+
+    def turn(self, ident, prompt, level):
+        board = self.board
+        self.ident, self.stopped = threading.get_ident(), False
+        board.maintenance = level != "read"
+        log = self.path(ident, ".agent.jsonl")
+        dirs = [board.root, board.worktrees, Path(git_common(board.root))]
+        try:
+            chat = read_json(self.path(ident))
+            result, session = execute(board.args.executor, prompt, {
+                "type": "object", "additionalProperties": False, "required": list(BOT_FIELDS),
+                "properties": {field: {"type": "string"} for field in BOT_FIELDS}},
+                board.root, board.args.timeout, log, "Feature board · operador", resume=chat.get("session"),
+                fields=BOT_FIELDS, access={"level": level, "dirs": dirs})
+            require(all(isinstance(result.get(field), str) for field in BOT_FIELDS), "El operador devolvió un resultado inválido")
+            chat = read_json(self.path(ident))
+            chat["session"] = session
+            chat["messages"].append({"who": "bot", "text": result["reply"].strip(), "at": time.time(), "level": level})
+            wanted = result["level"].strip().casefold()
+            if wanted in BOT_LEVELS and BOT_LEVELS.index(wanted) > BOT_LEVELS.index(level) and result["action"].strip():
+                chat["request"] = {"level": wanted, "action": result["action"].strip()}
+        except (WorkflowError, OSError, subprocess.SubprocessError, ValueError) as error:
+            chat = read_json(self.path(ident))
+            chat["messages"].append({"who": "note" if self.stopped else "error", "at": time.time(),
+                                     "text": "Detenido por ti" if self.stopped else str(error)})
+        finally:
+            board.maintenance = False
+            with self.lock:
+                self.save(chat)
+            self.reschedule()
+
+    def reschedule(self):
+        """Give back the quota pauses that waited for the maintenance their timers."""
+        board = self.board
+        for state in board.states():
+            paused = state.get("paused") or {}
+            if paused.get("until") and not state.get("running") and state["id"] not in board.timers:
+                board.schedule_resume(state["id"], paused["until"])
+
+    def prompt(self, chat, text, level, feature, user=True):
+        """The turn's prompt: the rules on the first turn, the board as it is now and the user's message."""
+        board = self.board
+        parts = []
+        if not chat.get("session"):
+            parts.append(BOT_RULES)
+            environment = board.root / "ENVIRONMENT.md"
+            parts.append(
+                f"Project: {board.root} (principal branch {board.base}); worktrees: {board.worktrees}; executor: "
+                f"{board.args.executor}; machine: {platform.platform()}."
+                + (f" The project's required tools are in {environment}." if environment.exists() else "")
+                + f" The board keeps each item's state in {board.store}/<id>.json and its agent event stream in "
+                f"{board.store}/<id>.agent.jsonl. Never edit the state file of an item that is working: pause it "
+                "first.")
+            if board.url:
+                parts.append(
+                    f"The board's API is at {board.url}, with the headers X-Board-Token: {board.token} and "
+                    "X-Board-Operator: 1: GET /api/state; POST /api/features/<id>/retry, /diagnose, /resume and "
+                    '/pause with the JSON body {"feedback": "now"} or {"feedback": "step"}.')
+        parts.append(BOT_ACCESS[level] + " " + BOT_ESCALATE)
+        items = [f'- {item["id"]}: {item["status"]} at {item["node"]}' + (f' ({item["detail"]})' if item["detail"] else "")
+                 for item in board.snapshot()["features"]]
+        parts.append("Items on the board now:\n" + ("\n".join(items) or "none"))
+        if feature and ID.fullmatch(feature) and board.state_path(feature).exists():
+            state = board.load(feature)
+            parts.append(
+                f'The user is looking at {feature}: worktree {state["path"]}, branch {state["branch"]}, stage '
+                f'{state["stage"]}, state file {board.state_path(feature)}, agent log {board.store / f"{feature}.agent.jsonl"}.'
+                + (f' Error: {state["error"]}' if state.get("error") else "")
+                + (f' Last diagnosis: {state["diagnosis"]}' if state.get("diagnosis") else ""))
+        parts.append(("User: " if user else "") + text)
+        return "\n\n".join(parts)
+
+
 def handler(board, token):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, *args):
@@ -2861,23 +3114,34 @@ def handler(board, token):
             if not self.authorized(url):
                 return self.reply(403, {"error": "Token no válido"})
             match = re.fullmatch(r"/api/features/([a-z0-9-]+)/(start|approve|revise|answer|retry|diagnose|archive|resume|pause|quota)", url.path)
-            if url.path != "/api/close" and (not match or not ID.fullmatch(match[1])):
+            bot = re.fullmatch(r"/api/bot/(send|answer|new|stop)", url.path)
+            operator = self.headers.get("X-Board-Operator") == "1"
+            if url.path != "/api/close" and not bot and (not match or not ID.fullmatch(match[1])):
                 return self.reply(404, {"error": "No encontrado"})
             try:
                 length = int(self.headers.get("Content-Length") or 0)
                 payload = json.loads(self.rfile.read(length) or b"{}") if length else {}
                 if url.path == "/api/close":
                     board.close(str(payload.get("mode", "idle")))
+                elif bot and bot[1] == "send":
+                    board.bot.send(str(payload.get("text", "")), str(payload.get("level", "board")),
+                                   str(payload.get("feature") or ""))
+                elif bot and bot[1] == "answer":
+                    board.bot.answer(bool(payload.get("allow")))
+                elif bot and bot[1] == "new":
+                    board.bot.new()
+                elif bot:
+                    board.bot.stop()
                 elif match[2] == "archive":
                     board.archive(match[1])
                 elif match[2] == "resume":
-                    board.resume(match[1])
+                    board.resume(match[1], operator)
                 elif match[2] == "pause":
                     board.pause(match[1], str(payload.get("feedback", "")))
                 elif match[2] == "quota":
                     board.quota_choice(match[1], str(payload.get("feedback", "")))
                 else:
-                    board.act(match[1], match[2], str(payload.get("feedback", "")))
+                    board.act(match[1], match[2], str(payload.get("feedback", "")), operator=operator)
                 return self.reply(200, board.snapshot())
             except (WorkflowError, OSError, ValueError) as error:
                 return self.reply(409, {"error": str(error)})
@@ -2931,6 +3195,7 @@ def serve(args):
     info = {"pid": os.getpid(), "port": server.server_address[1], "token": token,
             "base": board.base, "executor": args.executor, "workflow": str(board.flow.folder), "root": str(board.root)}
     write_json(info_path, info)
+    board.url, board.token = f'http://127.0.0.1:{info["port"]}', token
     board.on_close = lambda: threading.Thread(target=server.shutdown).start()
     signal.signal(signal.SIGTERM, lambda *_: board.close("now"))
 

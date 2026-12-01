@@ -890,6 +890,83 @@ class BoardTest(BoardCase):
         with self.assertRaises(board_module.WorkflowError):
             self.board.pause("other", "now")
 
+    def test_operator_access_levels_map_to_each_executor(self):
+        dirs = [self.board.root]
+        args, env = board_module.bot_access("codex", "read", dirs)
+        self.assertEqual((args, env), (["-c", 'sandbox_mode="read-only"'], None))
+        args, _ = board_module.bot_access("codex", "board", dirs)
+        self.assertIn('sandbox_mode="workspace-write"', args)
+        self.assertIn(f"sandbox_workspace_write.writable_roots={json.dumps([str(self.board.root.resolve())])}", args)
+        args, _ = board_module.bot_access("claude", "read", dirs)
+        self.assertEqual(args[:2], ["--permission-mode", "dontAsk"])
+        self.assertIn("Bash(git status:*)", args)
+        args, _ = board_module.bot_access("claude", "board", dirs)
+        self.assertEqual(args[:2], ["--permission-mode", "acceptEdits"])
+        self.assertIn("Bash(sudo:*)", args[args.index("--disallowedTools"):])
+        self.assertEqual(board_module.bot_access("claude", "full", dirs)[0], ["--permission-mode", "bypassPermissions"])
+        _, env = board_module.bot_access("opencode", "board", dirs)
+        permission = json.loads(env["OPENCODE_CONFIG_CONTENT"])["permission"]
+        self.assertEqual((permission["bash"]["brew*"], permission["external_directory"]["*"]), ("deny", "deny"))
+        self.assertEqual(board_module.bot_access("opencode", "full", dirs)[0], [])
+
+    def test_the_operator_chats_asks_for_access_and_holds_the_board(self):
+        bot, calls, release = self.board.bot, [], threading.Event()
+
+        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None,
+                 model=None, access=None):
+            calls.append({"prompt": prompt, "resume": resume, "level": access["level"]})
+            if len(calls) == 1:
+                release.wait(10)
+                return {"reply": "Falta Docker.", "level": "full", "action": "brew install docker"}, "s1"
+            return {"reply": "Instalado.", "level": "", "action": ""}, "s1"
+
+        self.board.register("example")
+        with patch.object(board_module, "execute", side_effect=fake):
+            bot.send("Docker no arranca", "board", "example")
+            self.assertTrue(self.board.maintenance)
+            self.assertTrue(self.board.snapshot()["bot"]["busy"])
+            with self.assertRaises(board_module.WorkflowError):
+                self.board.act("other", "start")
+            with self.assertRaises(board_module.WorkflowError):
+                bot.send("otra", "board")
+            release.set()
+            bot.worker.join(5)
+            self.assertFalse(self.board.maintenance)
+            view = bot.view()
+            self.assertEqual(view["request"], {"level": "full", "action": "brew install docker"})
+            self.assertEqual([m["who"] for m in view["messages"]], ["user", "bot"])
+            self.assertIn("operator of a feature board", calls[0]["prompt"])
+            self.assertIn("User: Docker no arranca", calls[0]["prompt"])
+            self.assertIn("The user is looking at example", calls[0]["prompt"])
+            bot.answer(True)
+            bot.worker.join(5)
+            self.assertEqual((calls[1]["level"], calls[1]["resume"]), ("full", "s1"))
+            self.assertNotIn("operator of a feature board", calls[1]["prompt"])
+            self.assertIn("brew install docker", calls[1]["prompt"])
+            view = bot.view()
+            self.assertIsNone(view["request"])
+            self.assertEqual(view["level"], "board")
+            self.assertEqual(view["messages"][-1]["text"], "Instalado.")
+            with self.assertRaises(board_module.WorkflowError):
+                bot.answer(True)
+            bot.send("solo mira", "read")
+            bot.worker.join(5)
+            self.assertEqual(calls[2]["level"], "read")
+            old = view["id"]
+            time.sleep(1.1)
+            bot.new()
+            self.assertEqual((bot.view()["messages"], bot.view()["level"]), ([], "board"))
+            self.assertTrue((bot.folder / f"{old}.json").exists())
+
+    def test_maintenance_holds_quota_resumes_but_not_the_operator(self):
+        self.board.maintenance = True
+        self.addCleanup(lambda: [timer.cancel() for timer in self.board.timers.values()])
+        self.board.auto_resume("example")
+        self.assertIn("example", self.board.timers)
+        self.board.act("example", "start", operator=True)
+        self.board.jobs["example"].result()
+        self.assertEqual(self.board.load("example")["stage"], "design")
+
     def test_the_user_decides_about_a_running_session_past_the_threshold(self):
         log = self.board.store / "example.agent.jsonl"
         self.quota(96, time.time() + 600)
