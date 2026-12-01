@@ -39,28 +39,24 @@ If the prototype is missing, return `block`. An older prototype with rendered im
 
 ## Workflow
 
-### 1. Read The Real Screens
+### 1. Dump The Real Screens
 
-Run the implementation as `progress.md` says and reach each screen and state the prototype's frames name, plus the states the acceptance criteria name that it does not draw. For each one, dump its element tree with identifiers, labels and frames: on web, the DOM (`data-testid`, text, bounding boxes, computed styles); on iOS, the accessibility hierarchy of the simulator (an XCUITest that prints `app.debugDescription`, or the project's own UI-test helper); on Android, `adb shell uiautomator dump`. Save each dump as text in `screenshots/NN-<screen>-<state>.txt`. Dump every changed screen again at the largest text size the app supports (Dynamic Type, font scale) on native, or the narrowest supported width on web, as `NN-<screen>-<state>-stress.txt`.
+Run the project's screen dump command, the one the last `progress.md` entry names (see [Screen dumps](../feature-flow/references/visual-review.md#screen-dumps)). In one run it reaches every frame of the prototype, at the default size and at the stress size, and writes into `screenshots/` one JSON dump and one capture per screen and state. Run it once; on a recheck, only for the frames listed in the task when the command takes a filter.
 
-If the app cannot run, a state cannot be reached or the platform gives no element tree, return `block` with the reason.
+Do not reach screens by hand: no debugger attached to the app, no scripted taps on the simulator, no ad hoc UI tests of your own. If the command is missing, fails or does not reach a frame, that is a blocking finding for the implementer (add or fix the dump command), not something you rebuild: return `polish` with it. Return `block` only when the app itself does not build or start.
 
 ### 2. Measure
 
-Compare and measure from the dumps, not from images:
+Run `check-visual <id> --stage implementation`. Its `findings` are the measured part of the review, already compared with the prototype: frames without a dump, `data-id`s missing or out of order, screens without a stress dump, and elements that overlap, leave the screen or are truncated. Each one is a blocking finding; do not measure the dumps again by hand. Read a dump only to locate a finding or to check copy and touch targets the CLI does not cover.
 
-- **Structure**: every `data-id` the prototype fixes for a frame is present in the same screen and state, in the same reading order, with the same copy. A missing id, another order or other copy is a finding; extra elements the notes do not fix are not.
-- **Integrity**: in every dump, including the stress ones, no two sibling elements' frames overlap, no frame leaves the screen or the scroll area, and no text is truncated (an ellipsis, `scrollWidth > clientWidth` on web, a label whose frame is smaller than its content).
-- **Legibility**: text contrast at least WCAG AA (4.5:1, or 3:1 for large text) where the tree or the styles give the colors, and touch targets of at least 44 pt.
-
-Then capture images only for what cannot be measured, the finish: one capture per changed screen in its main state and one per stress dump, into `screenshots/` with the dump's name and `.png`. Do not pass eight captures, look at each one once and do not open it again; never open the prototype's assets or the captures of an earlier round.
+Then look at the captures only for what cannot be measured, the finish: at most eight (the main state of each changed screen and its stress capture), each once, never the prototype's assets or the captures of an earlier round.
 
 ### 3. Check
 
 Go through these checks for every screen and state:
 
-1. **Structure**: from the measured comparison, the elements the prototype fixes are there, in the same order and with the same hierarchy and copy. Spacing, sizes and details the notes call indicative are not compared.
-2. **Integrity**: from the measurements, nothing overlaps, is clipped, overflows or leaves the screen, including in the stress dumps.
+1. **Structure**: from `check-visual` findings and the copy in the dumps, the elements the prototype fixes are there, in the same order and with the same hierarchy and copy. Spacing, sizes and details the notes call indicative are not compared.
+2. **Integrity**: from `check-visual` findings, nothing overlaps, is clipped, overflows or leaves the screen, including in the stress dumps.
 3. **Legibility**: text is readable, with enough contrast and size.
 4. **Coverage**: every frame of the prototype and every state the acceptance criteria name exists and can be reached.
 5. **Finish**, the only check made by looking at the captures: the screens look like the rest of the app and `DESIGN.md`: their tokens, components, alignment and spacing rhythm, and nothing unfinished such as an undrawn state left with the platform's default style, placeholder or debug text, a missing asset or misaligned elements.
@@ -73,7 +69,7 @@ A finding names its screen, state, what is wrong, where, and how to fix it. It i
 
 ## Recheck After A Repair
 
-When the task lists the findings of the last visual review and the files the repair changed, dump and capture again only the screens and states with findings, those the changed files affect and those any user feedback in the task names. Keep the other dumps, captures and their results from `visual-review.md`, check the new ones and return the whole record for this round, with one `- Verdict:` line; summarize earlier rounds under `## Earlier Rounds`, one plain line each (`Round N — polish: <findings>`), never as `- Verdict:` lines. Do not rerun the code checks: the standard gate already ran on this code. When the findings are none and there is no user feedback, the visual review has not run in this stage yet: do the full review.
+When the task lists the findings of the last visual review and the files the repair changed, run the dump command again (for the frames with findings when it takes a filter) and look again only at the screens and states with findings, those the changed files affect and those any user feedback in the task names. Keep the other dumps, captures and their results from `visual-review.md`, check the new ones and return the whole record for this round, with one `- Verdict:` line; summarize earlier rounds under `## Earlier Rounds`, one plain line each (`Round N — polish: <findings>`), never as `- Verdict:` lines. Do not rerun the code checks: the standard gate already ran on this code. When the findings are none and there is no user feedback, the visual review has not run in this stage yet: do the full review.
 
 ## Output Summary
 

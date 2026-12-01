@@ -358,6 +358,14 @@
       "avatar": "inspector",
       "node": "validacion",
       "fresh": true,
+      "deny_read": [
+        "*.png",
+        "*.jpg",
+        "*.jpeg",
+        "*.webp",
+        "*.gif",
+        "*.heic"
+      ],
       "match": [
         "valid"
       ],

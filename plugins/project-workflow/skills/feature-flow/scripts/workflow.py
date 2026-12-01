@@ -494,6 +494,80 @@ def check_prototype(folder):
     return result
 
 
+def prototype_frames(folder):
+    """Each frame of the prototype, `screen/state`, with the data-ids it fixes in page order."""
+    text = read_text(folder / "prototype/prototype.html") or ""
+    starts = list(FRAME.finditer(text))
+    frames = {}
+    for index, match in enumerate(starts):
+        state = STATE.search(match[0])
+        end = starts[index + 1].start() if index + 1 < len(starts) else len(text)
+        notes = text.find('id="notes"', match.end(), end)
+        body = text[match.end():notes if notes >= 0 else end]
+        ids = list(dict.fromkeys(ELEMENT.findall(match[0] + body)))
+        frames[f"{match[1]}/{state[1] if state else 'main'}"] = ids
+    return frames
+
+
+def dump_findings(dump, name):
+    """Overlapping, off-screen and truncated elements of one screen dump, from their frames."""
+    width = dump["viewport"]["width"]
+    boxes = []
+    findings = []
+    for element in dump["elements"]:
+        label = element.get("id") or element.get("label") or "?"
+        x, y, w, h = element["frame"]
+        if x < -1 or x + w > width + 1:
+            findings.append(f"{name}: {label} leaves the screen (x {x:g}, width {w:g} of {width:g})")
+        if element.get("truncated"):
+            findings.append(f"{name}: {label} is truncated")
+        boxes.append((label, x, y, w, h))
+    inside = lambda a, b: a[1] >= b[1] - 1 and a[2] >= b[2] - 1 and a[1] + a[3] <= b[1] + b[3] + 1 \
+        and a[2] + a[4] <= b[2] + b[4] + 1
+    for index, first in enumerate(boxes):
+        for second in boxes[index + 1:]:
+            across = min(first[1] + first[3], second[1] + second[3]) - max(first[1], second[1])
+            down = min(first[2] + first[4], second[2] + second[4]) - max(first[2], second[2])
+            if across > 1 and down > 1 and not inside(first, second) and not inside(second, first):
+                findings.append(f"{name}: {first[0]} overlaps {second[0]}")
+    return findings
+
+
+def check_dumps(folder, review):
+    """Compare the screen dumps with the prototype: every frame dumped, its data-ids present and in order, a stress
+    dump per screen, and nothing overlapping, off screen or truncated."""
+    frames = prototype_frames(folder)
+    dumps, findings = {}, []
+    for path in sorted(review.glob("*.json")) if review.is_dir() else []:
+        try:
+            dump = json.loads(read_text(path))
+            key = (f"{dump['screen']}/{dump['state']}", dump.get("size", "default"))
+            require(isinstance(dump["viewport"]["width"], (int, float)) and isinstance(dump["elements"], list)
+                    and all(len(element["frame"]) == 4 for element in dump["elements"]), "bad shape")
+        except (ValueError, KeyError, TypeError, AttributeError) as error:
+            findings.append(f"{path.name}: not a screen dump ({error}); see visual-review.md")
+            continue
+        dumps[key] = (path.name, dump)
+    for frame, ids in frames.items():
+        if (frame, "default") not in dumps:
+            findings.append(f"{frame}: no dump")
+            continue
+        name, dump = dumps[(frame, "default")]
+        present = [element.get("id") for element in dump["elements"] if element.get("id")]
+        missing = [ident for ident in ids if ident not in present]
+        if missing:
+            findings.append(f"{name}: missing {', '.join(missing)}")
+        order = [ident for ident in present if ident in ids]
+        if order != [ident for ident in ids if ident in order]:
+            findings.append(f"{name}: order {', '.join(order)} differs from the prototype's")
+    for screen in sorted({frame.split("/")[0] for frame in frames}):
+        if not any(frame.split("/")[0] == screen and size == "stress" for frame, size in dumps):
+            findings.append(f"{screen}: no stress dump")
+    for name, dump in dumps.values():
+        findings += dump_findings(dump, name)
+    return sorted(name for name, _ in dumps.values()), findings
+
+
 def check_visual(args):
     entry = load_index().get(args.id)
     require(entry, f"Unknown feature: {args.id}")
@@ -504,11 +578,12 @@ def check_visual(args):
         return check_prototype(safe_path(folder))
     review = safe_path(folder / "screenshots")
     shots = images(review)
-    dumps = sorted(path.name for path in review.glob("*.txt") if path.is_file()) if review.is_dir() else []
-    require(shots or dumps, f"A visual feature needs the visual validator's element dumps and captures in {review}/")
-    result = {"visual": True, "verdict": verdict(folder / "visual-review.md"), "screenshots": shots, "dumps": dumps}
+    dumps, findings = check_dumps(safe_path(folder), review)
+    require(shots or dumps, f"A visual feature needs the screen dumps of its dump command in {review}/")
+    result = {"visual": True, "verdict": verdict(folder / "visual-review.md"), "screenshots": shots, "dumps": dumps,
+              "findings": findings}
     if len(shots) > REVIEW_CAPTURES:
-        result["warnings"] = [f"The visual review has {len(shots)} captures; measure from the element dumps and "
+        result["warnings"] = [f"The visual review has {len(shots)} captures; measure from the screen dumps and "
                               f"capture only the finish, at most {REVIEW_CAPTURES}"]
     return result
 

@@ -652,7 +652,7 @@ class BoardTest(BoardCase):
                 status(path, "implemented")
             return write
 
-        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None):
+        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=()):
             role = title.rsplit(" · ", 1)[1]
             expected, outcome, write, details = script.pop(0)
             self.assertEqual(role, expected)
@@ -756,7 +756,7 @@ class BoardTest(BoardCase):
             + [("implementer", outcome) for outcome in outcomes] \
             + [("validator", "accept")]
 
-        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None):
+        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=()):
             role = title.rsplit(" · ", 1)[1]
             expected, outcome = script.pop(0)
             self.assertEqual(role, expected)
@@ -956,11 +956,22 @@ class BoardTest(BoardCase):
         self.assertEqual((permission["bash"]["brew*"], permission["external_directory"]["*"]), ("deny", "deny"))
         self.assertEqual(board_module.bot_access("opencode", "full", dirs)[0], [])
 
+    def test_a_role_can_be_denied_reading_files(self):
+        # The validator of a visual feature must not read images: OpenCode gets read rules after any broader one.
+        manifest = json.loads((FLOW / "assets/workflow.json").read_text(encoding="utf-8"))
+        self.assertIn("*.png", manifest["roles"]["validator"]["deny_read"])
+        with patch.dict(os.environ, {"OPENCODE_CONFIG_CONTENT": json.dumps({"permission": {"read": "allow"}})}):
+            env = board_module.opencode_environment(self.board.root, ("*.png",))
+        permission = json.loads(env["OPENCODE_CONFIG_CONTENT"])["permission"]
+        self.assertEqual(list(permission["read"].items()), [("*", "allow"), ("*.png", "deny")])
+        self.assertIn("deny", permission["external_directory"].values())
+        self.assertIsNone(board_module.opencode_environment(None))
+
     def test_the_operator_chats_asks_for_access_and_holds_the_board(self):
         bot, calls, release = self.board.bot, [], threading.Event()
 
         def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None,
-                 model=None, access=None):
+                 model=None, access=None, deny_read=()):
             calls.append({"prompt": prompt, "resume": resume, "level": access["level"]})
             if len(calls) == 1:
                 release.wait(10)
@@ -1038,7 +1049,7 @@ class BoardTest(BoardCase):
         state = self.board.load("example")
         models = []
 
-        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None):
+        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=()):
             role = title.rsplit(" · ", 1)[1]
             models.append((role, resume, model))
             outcome = {"planner": "design", "prototyper": "done"}.get(role, "accept")
@@ -1142,7 +1153,7 @@ class BoardTest(BoardCase):
         state = self.board.load("example")
         calls = []
 
-        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None):
+        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=()):
             calls.append((resume, prompt))
             if fields == ("subject",):
                 return {"subject": "feat(app): add the label"}, resume
@@ -1185,7 +1196,7 @@ class BoardTest(BoardCase):
         (path / "docs/features/example/feature.md").write_text(SPEC_DELTA, encoding="utf-8")
         roles = []
 
-        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None):
+        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=()):
             role = title.rsplit(" · ", 1)[1]
             roles.append((role, prompt))
             outcome = {"validator": "accept", "auditor": "clean"}[role]
@@ -1300,6 +1311,7 @@ class VisualFlowTest(BoardCase):
     """A visual feature: the prototype beside the plan, and two validators whose verdicts route the repairs."""
 
     def run_visual(self, look, prototype=True, init=None, builds=(), interrupt_visual=False):
+        self.denied = {}
         self.write_index([entry("example", visual=True), entry("other"), entry("later", depends_on=["example"])])
         if init is not None:
             (self.root / "init.sh").write_text(init, encoding="utf-8")
@@ -1315,9 +1327,10 @@ class VisualFlowTest(BoardCase):
             entries[0]["areas"] = ["example"]
             self.write_index(entries, path)
 
-        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None):
+        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=()):
             role, path = title.rsplit(" · ", 1)[1], Path(path)
             calls.append((role, prompt))
+            self.denied[role] = deny_read
             folder = path / "docs/features/example"
             outcome, summary, details = {"planner": "design", "prototyper": "done", "implementer": "implemented",
                                          "validator": "accept"}.get(role, ""), f"### {role}\n\n- ok", ""
@@ -1426,6 +1439,9 @@ class VisualFlowTest(BoardCase):
         self.assertIn("Veredicto: polish", log[0]["summary"])
         # A presentation-only polish goes straight back to the visual validator, after the standard gate.
         self.assertEqual(roles, ["implementer", "validator", "visual", "implementer", "visual"])
+        # Only the code validator is kept from reading images; the visual validator looks at its captures.
+        self.assertIn("*.png", self.denied["validator"])
+        self.assertEqual((self.denied["visual"], self.denied["implementer"]), ((), ()))
         prompts = [prompt for _, prompt in calls]
         self.assertIn("do not run ./init.sh again", prompts[1])
         self.assertIn("Dump the implemented screens", prompts[2])
@@ -1672,7 +1688,7 @@ class OtherFlowTest(unittest.TestCase):
                          [("intro", "Intro", "cola", "ready")])
         prompts = []
 
-        def write(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None):
+        def write(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=()):
             prompts.append(prompt)
             path = Path(path)
             text = "Hello there, reader\n" if len(prompts) == 1 else "Hello, reader\n"
@@ -1703,7 +1719,7 @@ class OtherFlowTest(unittest.TestCase):
         self.assertEqual(board_module.command("git", "branch", "--list", "doc/intro", cwd=self.root), "")
 
     def close_from_another_branch(self, integrate):
-        def write(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None):
+        def write(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=()):
             path = Path(path)
             (path / "reviews/intro/draft.md").write_text("Hello\n", encoding="utf-8")
             entries = json.loads((path / "reviews/index.json").read_text(encoding="utf-8"))
@@ -1738,7 +1754,7 @@ class OtherFlowTest(unittest.TestCase):
         self.assertEqual(branches("doc/intro--*"), "")
 
     def test_only_the_close_may_change_protected_paths(self):
-        def write(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None):
+        def write(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=()):
             path = Path(path)
             (path / "published").mkdir()
             (path / "published/intro.md").write_text("Too soon\n", encoding="utf-8")
@@ -1787,7 +1803,7 @@ class ParallelTest(OtherFlowTest):
         self.board.flow = board_module.Flow(flow)
 
     def fake(self, calls, behave):
-        def run(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None):
+        def run(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=()):
             name, role = title.split(" · ")[1:]
             calls.append((name, role, prompt, Path(path)))
             if role == "lead":
@@ -1955,7 +1971,7 @@ class VerdictTest(OtherFlowTest):
         board_module.command("git", "commit", "-qam", "Describe the intro", cwd=self.root)
 
     def fake(self, calls, verdicts):
-        def run(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None):
+        def run(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=()):
             name, role = title.split(" · ")[1:]
             calls.append((role, prompt))
             path = Path(path)

@@ -485,9 +485,10 @@ def edit_rule(folder):
     return f"Edit(/{posix.rstrip('/')}/**)"
 
 
-def opencode_environment(protect):
-    """Deny the main checkout to OpenCode: it counts as an external directory of the worktree session."""
-    if not protect:
+def opencode_environment(protect, deny_read=()):
+    """Deny the main checkout to OpenCode, where it counts as an external directory of the worktree session, and
+    the files a role must not read (deny_read: patterns such as `*.png`)."""
+    if not protect and not deny_read:
         return None
     env = os.environ.copy()
     try:
@@ -498,10 +499,17 @@ def opencode_environment(protect):
         config = {}
     permission = config.get("permission")
     permission = permission if isinstance(permission, dict) else {"*": permission} if permission else {}
-    external = permission.get("external_directory")
-    external = external if isinstance(external, dict) else {"*": external} if external else {}
-    external[os.path.join(str(Path(protect).resolve()), "*")] = "deny"
-    config["permission"] = {**permission, "external_directory": external}
+    if protect:
+        external = permission.get("external_directory")
+        external = external if isinstance(external, dict) else {"*": external} if external else {}
+        external[os.path.join(str(Path(protect).resolve()), "*")] = "deny"
+        permission = {**permission, "external_directory": external}
+    if deny_read:
+        read = permission.get("read")
+        # The last matching rule wins, so the denials go after any broader rule.
+        read = read if isinstance(read, dict) else {"*": read or "allow"}
+        permission = {**permission, "read": {**read, **{pattern: "deny" for pattern in deny_read}}}
+    config["permission"] = permission
     env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config)
     return env
 
@@ -538,13 +546,14 @@ def bot_access(executor, level, dirs):
 
 
 def execute(executor, prompt, schema, path, timeout, log, title="Feature board", resume=None, fields=RESULT_FIELDS,
-            protect=None, model=None, access=None):
+            protect=None, model=None, access=None, deny_read=()):
     """Run one agent session, new or resumed, and return its result object and session ID.
 
     Sessions get the same access as the board's own process: no sandbox and no approval prompts, so they can run
     Docker, reach the network and install tools such as browsers. protect: the main checkout; Claude and OpenCode get
     permission rules that deny it, and every role is told to work only in its worktree. access: the operator's
-    {"level", "dirs"}, which replaces that full access with the level's (see bot_access)."""
+    {"level", "dirs"}, which replaces that full access with the level's (see bot_access). deny_read: file patterns
+    the role may not read (`*.png`), enforced by Claude's and OpenCode's permission rules; Codex has no such rule."""
     limits, limited_env = bot_access(executor, access["level"], access["dirs"]) if access else (None, None)
     if executor == "codex":
         with tempfile.TemporaryDirectory() as temporary:
@@ -580,8 +589,8 @@ def execute(executor, prompt, schema, path, timeout, log, title="Feature board",
         session = resume or str(uuid.uuid4())
         # A deny rule on the main checkout would also block a worktree nested inside it.
         nested = protect and Path(path).resolve().is_relative_to(Path(protect).resolve())
-        guard = (["--settings", json.dumps({"permissions": {"deny": [edit_rule(protect)]}})]
-                 if protect and not nested else [])
+        denied = ([edit_rule(protect)] if protect and not nested else []) + [f"Read(**/{pattern})" for pattern in deny_read]
+        guard = ["--settings", json.dumps({"permissions": {"deny": denied}})] if denied else []
         chosen = (["--model", model["model"]] + (["--effort", model["effort"]] if model.get("effort") else [])
                   if model else [])
         output = stream(["claude", "-p", *(limits or ["--permission-mode", "bypassPermissions"]), *guard, *chosen,
@@ -597,7 +606,7 @@ def execute(executor, prompt, schema, path, timeout, log, title="Feature board",
     # A standalone server, because the shared background service ignores this process's configuration.
     output = stream(["opencode", "run", "--standalone", "--auto", "--format", "json", "--title", title,
                      *(["--session", resume] if resume else []), prompt], path, timeout, log,
-                    env=role_environment(limited_env if access else opencode_environment(protect)))
+                    env=role_environment(limited_env if access else opencode_environment(protect, deny_read)))
     events = list(json_lines(output))
     texts = [event["part"].get("text", "") for event in events
              if event.get("type") == "text" and isinstance(event.get("part"), dict)]
@@ -742,6 +751,9 @@ class Flow:
         for name, role in self.roles.items():
             need(role.get("profile") in (None, *self.profiles), f"role {name} names an unknown model profile")
         for name, role in self.roles.items():
+            need(isinstance(role.get("deny_read", []), list) and all(isinstance(item, str) and item
+                                                                     for item in role.get("deny_read", [])),
+                 f"role {name}: deny_read must be a list of file patterns")
             need(role.get("avatar", "robot") in AVATARS, f"role {name} has an unknown avatar; use one of {', '.join(AVATARS)}")
         reportable = {node["id"] for node in self.nodes if node["kind"] == "work"} | (
             {self.repair["node"]} if self.repair else set())
@@ -2543,7 +2555,7 @@ class Board:
             self.args.executor, role_prompt(state, role, task, bool(resume), self.flow, path,
                                             state["parallel"]["branches"][branch]["branch"] if branch else None),
             schema, path, self.args.timeout, log, f"Feature board · {name} · {role}", resume=resume, fields=fields,
-            protect=self.root, model=model))
+            protect=self.root, model=model, deny_read=tuple(spec.get("deny_read", ()))))
         if self.closing == "now" or state["id"] in self.stopping or self.pausing.get(state["id"]) == "now":
             raise ExecutorError("La sesión se detuvo antes de aplicar su resultado")
         record_metric(log, result_at=time.time(), role=role, node=node, session=session, resumed=bool(resume))

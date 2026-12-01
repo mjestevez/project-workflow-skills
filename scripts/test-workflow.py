@@ -192,12 +192,34 @@ class WorkflowTest(unittest.TestCase):
         self.run_cli("check-role", "example", "--role", "validator")
         (self.folder / "screenshots").mkdir()
         (self.folder / "visual-review.md").write_text("- Verdict: accept\n", encoding="utf-8")
-        self.assertIn("element dumps", self.run_cli("check-role", "example", "--role", "visual", fails=True))
-        (self.folder / "screenshots/01-inicio-vacio.txt").write_text("inicio.titulo", encoding="utf-8")
+        self.assertIn("screen dumps", self.run_cli("check-role", "example", "--role", "visual", fails=True))
+
+        def dump(name, state, elements, size="default"):
+            (self.folder / f"screenshots/{name}.json").write_text(json.dumps(
+                {"screen": "inicio", "state": state, "size": size, "viewport": {"width": 390, "height": 844},
+                 "elements": [dict(zip(("id", "frame"), item)) for item in elements]}), encoding="utf-8")
+
+        title, items = ("inicio.titulo", [16, 60, 358, 40]), ("inicio.lista", [16, 120, 358, 300])
+        dump("01-inicio-vacio", "vacio", [title])
         (self.folder / "screenshots/01-inicio-vacio.png").write_bytes(b"png")
         result = self.run_cli("check-role", "example", "--role", "visual")
         self.assertEqual((result["verdict"], result["dumps"], result.get("warnings")),
-                         ("accept", ["01-inicio-vacio.txt"], None))
+                         ("accept", ["01-inicio-vacio.json"], None))
+        # Findings never fail the role check: the visual validator turns them into its verdict.
+        self.assertEqual(result["findings"], ["inicio/lleno: no dump", "inicio: no stress dump"])
+        dump("02-inicio-lleno", "lleno", [items, title])
+        dump("03-inicio-lleno-stress", "lleno", [("inicio.titulo", [16, 60, 358, 90]), ("inicio.lista", [16, 120, 420, 300]),
+                                                  ("inicio.icono", [20, 380, 24, 24])], size="stress")
+        (self.folder / "screenshots/04-roto.json").write_text("{}", encoding="utf-8")
+        findings = self.run_cli("check-visual", "example", "--stage", "implementation")["findings"]
+        self.assertEqual(findings[0], "04-roto.json: not a screen dump ('screen'); see visual-review.md")
+        self.assertIn("02-inicio-lleno.json: order inicio.lista, inicio.titulo differs from the prototype's", findings)
+        self.assertIn("03-inicio-lleno-stress.json: inicio.lista leaves the screen (x 16, width 420 of 390)", findings)
+        self.assertIn("03-inicio-lleno-stress.json: inicio.titulo overlaps inicio.lista", findings)
+        self.assertFalse([item for item in findings if "inicio.icono overlaps" in item or "overlaps inicio.icono" in item])
+        dump("02-inicio-lleno", "lleno", [items])
+        self.assertIn("02-inicio-lleno.json: missing inicio.titulo",
+                      self.run_cli("check-visual", "example", "--stage", "implementation")["findings"])
         for number in range(2, 10):
             (self.folder / f"screenshots/{number:02d}-inicio-vacio.png").write_bytes(b"png")
         self.assertIn("9 captures", self.run_cli("check-visual", "example", "--stage", "implementation")["warnings"][0])

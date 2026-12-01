@@ -36,6 +36,8 @@ Run the installed [workflow.py](../feature-flow/scripts/workflow.py) from the ta
 3. The complete task diff against the task baseline, local checkpoint commits and uncommitted changes included; a clean worktree or empty `git diff` does not mean there is nothing to review. Start from `git diff --stat <baseline>` (with `git status --short` for untracked files), then read the diff one file at a time (`git diff <baseline> -- <file>`), skipping generated files, binary assets and `docs/features/`; never print the whole diff at once. Read code around a change by range, not whole files, and never twice.
 4. `AGENTS.md`, and `ARCHITECTURE.md`, `CONSTRAINTS.md` or `DESIGN.md` only for the parts the diff touches.
 
+For a visual feature (`visual: true`), what is seen on screen belongs to `feature-visual-validator`, which runs after your `accept`: do not launch the app in a simulator, emulator or browser to look at it, do not take or open screenshots or other images (the board denies reading them), and do not run the screen dump command. Judge the behavior through the code, the tests and the gate; leave the plan's visual and layout rows to the visual validator and say so in the record.
+
 If `feature.md` has no delta or acceptance criteria, stop with `block`: validation needs a contract.
 
 ## Workflow
