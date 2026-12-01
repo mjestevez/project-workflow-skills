@@ -533,6 +533,13 @@ class BoardTest(BoardCase):
         with self.assertRaises(board_module.WorkflowError):
             board_module.merge_index(base, local, [entry("first", "done"), entry("second")])
 
+    def test_result_fields_become_strings(self):
+        fields = ("outcome", "details", "options", "subject")
+        result = {"outcome": "replan", "details": [{"id": "api"}], "options": ["Sí", "No"], "subject": None}
+        self.assertEqual(board_module.string_fields(result, fields),
+                         {"outcome": "replan", "details": '[{"id": "api"}]', "options": "Sí\nNo", "subject": ""})
+        self.assertNotIn("subject", board_module.string_fields({"outcome": "done"}, fields))
+
     def test_executors_return_the_result_object(self):
         result = {"stage": "design", "summary": "Resumen {x}", "subject": "feat(x): add y"}
         text = f'Done.\n```json\n{json.dumps(result)}\n```\n'
@@ -668,6 +675,10 @@ class BoardTest(BoardCase):
                       "details": details}
             if outcome == "drafted":
                 result["options"] = []  # Some models return options as a JSON list.
+            if outcome == "revise":
+                result["details"] = [details]  # And details too, despite the schema.
+            if outcome == "implemented":
+                result["details"] = []
             return result, resume or f"{role}-{len(calls)}"
 
         script += [("planner", "drafted", planner_design, ""), ("planner", "design", lambda path: status(path, "specified"), "")]

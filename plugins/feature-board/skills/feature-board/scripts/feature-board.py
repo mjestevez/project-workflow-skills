@@ -81,6 +81,9 @@ BOARD_RULES = (
     "When you stop to ask the user, put the question in details and two to four short answers in options, one per "
     "line, your recommended answer first; otherwise leave options empty."
 )
+# Every result field is one string; models that return a list or null break the result.
+STRING_RULE = ("Every field is a single JSON string, never a list, object, number or null: write several items "
+               "as lines inside the string, and use \"\" for a field with nothing to say.")
 # Without a subject rule in the manifest, any one-line subject is valid.
 SUBJECT_RULE = "a one-line commit subject that summarizes the change"
 # Pixel characters the board can draw for a role's agent; a role without avatar gets the robot.
@@ -236,6 +239,24 @@ def merge_index(base, local, incoming, key="id"):
         if entry is not None:
             merged.append(entry)
     return merged
+
+
+def string_fields(result, fields):
+    """Turn every field of a result into the string the board expects, in place.
+
+    Despite the schema and the prompt, some models return a field as a list or null: a list of strings becomes
+    one item per line, any other list or object its JSON text, and null or a missing optional field empty."""
+    if not isinstance(result, dict):
+        return result
+    for field in fields:
+        value = result.get(field)
+        if value is None and (field in result or field in OPTIONAL_FIELDS):
+            result[field] = ""
+        elif isinstance(value, list) and all(isinstance(item, str) for item in value):
+            result[field] = "\n".join(value)
+        elif isinstance(value, (list, dict)):
+            result[field] = json.dumps(value, ensure_ascii=False)
+    return result
 
 
 def parse_result(text, fields=RESULT_FIELDS):
@@ -622,7 +643,7 @@ def execute(executor, prompt, schema, path, timeout, log, title="Feature board",
                             if event.get("type") == "thread.started" and event.get("thread_id")), resume)
             return json.loads(answer.read_text(encoding="utf-8")), session
     prompt += "\nEnd your reply with only the result as a JSON object with the string fields " \
-              + ", ".join(fields) + "."
+              + ", ".join(fields) + ". " + STRING_RULE
     if executor == "claude":
         session = resume or str(uuid.uuid4())
         # A deny rule on the main checkout would also block a worktree nested inside it.
@@ -1204,7 +1225,7 @@ def role_prompt(state, role, task, resumed, flow, path=None, ref=None):
     rules = " ".join(filter(None, [BOARD_RULES, flow.rules, f'Do not edit {", ".join(flow.protected)}: only closing '
                                                              "changes it." if flow.protected else ""]))
     return (f"{head} {rules}\n\nTask: {task.replace('<id>', state['id'])}\n\n"
-            f"Return these string fields. {fill(spec['result'], subject_rule=flow.subject.get('rule', SUBJECT_RULE))}")
+            f"Return these string fields. {STRING_RULE} {fill(spec['result'], subject_rule=flow.subject.get('rule', SUBJECT_RULE))}")
 
 
 # Agent activity: the executors' event streams, normalized into short Spanish steps.
@@ -2603,12 +2624,7 @@ class Board:
         if self.closing == "now" or state["id"] in self.stopping or self.pausing.get(state["id"]) == "now":
             raise ExecutorError("La sesión se detuvo antes de aplicar su resultado")
         record_metric(log, result_at=time.time(), role=role, node=node, session=session, resumed=bool(resume))
-        for field in OPTIONAL_FIELDS & set(fields):
-            value = result.get(field) or ""
-            # Some models return the answers as a JSON list instead of one per line.
-            if isinstance(value, list) and all(isinstance(item, str) for item in value):
-                value = "\n".join(value)
-            result[field] = value
+        string_fields(result, fields)
         require(all(isinstance(result.get(field), str) for field in fields),
                 f'El {spec["label"].lower()} devolvió un resultado inválido')
         result["outcome"] = result["outcome"].strip().casefold()
@@ -3151,6 +3167,7 @@ class Bot:
                 "properties": {field: {"type": "string"} for field in BOT_FIELDS}},
                 board.root, board.args.timeout, log, "Feature board · operador", resume=chat.get("session"),
                 fields=BOT_FIELDS, access={"level": level, "dirs": dirs})
+            string_fields(result, BOT_FIELDS)
             require(all(isinstance(result.get(field), str) for field in BOT_FIELDS), "El operador devolvió un resultado inválido")
             chat = read_json(self.path(ident))
             chat["session"] = session
