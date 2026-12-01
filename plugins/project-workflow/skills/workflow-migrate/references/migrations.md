@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.11.0
+
+- Released: 2026-12-01
+- Changes: prototypes draw only the main state of each screen the feature adds or changes, with notes on what is fixed and what is indicative; the visual review checks structure, integrity, legibility, coverage and finish and returns a verdict without a score; user feedback in the final review is applied without a new approval; the planner can send an implemented feature back to `specified` when a replan changes its behavior.
+- Automatic: none
+- Steps: none. Existing prototypes and `visual-review.md` records with a `- Score:` line stay valid.
+- Ask: none
+
 ## 0.10.1
 
 - Released: 2026-11-30
