@@ -256,7 +256,7 @@ textarea:focus { outline: none; border-color: var(--cyan); box-shadow: 0 0 0 1px
   <h1 id="title">Tablero</h1>
   <span class="pill">rama <b id="base">…</b></span>
   <span class="pill">ejecutor <b id="executor">…</b></span>
-  <span class="pill" id="quota" hidden title="Cuota del ejecutor: el tablero pausa las sesiones al llegar al umbral">cuota <b id="quota-v">…</b></span>
+  <span class="pill" id="quota" hidden title="Cuota que le queda al ejecutor en cada ventana: el tablero pausa las sesiones cuando queda poca">cuota restante <b id="quota-v">…</b></span>
   <span class="pill maint" id="maint" hidden title="El operador está cambiando cosas: el tablero no inicia nada hasta que termine">mantenimiento</span>
   <div class="live" id="live"><i></i><span>conectando</span></div>
   <button class="btn bot-open" id="bot-open" title="Pide ayuda al operador con un problema del tablero"><span id="bot-face"></span>Operador</button>
@@ -841,7 +841,7 @@ function renderQuota() {
   $("quota").hidden = !shown;
   if (!shown) return;
   const windows = (quota && quota.windows || []).filter((w) => w.percent != null);
-  $("quota-v").textContent = windows.length ? windows.map((w) => `${w.name} ${Math.round(w.percent)} %${w.resets && w.name === "5h" ? ` · ${when(w.resets)}` : ""}`).join(" · ") : "sin datos";
+  $("quota-v").textContent = windows.length ? windows.map((w) => `${w.name} ${Math.max(0, 100 - Math.round(w.percent))} %${w.resets && w.name === "5h" ? ` · ${when(w.resets)}` : ""}`).join(" · ") : "sin datos";
   $("quota").classList.toggle("hot", windows.some((w) => w.percent >= state.pause_at));
 }
 
