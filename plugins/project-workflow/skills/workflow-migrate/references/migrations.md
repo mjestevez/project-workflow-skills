@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.13.0
+
+- Released: 2026-12-01
+- Changes: the prototype is one interactive HTML page with only the screens and states the feature adds or changes, a `data-id` on every fixed element and no rendered images; the implementer uses those ids as accessibility identifiers (`data-testid` on web), and the visual validator compares element dumps with them and captures at most eight images for the finish. The board runs the prototype in its Prototipo tab and accepts its token only in a header for changes.
+- Automatic: none
+- Steps: none. Prototypes with rendered images stay valid for features already past the prototype; a new prototype or a revision of one is built as HTML.
+- Ask: none
+
 ## 0.12.0
 
 - Released: 2026-12-01
