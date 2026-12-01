@@ -1,6 +1,6 @@
 ---
 name: feature-prototyper
-description: Build a faithful visual prototype of one feature's UI change from its agreed scope, rendered as images for the user's approval before implementation.
+description: Build a small visual prototype of how one feature's screens are laid out, with the app's own assets, rendered as images for the user's approval before implementation.
 ---
 
 # Feature Prototyper
@@ -17,7 +17,7 @@ Use a synchronous dialog for workflow questions that need a user decision: `requ
 
 Resolve project files from the target repository and references from the installed skill. Resolve ../<skill>/ from the packaged sibling skills. Pass absolute project and skill paths when delegating. Clarify an ambiguous target before writing. In generated project instructions, refer to installed skills by name or resolved path.
 
-Use this skill, as a UI/UX expert, for a feature whose index entry has `visual: true`. It shows the user how the product will look once the feature is built, close enough to the real app that the user can approve it and the visual validator can later compare the implementation with it. It runs after the delta part of `feature-delta` and before its plan, from the scope agreed in `feature-propose` and that delta; the plan then points to the prototype as the visual target.
+Use this skill, as a UI/UX expert, for a feature whose index entry has `visual: true`. It shows the user how the screens the feature adds or changes are laid out, so they can approve the structure before implementation: which elements each screen has, where they go, their hierarchy and their main copy. It is not a pixel-exact replica and does not cover every state and size: the implementer owns the finish, and the visual validator checks that the structure holds and that nothing looks wrong. It runs after the delta part of `feature-delta` and before its plan, from the scope agreed in `feature-propose` and that delta; the plan then points to the prototype.
 
 All paths are relative to the repository root.
 
@@ -34,36 +34,44 @@ All paths are relative to the repository root.
 2. The selected entry from `select flow <id>` of the workflow CLI (`../feature-flow/scripts/workflow.py`; commands in [cli.md](../feature-flow/references/cli.md), do not run `--help`).
 3. `docs/features/<id>/feature.md`: summary, motivation and, above all, the **Agreed Scope**, which names what the user can do, the cases that matter and the screens, and the delta with its scenarios; `plan.md` does not exist yet. Also the last `progress.md` entry.
 4. `DESIGN.md`, `CONTEXT.md` and `docs/design/` when present.
-5. The application code of the affected screens: layout, components, copy, styles and tokens.
+5. The application code of the affected screens and the closest existing ones: layout, components, copy, styles, tokens and assets (images, icons, fonts).
 
 ## Workflow
 
-### 1. Scope The Screens
+### 1. Pick The Screens
 
-From the agreed scope, list the screens the feature adds or changes, the states each needs (default, empty, loading, error, long or missing data, disabled, permissions) and the sizes that matter: the breakpoints of `DESIGN.md`, otherwise a phone (390×844) and, for web, a desktop (1440×900). Keep it to what the user must approve.
+List the screens the feature adds and those whose structure changes. Draw each once, in its main state, at one size: a phone (the `DESIGN.md` breakpoint, otherwise 390×844), or a desktop (1440×900) for a desktop-only web app. Add a state only when it changes the structure the user approves (an empty state that replaces the list with a message and an action); describe every other state in the notes. Do not draw text-size, theme or breakpoint variants: the implementer and the visual validator cover them.
 
-### 2. Capture The Current Screens
+Aim for three images and do not pass six. A feature that needs more is usually too big: say so in the summary.
 
-Run the app as `AGENTS.md`, `init.sh` or the README say, with seed or fixture data, on a free port, and capture each affected screen as it is today into `prototype/current/`:
+### 2. Reuse What The App Has
 
-- **Web**: a headless browser at each size (Playwright, or Chrome `--headless --screenshot --window-size=W,H`).
-- **iOS**: the simulator (`xcrun simctl io booted screenshot`).
-- **Android**: the emulator (`adb exec-out screencap -p`).
+When the app already has screens and assets, build from them: its real tokens, colors, fonts, components, icons, images and copy, so the prototype looks like the same app and the implementer can reuse what it shows. Read the existing screen's code; capture it only when that is cheap (one screenshot per changed screen, into `prototype/current/`, as a reference, never compared pixel by pixel). If the app cannot run, work from the code.
 
-If the app cannot run, read the screens' code and say in the summary that the base was rebuilt from code. A new screen with no predecessor starts from its closest neighbours.
+When the app has no assets for what the feature needs, create the basic ones (an illustration, an icon, a cover) in `prototype/assets/`, sized for the screen, so the implementer can ship or refine them. Say in the notes which ones are final and which are placeholders.
 
 ### 3. Build The Prototype
 
-Write `prototype/prototype.html`: one self-contained page with no external requests and no scripts, using the app's real tokens, fonts (with fallbacks), components, spacing and copy. On web, inline the app's own CSS where it helps. On native, match the captured screens' measurements. Show each screen and state in a frame of its real size, labelled with its name, and mark what changes. End with a short notes section: the decisions you took and what is still approximate.
+Write `prototype/prototype.html`: one self-contained page with no external requests and no scripts, using the real tokens, fonts (with fallbacks), components and copy, and the assets by relative path. Each screen goes in a frame of its real size, labelled with its name, with what changes marked. Draw it with care: it is small, not rough, and whatever it shows the implementer may take as is.
+
+End with a notes section in two lists:
+
+- **Fixed**: the structure, hierarchy, copy and assets the user approves.
+- **Indicative**: what the implementer finishes following `DESIGN.md` and the existing components: exact spacing and sizes, the states and sizes not drawn (each in one line: what it shows), interactions and motion.
 
 ### 4. Render The Images
 
-Render every frame to `prototype/NN-<screen>-<state>-<size>.png` (`01-lista-vacia-movil.png`) with a headless browser at device scale 2. Put each image beside its capture in `current/` and fix what differs without a reason: the prototype must look like the same app. These names are what the visual validator captures again from the implementation.
+Render every frame to `prototype/NN-<screen>-<state>-<size>.png` (`01-lista-vacia-movil.png`) with a headless browser at device scale 2:
+
+- **Web**: Playwright, or Chrome `--headless --screenshot --window-size=W,H`.
+- **Native**: the same headless browser on the HTML frames; use the simulator or emulator only for the optional capture of the current screen.
+
+Look at each image once. Fix only what is broken (overlapping, clipped or unreadable content, a missing element) in one more round at most; do not chase small differences from the current app. Run `check-visual <id> --stage design`.
 
 ## Output Summary
 
 Return:
 
 - `outcome`: `done`, or `blocked` with the question in `details`.
-- `summary`: Spanish Markdown in a `### Prototipo` section: the screens, states and sizes shown, the design decisions taken, and what is approximate or rebuilt from code.
+- `summary`: Spanish Markdown in a `### Prototipo` section: the screens shown, what is fixed and what is indicative, the assets reused or created, and what was rebuilt from code.
 - `subject`: empty. `details`: empty unless blocked.

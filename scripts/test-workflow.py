@@ -137,7 +137,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(next_roles(), ["validator"])
         (self.folder / "validation.md").write_text("# V\n\n- Verdict: accept\n", encoding="utf-8")
         self.assertEqual(next_roles(), ["visual"])
-        (self.folder / "visual-review.md").write_text("- Score: 8/10\n- Verdict: polish\n", encoding="utf-8")
+        (self.folder / "visual-review.md").write_text("- Verdict: polish\n", encoding="utf-8")
         self.assertEqual(next_roles(), ["review"])
         items = self.index()
         del items[0]["visual"]
@@ -155,6 +155,10 @@ class WorkflowTest(unittest.TestCase):
         self.prototype()
         self.assertEqual(self.run_cli("check-role", "example", "--role", "prototyper")["prototype"],
                          ["01-inicio-movil.png"])
+        self.assertNotIn("warnings", self.run_cli("check-visual", "example", "--stage", "design"))
+        for number in range(2, 8):
+            (self.folder / f"prototype/{number:02d}-inicio-movil.png").write_bytes(b"png")
+        self.assertIn("7 images", self.run_cli("check-visual", "example", "--stage", "design")["warnings"][0])
         subprocess.run(["git", "add", "."], cwd=self.root, check=True)
         subprocess.run(["git", "commit", "-qm", "Plan"], cwd=self.root, check=True)
         self.run_cli("status", "example", "implemented", "--role", "implementer")
@@ -169,8 +173,11 @@ class WorkflowTest(unittest.TestCase):
         self.run_cli("check-role", "example", "--role", "validator")
         (self.folder / "screenshots").mkdir()
         (self.folder / "screenshots/01-inicio-movil.png").write_bytes(b"png")
+        (self.folder / "visual-review.md").write_text("- Verdict: accept\n", encoding="utf-8")
+        self.assertEqual(self.run_cli("check-role", "example", "--role", "visual")["verdict"], "accept")
+        # A record from before the scores were dropped still checks.
         (self.folder / "visual-review.md").write_text("- Score: 9/10\n- Verdict: accept\n", encoding="utf-8")
-        self.assertEqual(self.run_cli("check-role", "example", "--role", "visual")["score"], 9)
+        self.assertEqual(self.run_cli("check-role", "example", "--role", "visual")["verdict"], "accept")
 
     def test_scaffold_writes_the_agreed_scope(self):
         data = {"title": "Pagos", "summary": "Pagar con tarjeta.", "motivation": "MVP.", "impact": "New area.",

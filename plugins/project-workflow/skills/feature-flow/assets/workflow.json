@@ -348,7 +348,7 @@
         "visual"
       ],
       "task_suffix": "Judge it independently: you did not implement it. The task baseline is commit {baseline}.",
-      "result": "outcome: accept (score at least 9 out of 10 and no blocking finding), polish or block. summary: Spanish Markdown in a `### Revisión visual` section: the score as `Nota: N/10`, each criterion with its points, the findings and the screenshots taken. subject: empty. details: on accept or polish, the record for visual-review.md with exactly one `- Score: N/10` line and one verdict line, the criteria and the findings with their fixes; on block, the reason.",
+      "result": "outcome: accept (no blocking finding), polish or block. summary: Spanish Markdown in a `### Revisión visual` section: the verdict, each check with its result, the blocking findings, the suggestions and the screenshots taken. subject: empty. details: on accept or polish, the record for visual-review.md with exactly one verdict line, the checks, the blocking findings with their fixes and the suggestions; on block, the reason.",
       "profile": "visual"
     },
     "validator": {
@@ -508,7 +508,7 @@
       "role": "prototyper",
       "node": "prototipo",
       "text": "Prepara el prototipo",
-      "task": "Build the prototype of the feature's visible change from its agreed scope and the delta in feature.md, in docs/features/<id>/prototype/: capture the current screens, write prototype.html and render its images. The planner writes the plan after you, from the delta and this prototype.",
+      "task": "Build the prototype of the feature's visible change from its agreed scope and the delta in feature.md, in docs/features/<id>/prototype/: draw the screens the feature adds or changes in their main state, with the app's own assets, write prototype.html and render its images. The planner writes the plan after you, from the delta and this prototype.",
       "on": {
         "done": {
           "save": "prototype",
@@ -805,7 +805,7 @@
       "role": "visual",
       "node": "visual",
       "text": "Revisa las pantallas",
-      "task": "Capture the implemented screens, compare them with the approved prototype, score them and return your verdict.",
+      "task": "Capture the implemented screens, check that they keep the approved prototype's structure, read well and look finished, and return your verdict.",
       "on": {
         "accept": {
           "write": "{folder}/visual-review.md",
@@ -834,7 +834,7 @@
               "plan",
               "build"
             ],
-            "reason": "La revisión visual sigue por debajo de 9 tras 3 arreglos"
+            "reason": "La revisión visual sigue con hallazgos bloqueantes tras 3 arreglos"
           }
         },
         "block": {
@@ -1002,7 +1002,7 @@
       "node": "visual",
       "text": "Revisa de nuevo las pantallas",
       "profile": "visual-light",
-      "task": "Review the screens again after a repair. Findings of the last visual review: {look_findings}. Files the repair changed: {changed_look}. Capture again only the screens and states with findings, those the changed files affect and those any user feedback at the end of this task names, keep the score of the rest from visual-review.md, compare them with the approved prototype and return your verdict with the whole record for this round, earlier rounds summarized as the skill describes. When the findings are none and there is no user feedback, the visual review has not run in this stage yet: do the full review.",
+      "task": "Review the screens again after a repair. Findings of the last visual review: {look_findings}. Files the repair changed: {changed_look}. Capture again only the screens and states with findings, those the changed files affect and those any user feedback at the end of this task names, keep the results of the rest from visual-review.md, check them as the skill describes and return your verdict with the whole record for this round, earlier rounds summarized as the skill describes. When the findings are none and there is no user feedback, the visual review has not run in this stage yet: do the full review.",
       "on": {
         "accept": {
           "write": "{folder}/visual-review.md",
@@ -1031,7 +1031,7 @@
               "plan",
               "build"
             ],
-            "reason": "La revisión visual sigue por debajo de 9 tras 3 arreglos"
+            "reason": "La revisión visual sigue con hallazgos bloqueantes tras 3 arreglos"
           }
         },
         "block": {

@@ -28,7 +28,8 @@ SPECS = Path("docs/specs")
 # Review-only artifacts: the prototype and the screenshots die when the feature closes.
 REVIEW_ONLY = {"prototype", "screenshots"}
 IMAGES = {".png", ".jpg", ".jpeg", ".webp"}
-SCORE = re.compile(r"(?m)^\s*-\s*Score:\s*(\d{1,2})\s*/\s*10\s*$")
+# A prototype shows the main state of each screen it adds or changes; more images than this means it draws too much.
+PROTOTYPE_IMAGES = 6
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 REQUIREMENT = r"[A-Z][A-Z0-9]*-\d{3,}"
 PLAN_LINES = 120
@@ -413,14 +414,14 @@ def check_visual(args):
         shots = images(safe_path(folder / "prototype"))
         require(shots and (folder / "prototype/prototype.html").is_file(),
                 f"A visual feature needs its prototype: {folder}/prototype/prototype.html and its images")
-        return {"visual": True, "prototype": shots}
+        result = {"visual": True, "prototype": shots}
+        if len(shots) > PROTOTYPE_IMAGES:
+            result["warnings"] = [f"The prototype has {len(shots)} images; draw only the main state of each screen the "
+                                  f"feature adds or changes, at most {PROTOTYPE_IMAGES}, and describe the rest in its notes"]
+        return result
     shots = images(safe_path(folder / "screenshots"))
     require(shots, f"A visual feature needs the visual validator's screenshots in {folder}/screenshots/")
-    record = read_text(safe_path(folder / "visual-review.md")) or ""
-    scores = SCORE.findall(record)
-    require(len(scores) == 1 and 0 <= int(scores[0]) <= 10,
-            f"{folder}/visual-review.md needs exactly one `- Score: N/10` line")
-    return {"visual": True, "score": int(scores[0]), "screenshots": shots}
+    return {"visual": True, "verdict": verdict(folder / "visual-review.md"), "screenshots": shots}
 
 
 # Statuses each role may set, and the statuses it may set them from. `done` is only set by `close`.

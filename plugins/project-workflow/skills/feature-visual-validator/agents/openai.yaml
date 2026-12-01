@@ -1,4 +1,4 @@
 interface:
   display_name: "Feature Visual Validator"
-  short_description: "Compare the implemented screens with the prototype and score them."
+  short_description: "Check the implemented screens against the prototype's structure."
   default_prompt: "Use $feature-visual-validator to review the feature's real screens."

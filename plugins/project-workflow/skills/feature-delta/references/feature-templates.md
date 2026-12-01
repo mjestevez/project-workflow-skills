@@ -148,7 +148,7 @@ If paths are provisional because the app is not bootstrapped yet, say so.
 - UI involved: yes/no (the entry's `visual` field)
 - Design source: `DESIGN.md` / design asset / not applicable
 - Screens or states affected: [list]
-- Prototype: `docs/features/<id>/prototype/`, the visual target approved with this plan. Write here in full any visual decision the implementation must keep, because the prototype is deleted at close.
+- Prototype: `docs/features/<id>/prototype/`, the layout approved with this plan: its notes say what is fixed and what is indicative. Write here in full any visual decision the implementation must keep, because the prototype is deleted at close.
 - Visual review: the route, run command, setup and data that reach each screen and state, so the visual validator can capture them.
 
 If UI is involved, follow `DESIGN.md` and list the feature-specific visual states (empty, loading, error…). If `DESIGN.md` is missing but needed, mark it as a gap instead of letting the implementer invent a style.

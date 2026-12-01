@@ -1109,10 +1109,9 @@ class VisualFlowTest(BoardCase):
                 if interrupt_visual:
                     interrupt_visual = False
                     raise board_module.ExecutorError("Interrupción simulada")
-                score = look.pop(0)
-                outcome = "accept" if score >= 9 else "polish"
-                summary = f"### Revisión visual\n\n- Nota: {score}/10"
-                details = f"# Visual review\n\n- Score: {score}/10\n- Verdict: {outcome}\n\n- Texto cortado en la lista"
+                outcome = look.pop(0)
+                summary = f"### Revisión visual\n\n- Veredicto: {outcome}"
+                details = f"# Visual review\n\n- Verdict: {outcome}\n\n- Texto cortado en la lista"
             return {"outcome": outcome, "summary": summary, "subject": "feat(list): show the list",
                     "details": details}, None
 
@@ -1122,7 +1121,7 @@ class VisualFlowTest(BoardCase):
         return calls
 
     def test_retry_resumes_visual_with_existing_functional_evidence(self):
-        calls = self.run_visual([9], interrupt_visual=True)
+        calls = self.run_visual(["accept"], interrupt_visual=True)
         self.act("start")
         state = self.act("approve")
         self.assertEqual(state["checkpoint"]["step"], "review-visual")
@@ -1140,15 +1139,15 @@ class VisualFlowTest(BoardCase):
         self.assertEqual([role for role, _ in calls[-4:]], ["implementer", "validator", "visual", "visual"])
 
     def test_retry_revalidates_after_code_changes_during_visual_pause(self):
-        calls = self.run_visual([9], interrupt_visual=True)
+        calls = self.run_visual(["accept"], interrupt_visual=True)
         self.act("start")
         state = self.act("approve")
         (Path(state["path"]) / "app.txt").write_text("changed", encoding="utf-8")
         self.assertEqual(self.act("retry")["stage"], "implementation")
         self.assertEqual([role for role, _ in calls[-4:]], ["validator", "visual", "validator", "visual"])
 
-    def test_a_visual_feature_is_prototyped_and_polished_until_it_scores_nine(self):
-        calls = self.run_visual([7, 9])
+    def test_a_visual_feature_is_prototyped_and_polished_until_it_is_accepted(self):
+        calls = self.run_visual(["polish", "accept"])
         state = self.act("start")
         self.assertEqual((state.get("error"), state["stage"]), (None, "design"))
         self.assertEqual([role for role, _ in calls], ["planner", "prototyper", "planner"])
@@ -1175,7 +1174,7 @@ class VisualFlowTest(BoardCase):
         log = self.view()["repair_log"]
         self.assertEqual([(item["round"], item["outcome"]) for item in log], [(1, "polish")])
         self.assertIn("Texto cortado en la lista", log[0]["brief"])
-        self.assertIn("Nota: 7/10", log[0]["summary"])
+        self.assertIn("Veredicto: polish", log[0]["summary"])
         # A presentation-only polish goes straight back to the visual validator, after the standard gate.
         self.assertEqual(roles, ["implementer", "validator", "visual", "implementer", "visual"])
         prompts = [prompt for _, prompt in calls]
@@ -1186,8 +1185,8 @@ class VisualFlowTest(BoardCase):
         self.assertIn("- Texto cortado en la lista", prompts[4])
         self.assertIn("Files the repair changed: app.txt.", prompts[4])
         self.assertIn("Texto cortado en la lista", repair)
-        self.assertIn("- Score: 9/10", (path / "docs/features/example/visual-review.md").read_text())
-        self.assertIn("### Revisión visual\n\n- Nota: 9/10", state["summary"])
+        self.assertIn("- Verdict: accept", (path / "docs/features/example/visual-review.md").read_text())
+        self.assertIn("### Revisión visual\n\n- Veredicto: accept", state["summary"])
         self.assertEqual([item["id"] for item in self.view()["artifacts"]], ["prototype", "screenshots"])
         state = self.act("approve")
         self.assertEqual(state["stage"], "done", state.get("error"))
@@ -1196,7 +1195,7 @@ class VisualFlowTest(BoardCase):
         self.assertFalse((archived / "prototype").exists() or (archived / "screenshots").exists())
 
     def test_a_visual_repair_that_changes_logic_is_revalidated(self):
-        calls = self.run_visual([7, 9], builds=["implemented", "logic"])
+        calls = self.run_visual(["polish", "accept"], builds=["implemented", "logic"])
         self.act("start")
         calls.clear()
         state = self.act("approve")
@@ -1207,7 +1206,7 @@ class VisualFlowTest(BoardCase):
         self.assertIn("Files the repair changed: app.txt.", calls[4][1])
 
     def test_a_failing_gate_sends_the_build_to_repair_before_validation(self):
-        calls = self.run_visual([9], init='grep -q "round 2" app.txt || { echo "test failed"; exit 1; }\n')
+        calls = self.run_visual(["accept"], init='grep -q "round 2" app.txt || { echo "test failed"; exit 1; }\n')
         self.act("start")
         calls.clear()
         state = self.act("approve")
@@ -1219,7 +1218,7 @@ class VisualFlowTest(BoardCase):
         self.assertEqual([item["outcome"] for item in self.view()["repair_log"]], ["gate"])
 
     def test_review_adjustments_are_revalidated_not_validated_again(self):
-        calls = self.run_visual([9, 9])
+        calls = self.run_visual(["accept", "accept"])
         self.act("start")
         self.act("approve")
         calls.clear()
@@ -1241,12 +1240,12 @@ class VisualFlowTest(BoardCase):
         self.assertTrue(all("Usa tarjetas en lugar de filas" in prompt for _, prompt in calls))
 
     def test_a_visual_feature_reaches_the_review_after_three_polish_rounds(self):
-        self.run_visual([6, 6, 7, 7])
+        self.run_visual(["polish"] * 4)
         self.act("start")
         state = self.act("approve")
         self.assertEqual((state.get("error"), state["stage"]), (None, "implementation"))
-        self.assertEqual(state["history"][-1]["reason"], "La revisión visual sigue por debajo de 9 tras 3 arreglos")
-        self.assertIn("Nota: 7/10", state["summary"])
+        self.assertEqual(state["history"][-1]["reason"], "La revisión visual sigue con hallazgos bloqueantes tras 3 arreglos")
+        self.assertIn("Veredicto: polish", state["summary"])
 
     def test_a_visual_feature_needs_its_prototype_at_the_gate(self):
         self.run_visual([], prototype=False)

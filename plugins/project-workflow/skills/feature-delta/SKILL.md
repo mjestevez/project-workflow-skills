@@ -134,7 +134,7 @@ If research shows the delta is wrong or infeasible, fix it before writing the pl
 
 Create or update `docs/features/<id>/plan.md` using `references/feature-templates.md`: repository research, technical approach, expected file changes, visual design impact, durable documentation impact, implementation phases with their tasks and checks, verification plan mapped to the delta's scenarios, and evidence to capture in `progress.md`.
 
-For a visual feature, use the Visual Design Impact section to list the affected screens and states and how to run them for the visual review, and point to the prototype, already built, as the visual target instead of redesigning it. When revising an open feature at the orchestrator’s explicit request, incorporate the requested changes into the delta, summary and plan.
+For a visual feature, use the Visual Design Impact section to list the affected screens and states and how to run them for the visual review, and point to the prototype, already built, as the approved layout instead of redesigning it. Write any visual decision the notes leave indicative only when the implementation must keep it. When revising an open feature at the orchestrator’s explicit request, incorporate the requested changes into the delta, summary and plan.
 
 For web layout changes, put risks the implementer can measure in the verification table. Use the supported widths near layout breakpoints, text enlargement and relevant default or transient states. Where applicable, check the full primary action clears fixed navigation, date and time values stay legible, and loading text meets the contrast target. Give each of these rows its trigger: layout checks for the screens whose layout changes, contrast only when colors, tokens, palette or theme change.
 
