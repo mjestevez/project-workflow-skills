@@ -32,6 +32,8 @@ SCORE = re.compile(r"(?m)^\s*-\s*Score:\s*(\d{1,2})\s*/\s*10\s*$")
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 REQUIREMENT = r"[A-Z][A-Z0-9]*-\d{3,}"
 PLAN_LINES = 120
+# The size check warns only past this, so a plan near the target is not trimmed line by line.
+PLAN_LINES_WARN = 150
 PHASE_TASKS = 6
 PHASES = 4
 # progress.md lines that keep the contract confirmed: the user's approval, or a planner amendment of an
@@ -371,8 +373,9 @@ def check_delta(args):
     plan = read_text(safe_path(feature_path(args.id) / "plan.md")) or ""
     warnings = phase_warnings(plan)
     lines = len(plan.splitlines())
-    if lines > PLAN_LINES:
-        warnings.insert(0, f"plan.md has {lines} lines; every role reads it, keep it near {PLAN_LINES}")
+    if lines > PLAN_LINES_WARN:
+        warnings.insert(0, f"plan.md has {lines} lines; every role reads it, aim for about {PLAN_LINES}. Shorten it in "
+                           "one rewrite by cutting what repeats the delta, research or code, not line by line")
     if warnings:
         result["warnings"] = warnings
     return result

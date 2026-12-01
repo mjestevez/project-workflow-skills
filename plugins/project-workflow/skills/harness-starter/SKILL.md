@@ -66,7 +66,7 @@ If `CLAUDE.md` exists as a regular file, do not delete it: merge its useful cont
 
 ### 3. Write The Repo-Level Files
 
-Run `python3` with the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root. Commands below refer to this CLI and return compact JSON.
+Run `python3` with the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root. Commands below refer to this CLI and return compact JSON; its commands and arguments are in [cli.md](../feature-flow/references/cli.md).
 
 - Run `scaffold harness --summary "<project summary>" --language es|en`, or supply a prepared document with `--agents <file>` for other languages or project-specific instructions. Merge any existing agent instructions separately.
 - Pass `--pre-bootstrap` for a new project or `--init <file>` with the repository's existing non-blocking verification commands. Supply an init file for languages other than Spanish or English.

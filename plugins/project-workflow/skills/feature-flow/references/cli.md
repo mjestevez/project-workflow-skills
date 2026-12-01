@@ -1,0 +1,22 @@
+# Workflow CLI
+
+`workflow.py` in `../scripts/`, run with Python 3 from the target root (or `--root <path>`). Every command prints compact JSON; a failure prints `{"error": ...}` and exits non-zero. This page is the whole interface: do not run `--help`.
+
+| Command | Arguments | Used by |
+|---|---|---|
+| `select` | `{flow,delta,implementer,validator} [id] [--all]` | every role, to pick and load the feature |
+| `context` | `<id> --role {implementer,validator}` | implementer, validator |
+| `check-delta` | `<id>` or `--next-id PREFIX` | planner |
+| `check-visual` | `<id> --stage {design,implementation}` | planner, prototyper, visual validator |
+| `status` | `<id> <status> --role {planner,implementer}` | planner (`specified`), implementer (`in_progress`, `implemented`, `blocked`) |
+| `revision` | `<id> [--confirm DIGEST \| --amend REASON]` | planner; without options it reports the current revision |
+| `log` | `<id> --title TITLE [--input FILE]` | every role that writes `progress.md` |
+| `check-role` | `<id> --role {planner,prototyper,implementer,validator,visual}` | orchestrator |
+| `gate` | `[id] [--status] [--fresh] [--preflight] [--timeout SECONDS]` | orchestrator, validator (`--status`) |
+| `check-index` | `[--candidate FILE] [--folders] [--dependents ID]` | feature-propose |
+| `scaffold` | `{feature,harness} [id] [--input FILE] [--agents FILE] [--summary TEXT] [--language {en,es}] [--init FILE] [--pre-bootstrap]` | harness-starter, feature-propose |
+| `close` | `[id] (--check \| --apply \| --resume \| --finish) [--approved-revision R] [--input FILE]` | orchestrator |
+| `migrate` | `[--apply \| --record] [--from VERSION]` | workflow-migrate |
+
+- `log --input` takes a file path, not the text. Omit it and pass the body on stdin with a heredoc: `workflow.py log <id> --title "..." <<'EOF'`.
+- `status` checks the transition: the planner may set `specified` from `draft`, `specified`, `in_progress`, `implemented` or `blocked`.

@@ -112,7 +112,7 @@ Rules:
 
 Written against the repo as it is when the feature is specified. If the code changes significantly before implementation starts, refresh it.
 
-Every role reads the plan, so keep it short: about 120 lines at most. Point to files and patterns instead of pasting code, and do not restate the delta or its scenarios. A plan that does not fit usually means the feature should be split.
+Every role reads the plan, so keep it short: about 120 lines. Point to files and patterns instead of pasting code, and do not restate the delta or its scenarios. A plan that does not fit usually means the feature should be split.
 
 ```md
 # Plan — [feature title]

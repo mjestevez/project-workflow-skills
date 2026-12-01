@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import shutil
 from pathlib import Path
 import subprocess
@@ -272,6 +273,18 @@ class WorkflowTest(unittest.TestCase):
                          f"# Progress\n\n{heading}\n\n- Done: EX-001\n- Next step: validate\n")
         self.assertIn("### or deeper", self.run_cli("log", "example", "--title", "X", stdin="## Bad\n", fails=True))
         self.assertIn("empty", self.run_cli("log", "example", "--title", "X", stdin="  \n", fails=True))
+
+    def test_cli_reference_lists_every_command_and_option(self):
+        reference = (CLI.parents[1] / "references/cli.md").read_text(encoding="utf-8")
+        rows = {line.split("`")[1]: line for line in reference.splitlines() if line.startswith("| `")}
+        usage = subprocess.run([sys.executable, CLI, "--help"], capture_output=True, text=True, check=True).stdout
+        commands = re.search(r"\{([a-z,-]+)\}", usage).group(1).split(",")
+        self.assertEqual(sorted(rows), sorted(commands))
+        for command in commands:
+            text = subprocess.run([sys.executable, CLI, command, "--help"], capture_output=True, text=True,
+                                  check=True).stdout.split("\n\n")[0]
+            for option in set(re.findall(r"--[a-z][a-z-]*", text)) - {"--help"}:
+                self.assertIn(option, rows[command], command)
 
 
 if __name__ == "__main__":

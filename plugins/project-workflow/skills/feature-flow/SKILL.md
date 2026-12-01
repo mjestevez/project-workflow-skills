@@ -57,7 +57,7 @@ In this session, follow the rest of this skill.
 
 ## Feature Selection
 
-Run `python3` with the installed [workflow.py](scripts/workflow.py) from the target root. Commands below refer to this CLI and return compact JSON.
+Run `python3` with the installed [workflow.py](scripts/workflow.py) from the target root. Commands below refer to this CLI and return compact JSON. Its commands and arguments are in [cli.md](references/cli.md): do not run `--help`.
 
 Run `select flow [id]`. If it returns `resume_close`, use [closing.md](references/closing.md) before starting another feature. If it returns `migration`, the project is behind the installed skills: run `workflow-migrate` before starting a role. Use `--all` to report ready IDs. Report blocked features and missing dependencies when relevant. If the backlog is exhausted, suggest `feature-propose`.
 

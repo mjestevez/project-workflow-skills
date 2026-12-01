@@ -30,6 +30,7 @@ All paths are relative to the repository root.
 
 - Specify exactly one feature per run.
 - Do not implement code or modify application source files.
+- Do not build, run tests, `./init.sh` or the app: research reads the code. The implementer and the standard gate run them.
 - Do not edit `docs/specs/`. Specs change only when a feature is closed; this skill writes the delta that will be applied then.
 - Create or update only:
   - `docs/features/<id>/feature.md` — delta and acceptance criteria.
@@ -69,7 +70,7 @@ The work has two parts: the delta (steps 1 to 4b) and the plan (steps 5 to 8). D
 
 ### 1. Select The Feature
 
-Run `python3` with the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root. Commands below refer to this CLI and return compact JSON. Run `select delta [id]`. Report skipped drafts with incomplete dependencies.
+Run `python3` with the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root. Commands below refer to this CLI and return compact JSON; its commands and arguments are in [cli.md](../feature-flow/references/cli.md): do not run `--help`. Run `select delta [id]`. Report skipped drafts with incomplete dependencies.
 
 - Dependencies must be `done` because the delta is written against the specs as they are, and the plan against the code as it is.
 - If the selected feature is already `specified`, update its artifacts only when the user asks or they are stale (the specs or code changed since); otherwise report that it is ready to implement.
@@ -137,7 +138,7 @@ For a visual feature, use the Visual Design Impact section to list the affected 
 
 For web layout changes, put risks the implementer can measure in the verification table. Use the supported widths near layout breakpoints, text enlargement and relevant default or transient states. Where applicable, check the full primary action clears fixed navigation, date and time values stay legible, and loading text meets the contrast target. Give each of these rows its trigger: layout checks for the screens whose layout changes, contrast only when colors, tokens, palette or theme change.
 
-Keep it operational. A good default target is 80-200 lines.
+Keep it operational: about 120 lines, as the template describes. The number is a guide, not a limit.
 
 ### 7. Update State
 
@@ -148,7 +149,7 @@ Keep it operational. A good default target is 80-200 lines.
 
 Before finishing, check:
 
-- Run `check-delta <id>` to verify that it can be merged. Ensure modified requirements carry their full new text. If it warns about the plan or a phase size, trim `plan.md` or split the phase as the template describes.
+- Run `check-delta <id>` once your edits are done, to verify that it can be merged; do not rerun it after each edit. Ensure modified requirements carry their full new text. If it warns about the plan size, shorten `plan.md` in one rewrite; if it warns about a phase size, split the phase as the template describes. Never trim line by line or count lines to reach a number.
 - Every added or modified requirement has scenarios, and every scenario maps to at least one verification step in the plan.
 - The client summary matches the delta and has no technical terms.
 - A future implementer knows exactly what to build without reading this chat; a future validator can decide pass/fail from the acceptance criteria.

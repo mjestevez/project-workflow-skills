@@ -30,7 +30,7 @@ All paths are relative to the repository root.
 ## Inputs To Read First
 
 1. `AGENTS.md`
-2. The selected entry from `select validator <id>` of the workflow CLI (`../feature-flow/scripts/workflow.py`).
+2. The selected entry from `select validator <id>` of the workflow CLI (`../feature-flow/scripts/workflow.py`; commands in [cli.md](../feature-flow/references/cli.md), do not run `--help`).
 3. `docs/features/<id>/prototype/`: the images and `prototype.html`, with its notes.
 4. The client summary and acceptance criteria in `feature.md`, the Visual Design Impact of `plan.md`, and the last `progress.md` entry with the run command, route and setup.
 5. `DESIGN.md`.
