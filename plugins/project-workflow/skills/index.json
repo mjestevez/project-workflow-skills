@@ -102,7 +102,7 @@
     },
     {
       "name": "workflow-migrate",
-      "version": "514f3473e36650ba69280fb2271f22da6cf50f6d805715ba90d49a193f550328",
+      "version": "8ad578446926e792590feff7a168e31437b82027f374e6ec114c10180682aea4",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",

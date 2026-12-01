@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.16.0
+
+- Released: 2026-12-01
+- Changes: every task in a plan phase anchors its change to a file and a symbol (or, for new code, the existing symbol or file it sits next to), never to a line number, and visual tasks name their prototype screen; the implementer reads the anchored range instead of searching the file and records an anchor that does not fit as a deviation. The validator's repair brief anchors each step the same way, and each visual finding names the element's `data-id`.
+- Automatic: none
+- Steps: none. Plans written before this version keep working: the implementer searches as before where a task has no anchor.
+- Ask: none
+
 ## 0.15.0
 
 - Released: 2026-12-01
