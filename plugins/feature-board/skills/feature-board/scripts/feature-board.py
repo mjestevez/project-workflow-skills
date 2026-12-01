@@ -87,6 +87,25 @@ DIAGNOSTICIAN = {
               "(the cause is outside your reach). summary: Spanish Markdown with the cause, the evidence and what "
               "you changed. subject: empty. details: when blocked, in Spanish, what the user has to do.",
 }
+INTEGRATOR = {
+    "label": "Integración", "avatar": "archivist", "fresh": True, "match": ["integra"],
+    "outcomes": {"resolved", "blocked"},
+    "result": "outcome: resolved (every conflict is resolved and staged) or blocked (both sides change the same "
+              "behavior in ways that only the user can choose between). summary: Spanish Markdown with each "
+              "conflicted file and how you combined both sides. subject: empty. details: when blocked, in Spanish, "
+              "the choice the user has to make.",
+}
+# The board's own roles, which no manifest may define.
+BOARD_ROLES = {"diagnostician": DIAGNOSTICIAN, "integrator": INTEGRATOR}
+INTEGRATE_TASK = (
+    "Updating this item's branch with the principal branch {base} stopped on a merge conflict, and the merge is in "
+    "progress in this worktree. It is the expected result of items running in parallel, not a failure to "
+    "investigate. Resolve every conflicted file keeping the intent of both sides: this item's changes and what "
+    "reached {base} meanwhile, usually another item closed in parallel. Read only what the conflicts need: the "
+    "conflicted hunks and, when they are unclear, the commits of each side that touch those files. Stage each "
+    "resolved file with git add; this is the only Git command you may run that changes the repository, and the "
+    "board commits the merge. Do not build or run tests: the board revalidates the item afterwards.\n\n"
+    "Conflicted files:\n{files}")
 DIAGNOSE_TASK = (
     "The board's last stage of this item failed and you investigate and fix it before the board runs the stage "
     "again, with no user watching. Find the root cause from the error, the recent agent steps, the item's documents and the "
@@ -551,7 +570,7 @@ class Flow:
             role["outcomes"] = set()
         for step in self.steps.values():
             self.roles[step["role"]]["outcomes"] |= set(step["on"])
-        self.matchers = [(key, DIAGNOSTICIAN["label"], None) for key in DIAGNOSTICIAN["match"]] + [
+        self.matchers = [(key, spec["label"], None) for spec in BOARD_ROLES.values() for key in spec["match"]] + [
             (key, role["label"], role.get("node")) for role in self.roles.values() for key in role.get("match", [])]
         # Findings a transition keeps for later tasks; they read "none" until a role returns some.
         self.kept = {move["keep"] for step in self.steps.values() for move in self.moves(step) if "keep" in move}
@@ -596,7 +615,8 @@ class Flow:
             isinstance(role, dict) and isinstance(role.get("skill"), str) and isinstance(role.get("label"), str)
             and isinstance(role.get("result"), str) for role in self.roles.values()),
              "each role needs skill, label and result")
-        need("diagnostician" not in self.roles, "diagnostician is the board's own role")
+        for name in BOARD_ROLES:
+            need(name not in self.roles, f"{name} is the board's own role")
         need(isinstance(self.profiles, dict) and all(
             isinstance(profile, dict) and all(
                 isinstance(choice, dict) and isinstance(choice.get("model"), str) and choice["model"]
@@ -947,10 +967,10 @@ class Flow:
         return [fill(part, **values) for part in self.cli["commands"][name]]
 
     def label(self, role):
-        return DIAGNOSTICIAN["label"] if role == "diagnostician" else self.roles[role]["label"]
+        return self.role(role)["label"]
 
     def role(self, role):
-        return DIAGNOSTICIAN if role == "diagnostician" else self.roles[role]
+        return BOARD_ROLES.get(role) or self.roles[role]
 
     def later(self, first, second):
         return first if self.rank[first] >= self.rank[second] else second
@@ -2538,7 +2558,7 @@ class Board:
         state["head"] = head
         self.save(state)
 
-    def update_base(self, path):
+    def update_base(self, state, path):
         try:
             self.git("rebase", self.base, cwd=path)
             return
@@ -2550,14 +2570,33 @@ class Board:
             index = self.flow.items["index"]
             conflicts = self.git("diff", "--name-only", "--diff-filter=U", cwd=path).splitlines()
             if conflicts != [index]:
-                self.git("merge", "--abort", cwd=path)
-                raise Conflict("Conflicto al actualizar con la rama base. Resuélvelo en el worktree y reintenta, "
-                               "o pide el diagnóstico.")
+                self.integrate_conflict(state, path, [name for name in conflicts if name != index])
+                if index not in conflicts:
+                    self.git("commit", "--no-edit", cwd=path)
+                    return
             versions = [self.entries(self.git("show", f":{stage}:{index}", cwd=path)) for stage in (1, 2, 3)]
             merged = merge_index(*versions, key=self.flow.fields["id"])
             (path / index).write_text(json.dumps(merged, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             self.git("add", "--", index, cwd=path)
             self.git("commit", "--no-edit", cwd=path)
+
+    def integrate_conflict(self, state, path, files):
+        """Have the integrator resolve a merge with the principal branch left in progress; the caller commits it."""
+        task = INTEGRATE_TASK.format(base=self.base, files="\n".join(f"- {name}" for name in files))
+        try:
+            result = self.role(state, "integrator", task, self.live_node(state)[0], "Resuelve el conflicto")
+        except WorkflowError as error:
+            self.git("merge", "--abort", cwd=path)
+            raise Conflict(f"Conflicto al actualizar con la rama base: {error}") from error
+        unresolved = [name for name in self.git("diff", "--name-only", "--diff-filter=U", cwd=path).splitlines()
+                      if name in files]
+        if result["outcome"] != "resolved" or unresolved:
+            self.git("merge", "--abort", cwd=path)
+            state["needs_user"] = True
+            reason = (result["details"].strip().rstrip(".") if result["outcome"] != "resolved"
+                      else f'la integración dejó sin resolver {", ".join(unresolved)}')
+            end = "" if reason.endswith(("?", "!")) else "."
+            raise Conflict(f"Conflicto al actualizar con la rama base: {reason}{end} Resuélvelo en el worktree y reintenta.")
 
     def behind(self, path):
         base = self.git("rev-parse", self.base)
@@ -2591,7 +2630,7 @@ class Board:
                 "El worktree tiene cambios sin registrar. Revísalos: Reintentar continuará con ellos.")
         spec = self.flow.actions.get(action, {})
         if spec.get("update_base") and not resume and self.behind(path):
-            self.update_base(path)
+            self.update_base(state, path)
             if spec.get("revalidate"):
                 action = spec["revalidate"]
                 start = self.flow.run_node(action)
@@ -2653,7 +2692,7 @@ class Board:
                 and self.git("status", "--porcelain", cwd=path) == "",
                 "El worktree cambió después del cierre")
         if self.behind(path):
-            self.update_base(path)
+            self.update_base(state, path)
         merged_from = self.git("rev-parse", self.base)
         git = self.flow.git
         if git.get("squash", True):

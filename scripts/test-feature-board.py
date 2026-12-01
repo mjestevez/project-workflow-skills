@@ -251,6 +251,50 @@ class BoardTest(BoardCase):
         self.act("approve")
         return self.settle(), diagnoses
 
+    def conflict_at_close(self, outcome, details=""):
+        """Reach the final review, move the base so it conflicts with the item, and approve with an integrator stub."""
+        self.board.auto_diagnose = True
+        roles = []
+
+        def integrator(state, role, task, *args, **kwargs):
+            roles.append((role, task))
+            if role == "integrator" and outcome == "resolved":
+                path = Path(state["path"])
+                (path / "app.txt").write_text("both", encoding="utf-8")
+                self.git("add", "app.txt", cwd=path)
+            return dict(outcome=outcome, summary="Combiné los dos lados", subject="", details=details)
+
+        self.board.role = integrator
+        self.act("start")
+        self.act("approve")
+        (self.root / "app.txt").write_text("base side", encoding="utf-8")
+        self.git("add", "app.txt")
+        self.git("commit", "-m", "feat(base): add app")
+        self.act("approve")
+        return self.settle(), roles
+
+    def test_a_conflict_with_the_base_is_resolved_by_the_integrator(self):
+        state, roles = self.conflict_at_close("resolved")
+        self.assertEqual([role for role, _ in roles], ["integrator"])
+        self.assertIn("- app.txt", roles[0][1])
+        self.assertIn("not a failure to investigate", roles[0][1])
+        self.assertNotIn("error", state)
+        self.assertEqual(state["stage"], "implementation")
+        self.assertEqual((Path(state["path"]) / "app.txt").read_text(), "both")
+        self.assertEqual(self.board.flow.label("integrator"), "Integración")
+        self.assertEqual(self.board.flow.role("integrator")["avatar"], "archivist")
+        state = self.act("approve")
+        self.assertEqual(state["stage"], "done", state.get("error"))
+        self.assertEqual((self.root / "app.txt").read_text(), "both")
+
+    def test_a_conflict_the_integrator_cannot_settle_waits_for_the_user(self):
+        state, roles = self.conflict_at_close("blocked", "Las dos features cambian el texto de app.txt: ¿cuál vale?")
+        self.assertEqual([role for role, _ in roles], ["integrator"])
+        self.assertIn("¿cuál vale?", state["error"])
+        self.assertTrue(state["needs_user"])
+        # The merge is aborted, so the worktree is left as it was before closing.
+        self.assertEqual(self.git("status", "--porcelain", cwd=Path(state["path"])), "")
+
     def test_a_failed_stage_is_diagnosed_fixed_and_resumed_on_its_own(self):
         state, diagnoses = self.fail_approval_with("fixed")
         self.assertEqual([role for role, _ in diagnoses], ["diagnostician"])

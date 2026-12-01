@@ -712,7 +712,7 @@ const BUDDIES = {
   },
 };
 
-// The archivist only shows while the board closes a feature, with no agent behind it: it stamps the folder.
+// The archivist shows while the board closes a feature, stamping the folder, and as the integrator resolving a conflict.
 const STAMP = [[[10, 8, "R"], [11, 8, "R"], [10, 9, "K"], [11, 9, "K"]], [[10, 9, "R"], [11, 9, "R"], [10, 10, "K"], [11, 10, "K"]],
   [[10, 8, "R"], [11, 8, "R"], [10, 9, "K"], [11, 9, "K"], [9, 12, "R"], [10, 12, "R"], [11, 12, "R"]]].map((stamp) => [...LENS(), ...stamp]);
 BUDDIES.archivist.acts = { edit: [1.5, STAMP], read: [2, [LENS(-1), LENS(1)]], run: [1.5, STAMP], search: [1.6, [LENS(-1), LENS(1)]],
