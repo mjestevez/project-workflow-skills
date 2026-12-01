@@ -39,9 +39,9 @@ When the verdict is `revise`, include a compact section that can be pasted into 
 Goal: <what must be corrected>
 
 Do:
-1. <ordered implementation step>
-2. <ordered implementation step>
-3. <ordered implementation step>
+1. `<path>` › `<symbol>` — <ordered implementation step>
+2. `<path>` › `<symbol>` — <ordered implementation step>
+3. `<path>` › `<symbol>` — <ordered implementation step>
 
 Do not:
 - <scope boundary>
@@ -56,7 +56,7 @@ Update:
 - <state/doc artifact>
 ```
 
-The repair brief should not be vague. Prefer "change `init.sh` so it executes `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build`, but does not start `pnpm dev`" over "improve init.sh".
+Anchor every step to the file and symbol (type, function, view, test) where you found the problem in the diff, never to a line number, so the repair session reads that range instead of searching again. The repair brief should not be vague. Prefer "change `init.sh` so it executes `pnpm lint`, `pnpm typecheck`, `pnpm test`, and `pnpm build`, but does not start `pnpm dev`" over "improve init.sh".
 
 ## Validation Record
 

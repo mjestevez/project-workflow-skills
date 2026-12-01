@@ -13,7 +13,7 @@
     },
     {
       "name": "feature-delta",
-      "version": "6dabad28a69981d4074172846a9796bff2c0e6d3fc50ee3644a02f26b1cff568",
+      "version": "d6dfa24e506b81b8568f5e01390c2067986c3cccc2ca058eaf7dc4e10696016a",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -37,7 +37,7 @@
     },
     {
       "name": "feature-implementer",
-      "version": "f708146436e48be41bd11d6985d2666374632534d78348f1b5bce5818f2d522f",
+      "version": "6af7c458d1335f641e6e6ddcf7da6082e34c0f5ea1e85ba4ac276e7541e4d04a",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -63,7 +63,7 @@
     },
     {
       "name": "feature-validator",
-      "version": "0ced23a4b163a3eec894d32339d595dd5afe148f8e77ba9adf288945c3eb5961",
+      "version": "037f460a67cd8cec788f036b7e98f7a20a6898956a0e35627f39b819abf8e450",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -77,7 +77,7 @@
     },
     {
       "name": "feature-visual-validator",
-      "version": "da52d7db1adb415b1498dc6bd4aec16a088eb928db6213c3502b95f5db3bf1c2",
+      "version": "2812d44efe5da348a1cebce69c1f8ec2d0033563042d4b4e9210f67231eddfa8",
       "files": [
         "SKILL.md",
         "agents/openai.yaml"

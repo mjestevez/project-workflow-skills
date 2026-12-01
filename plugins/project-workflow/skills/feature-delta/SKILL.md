@@ -153,7 +153,7 @@ Before finishing, check:
 - Every added or modified requirement has scenarios, and every scenario maps to at least one verification step in the plan.
 - The client summary matches the delta and has no technical terms.
 - A future implementer knows exactly what to build without reading this chat; a future validator can decide pass/fail from the acceptance criteria.
-- The plan names concrete files or directories where possible, and says so when paths are provisional (pre-bootstrap).
+- The plan names concrete files or directories where possible, and says so when paths are provisional (pre-bootstrap). Every phase task carries the anchor research found for it (file and symbol, never a line number), as the template describes: the implementer goes straight to it.
 - Phases are ordered by dependency and sized for one session as the template describes (one area, at most six tasks), each with executable tasks, the verification rows it closes and a "Done when" check; a small feature has one phase.
 - Verification uses commands or manual checks that exist in the repo today. If a persistent E2E command exists and the feature changes user-visible behavior, auth, routing or API flows, the plan adds or updates focused E2E coverage or justifies why not.
 - For `init.sh`, the plan states what it must do; the default rule is that it runs non-blocking startup/verification checks and never starts long-running servers.
