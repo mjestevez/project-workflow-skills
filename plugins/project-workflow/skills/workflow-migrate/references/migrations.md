@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.14.0
+
+- Released: 2026-12-01
+- Changes: a Modified requirement in the delta carries only what changes (the new statement if any, changed or new scenarios, `- Removed scenario:` lines and one `- Unchanged scenarios:` line), and the close merges it by scenario; `check-delta` fails unless every current scenario is named once. `context` serves the prototyper and the visual validator and gives the implementer one phase with `--phase`; `log` warns about entries over 1,500 characters.
+- Automatic: none
+- Steps: per open feature with a `#### Modified` block in its delta, run `check-delta <id>` in its worktree (done when it passes). When it fails, report the feature for the planner (`feature-delta`): for each requirement it names, add `- Removed scenario: <current name>` for each scenario the full text renamed or dropped and `- Unchanged scenarios: <names>` for those it copied unchanged, delete the copies, and record it with `revision <id> --amend "Compact delta"`, since the agreed behavior does not change.
+- Ask: none
+
 ## 0.13.0
 
 - Released: 2026-12-01
