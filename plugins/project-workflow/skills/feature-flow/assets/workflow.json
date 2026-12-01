@@ -344,6 +344,7 @@
       "avatar": "photographer",
       "node": "visual",
       "fresh": true,
+      "max_read_lines": 250,
       "match": [
         "visual"
       ],
@@ -366,6 +367,7 @@
         "*.gif",
         "*.heic"
       ],
+      "max_read_lines": 250,
       "match": [
         "valid"
       ],
@@ -379,6 +381,7 @@
       "label": "Implementador",
       "avatar": "developer",
       "fresh": true,
+      "max_read_lines": 250,
       "node": "implementacion",
       "match": [
         "implement"
@@ -396,6 +399,7 @@
         "feature-delta",
         "plan"
       ],
+      "max_read_lines": 250,
       "result": "outcome: drafted (feature.md with the delta, client summary and acceptance criteria, before the plan), design (plan.md complete and status specified, stopped at the proposal gate), amended (delta adjusted without changing the agreed behavior and recorded with revision --amend) or blocked. summary: when drafted, Spanish Markdown for the user's review: client summary, acceptance criteria and open points; when design or amended, the `### Decisiones del plan` section with each decision and its reason. subject: {subject_rule}. details: the question when blocked, otherwise empty.",
       "profile": "standard"
     },
@@ -407,6 +411,7 @@
       "match": [
         "prototyp"
       ],
+      "max_read_lines": 250,
       "result": "outcome: done or blocked. summary: Spanish Markdown in a `### Prototipo` section: screens, states and sizes shown, design decisions and what is approximate. subject: empty. details: the question when blocked, otherwise empty.",
       "profile": "visual"
     }

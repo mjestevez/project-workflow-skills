@@ -652,7 +652,7 @@ class BoardTest(BoardCase):
                 status(path, "implemented")
             return write
 
-        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=()):
+        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=(), max_read_lines=0):
             role = title.rsplit(" · ", 1)[1]
             expected, outcome, write, details = script.pop(0)
             self.assertEqual(role, expected)
@@ -756,7 +756,7 @@ class BoardTest(BoardCase):
             + [("implementer", outcome) for outcome in outcomes] \
             + [("validator", "accept")]
 
-        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=()):
+        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=(), max_read_lines=0):
             role = title.rsplit(" · ", 1)[1]
             expected, outcome = script.pop(0)
             self.assertEqual(role, expected)
@@ -971,7 +971,7 @@ class BoardTest(BoardCase):
         bot, calls, release = self.board.bot, [], threading.Event()
 
         def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None,
-                 model=None, access=None, deny_read=()):
+                 model=None, access=None, deny_read=(), max_read_lines=0):
             calls.append({"prompt": prompt, "resume": resume, "level": access["level"]})
             if len(calls) == 1:
                 release.wait(10)
@@ -1049,7 +1049,7 @@ class BoardTest(BoardCase):
         state = self.board.load("example")
         models = []
 
-        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=()):
+        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=(), max_read_lines=0):
             role = title.rsplit(" · ", 1)[1]
             models.append((role, resume, model))
             outcome = {"planner": "design", "prototyper": "done"}.get(role, "accept")
@@ -1153,7 +1153,7 @@ class BoardTest(BoardCase):
         state = self.board.load("example")
         calls = []
 
-        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=()):
+        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=(), max_read_lines=0):
             calls.append((resume, prompt))
             if fields == ("subject",):
                 return {"subject": "feat(app): add the label"}, resume
@@ -1196,7 +1196,7 @@ class BoardTest(BoardCase):
         (path / "docs/features/example/feature.md").write_text(SPEC_DELTA, encoding="utf-8")
         roles = []
 
-        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=()):
+        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=(), max_read_lines=0):
             role = title.rsplit(" · ", 1)[1]
             roles.append((role, prompt))
             outcome = {"validator": "accept", "auditor": "clean"}[role]
@@ -1327,7 +1327,7 @@ class VisualFlowTest(BoardCase):
             entries[0]["areas"] = ["example"]
             self.write_index(entries, path)
 
-        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=()):
+        def fake(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=(), max_read_lines=0):
             role, path = title.rsplit(" · ", 1)[1], Path(path)
             calls.append((role, prompt))
             self.denied[role] = deny_read
@@ -1688,7 +1688,7 @@ class OtherFlowTest(unittest.TestCase):
                          [("intro", "Intro", "cola", "ready")])
         prompts = []
 
-        def write(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=()):
+        def write(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=(), max_read_lines=0):
             prompts.append(prompt)
             path = Path(path)
             text = "Hello there, reader\n" if len(prompts) == 1 else "Hello, reader\n"
@@ -1719,7 +1719,7 @@ class OtherFlowTest(unittest.TestCase):
         self.assertEqual(board_module.command("git", "branch", "--list", "doc/intro", cwd=self.root), "")
 
     def close_from_another_branch(self, integrate):
-        def write(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=()):
+        def write(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=(), max_read_lines=0):
             path = Path(path)
             (path / "reviews/intro/draft.md").write_text("Hello\n", encoding="utf-8")
             entries = json.loads((path / "reviews/index.json").read_text(encoding="utf-8"))
@@ -1754,7 +1754,7 @@ class OtherFlowTest(unittest.TestCase):
         self.assertEqual(branches("doc/intro--*"), "")
 
     def test_only_the_close_may_change_protected_paths(self):
-        def write(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=()):
+        def write(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=(), max_read_lines=0):
             path = Path(path)
             (path / "published").mkdir()
             (path / "published/intro.md").write_text("Too soon\n", encoding="utf-8")
@@ -1803,7 +1803,7 @@ class ParallelTest(OtherFlowTest):
         self.board.flow = board_module.Flow(flow)
 
     def fake(self, calls, behave):
-        def run(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=()):
+        def run(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=(), max_read_lines=0):
             name, role = title.split(" · ")[1:]
             calls.append((name, role, prompt, Path(path)))
             if role == "lead":
@@ -1971,7 +1971,7 @@ class VerdictTest(OtherFlowTest):
         board_module.command("git", "commit", "-qam", "Describe the intro", cwd=self.root)
 
     def fake(self, calls, verdicts):
-        def run(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=()):
+        def run(executor, prompt, schema, path, timeout, log, title="", resume=None, fields=(), protect=None, model=None, deny_read=(), max_read_lines=0):
             name, role = title.split(" · ")[1:]
             calls.append((role, prompt))
             path = Path(path)
@@ -2043,6 +2043,123 @@ class VerdictTest(OtherFlowTest):
             (flow / "assets/workflow.json").write_text(json.dumps(manifest), encoding="utf-8")
             with self.assertRaisesRegex(board_module.WorkflowError, message):
                 board_module.Flow(flow)
+
+
+GUARD = SCRIPT.parent / "read_guard.py"
+
+
+class ReadGuardTest(unittest.TestCase):
+    """The read guard every executor calls before a tool runs: exit 2 and a reason block the call."""
+
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        (self.root / "big.swift").write_text("".join(f"line {n}\n" for n in range(1, 401)), encoding="utf-8")
+        (self.root / "small.swift").write_text("one\ntwo\n", encoding="utf-8")
+        (self.root / "shot.png").write_bytes(b"png")
+        self.config = {"max_lines": 250, "deny_read": ["*.png"], "state": str(self.root / "state")}
+
+    def guard(self, tool, tool_input, session="s1"):
+        payload = {"tool_name": tool, "tool_input": tool_input, "session_id": session, "cwd": str(self.root)}
+        result = subprocess.run([sys.executable, str(GUARD)], input=json.dumps(payload), capture_output=True,
+                                encoding="utf-8", env={**os.environ, "FEATURE_BOARD_GUARD": json.dumps(self.config)})
+        return result.returncode, result.stderr.strip()
+
+    def test_reads_of_a_big_file_need_a_range(self):
+        code, reason = self.guard("Read", {"file_path": "big.swift"})
+        self.assertEqual(code, 2)
+        self.assertIn("big.swift has 400 lines", reason)
+        self.assertEqual(self.guard("Read", {"file_path": "big.swift", "offset": 100, "limit": 50})[0], 0)
+        self.assertEqual(self.guard("read", {"path": str(self.root / "big.swift"), "limit": 300})[0], 2)
+        self.assertEqual(self.guard("read", {"path": "small.swift"})[0], 0)
+        self.assertEqual(self.guard("Read", {"file_path": "missing.swift"})[0], 0)
+        self.config["log"] = str(self.root / "guard.jsonl")
+        self.guard("Read", {"file_path": "big.swift"})
+        entry = json.loads((self.root / "guard.jsonl").read_text(encoding="utf-8"))
+        self.assertEqual((entry["tool"], entry["blocked"]), ("Read", True))
+
+    def test_lines_already_read_are_not_read_again_until_the_file_changes(self):
+        self.assertEqual(self.guard("Read", {"file_path": "big.swift", "offset": 1, "limit": 100})[0], 0)
+        code, reason = self.guard("Read", {"file_path": "big.swift", "offset": 10, "limit": 20})
+        self.assertEqual(code, 2)
+        self.assertIn("Lines 1-100 of big.swift were already read", reason)
+        self.assertEqual(self.guard("Read", {"file_path": "big.swift", "offset": 101, "limit": 50})[0], 0)
+        # Another session has its own memory, and a changed file can be read again.
+        self.assertEqual(self.guard("Read", {"file_path": "big.swift", "offset": 10, "limit": 20}, session="s2")[0], 0)
+        path = self.root / "big.swift"
+        os.utime(path, ns=(path.stat().st_atime_ns, path.stat().st_mtime_ns + 10_000_000))
+        self.assertEqual(self.guard("Read", {"file_path": "big.swift", "offset": 10, "limit": 20})[0], 0)
+
+    def test_shell_commands_that_print_files_follow_the_same_rules(self):
+        self.assertEqual(self.guard("Bash", {"command": "cat big.swift"})[0], 2)
+        self.assertEqual(self.guard("Bash", {"command": f"cd {self.root} && nl -ba big.swift"})[0], 2)
+        self.assertEqual(self.guard("Bash", {"command": "nl -ba big.swift | sed -n '10,40p'"})[0], 0)
+        self.assertEqual(self.guard("Bash", {"command": "sed -n '1,300p' big.swift"})[0], 2)
+        self.assertEqual(self.guard("Bash", {"command": "sed -n '300,320p' big.swift"})[0], 0)
+        self.assertEqual(self.guard("shell", {"command": "head -n 400 big.swift", "workdir": str(self.root)})[0], 2)
+        self.assertEqual(self.guard("Bash", {"command": ["bash", "-lc", "tail -n 20 big.swift"]})[0], 0)
+        self.assertEqual(self.guard("Bash", {"command": "tail -n 20 big.swift"})[0], 2)
+        # Output of other commands, writes and searches are not reads of a file.
+        for command in ("xcodebuild test | tail -n 400", "cat > notes.md <<'EOF'\nhello\nEOF", "rg -n line big.swift",
+                        "cat small.swift", "grep -c x big.swift && echo 'unbalanced"):
+            self.assertEqual(self.guard("Bash", {"command": command})[0], 0, command)
+
+    def test_a_role_may_be_kept_from_reading_images(self):
+        code, reason = self.guard("Read", {"file_path": "shot.png"})
+        self.assertEqual(code, 2)
+        self.assertIn("may not read shot.png", reason)
+        self.assertEqual(self.guard("view_image", {"path": "shot.png"})[0], 2)
+        self.config = {"max_lines": 250}
+        self.assertEqual(self.guard("Read", {"file_path": "shot.png"})[0], 0)
+
+    def test_each_executor_runs_the_guard_before_its_tools(self):
+        result = {"stage": "done", "summary": "", "subject": ""}
+        seen = {}
+
+        def fake_stream(args, cwd, timeout, log, stdin=None, env=None, recover=None):
+            seen[args[0]] = (args, env)
+            if args[0] == "codex":
+                Path(args[args.index("--output-last-message") + 1]).write_text(json.dumps(result), encoding="utf-8")
+                return ""
+            if args[0] == "claude":
+                return json.dumps({"type": "result", "structured_output": result, "session_id": "s"})
+            return json.dumps({"type": "text", "sessionID": "s", "part": {"text": json.dumps(result)}})
+
+        log = self.root / "store/example.agent.jsonl"
+        with patch.object(board_module, "stream", fake_stream):
+            for executor in ("claude", "codex", "opencode"):
+                board_module.execute(executor, "Go.", {}, self.root, 60, log, protect=self.root / "main",
+                                     deny_read=("*.png",), max_read_lines=250)
+        for executor, (args, env) in seen.items():
+            config = json.loads(env["FEATURE_BOARD_GUARD"])
+            self.assertEqual((config["max_lines"], config["deny_read"]), (250, ["*.png"]), executor)
+            self.assertEqual(config["state"], str(self.root / "store/guard"))
+            self.assertEqual(json.loads(env["FEATURE_BOARD_GUARD_COMMAND"]), [sys.executable, str(GUARD)])
+        args = seen["claude"][0]
+        settings = json.loads(args[args.index("--settings") + 1])
+        self.assertIn(str(GUARD), settings["hooks"]["PreToolUse"][0]["hooks"][0]["command"])
+        self.assertIn("Read(**/*.png)", settings["permissions"]["deny"])
+        args = seen["codex"][0]
+        self.assertIn("--dangerously-bypass-hook-trust", args)
+        hooks = next(arg for arg in args if arg.startswith("hooks.PreToolUse="))
+        self.assertIn(str(GUARD), hooks)
+        self.assertIn("tools.view_image=false", args)
+        config = json.loads(seen["opencode"][1]["OPENCODE_CONFIG_CONTENT"])
+        self.assertEqual(config["plugins"], [str(board_module.OPENCODE_GUARD)])
+        self.assertTrue((board_module.OPENCODE_GUARD / "index.js").is_file())
+        # Without a guard setting nothing is added.
+        seen.clear()
+        with patch.object(board_module, "stream", fake_stream):
+            board_module.execute("claude", "Go.", {}, self.root, 60, log)
+        self.assertNotIn("--settings", seen["claude"][0])
+        self.assertNotIn("FEATURE_BOARD_GUARD", seen["claude"][1])
+
+    def test_without_settings_or_with_unknown_payloads_it_allows(self):
+        self.config = {}
+        self.assertEqual(self.guard("Read", {"file_path": "big.swift"})[0], 0)
+        result = subprocess.run([sys.executable, str(GUARD)], input="not json", capture_output=True, encoding="utf-8")
+        self.assertEqual(result.returncode, 0)
 
 
 if __name__ == "__main__":

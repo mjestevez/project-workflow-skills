@@ -477,6 +477,28 @@ def role_environment(env=None):
     return env
 
 
+GUARD = Path(__file__).resolve().with_name("read_guard.py")
+OPENCODE_GUARD = Path(__file__).resolve().parents[1] / "assets/opencode-guard"
+GUARDED_TOOLS = {"claude": "Read|Bash", "codex": "^(Bash|shell|exec_command|view_image)$"}
+
+
+def guard_environment(env, guard, log):
+    """The environment of a session whose reads the guard checks (see read_guard.py), or env unchanged."""
+    if not guard or not (guard.get("max_lines") or guard.get("deny_read")):
+        return env
+    env = dict(os.environ if env is None else env)
+    env["FEATURE_BOARD_GUARD"] = json.dumps({**guard, "state": str(Path(log).parent / "guard"),
+                                             "log": str(Path(log).with_suffix(".guard.jsonl"))})
+    env["FEATURE_BOARD_GUARD_COMMAND"] = json.dumps([sys.executable, str(GUARD)])
+    return env
+
+
+def guard_hook(executor):
+    """The PreToolUse hook that runs the read guard, in the executor's settings shape."""
+    command = f'"{sys.executable}" "{GUARD}"'
+    return {"matcher": GUARDED_TOOLS[executor], "hooks": [{"type": "command", "command": command, "timeout": 30}]}
+
+
 def edit_rule(folder):
     """Claude Code permission rule matching every file under an absolute folder."""
     posix = Path(folder).as_posix()
@@ -485,10 +507,10 @@ def edit_rule(folder):
     return f"Edit(/{posix.rstrip('/')}/**)"
 
 
-def opencode_environment(protect, deny_read=()):
+def opencode_environment(protect, deny_read=(), guarded=False):
     """Deny the main checkout to OpenCode, where it counts as an external directory of the worktree session, and
     the files a role must not read (deny_read: patterns such as `*.png`)."""
-    if not protect and not deny_read:
+    if not protect and not deny_read and not guarded:
         return None
     env = os.environ.copy()
     try:
@@ -510,6 +532,10 @@ def opencode_environment(protect, deny_read=()):
         read = read if isinstance(read, dict) else {"*": read or "allow"}
         permission = {**permission, "read": {**read, **{pattern: "deny" for pattern in deny_read}}}
     config["permission"] = permission
+    if guarded:
+        # The plugin runs the read guard before every tool; OpenCode loads a configured local plugin from a folder.
+        plugins = config.get("plugins") if isinstance(config.get("plugins"), list) else []
+        config["plugins"] = [*plugins, str(OPENCODE_GUARD)]
     env["OPENCODE_CONFIG_CONTENT"] = json.dumps(config)
     return env
 
@@ -546,15 +572,19 @@ def bot_access(executor, level, dirs):
 
 
 def execute(executor, prompt, schema, path, timeout, log, title="Feature board", resume=None, fields=RESULT_FIELDS,
-            protect=None, model=None, access=None, deny_read=()):
+            protect=None, model=None, access=None, deny_read=(), max_read_lines=0):
     """Run one agent session, new or resumed, and return its result object and session ID.
 
     Sessions get the same access as the board's own process: no sandbox and no approval prompts, so they can run
     Docker, reach the network and install tools such as browsers. protect: the main checkout; Claude and OpenCode get
     permission rules that deny it, and every role is told to work only in its worktree. access: the operator's
     {"level", "dirs"}, which replaces that full access with the level's (see bot_access). deny_read: file patterns
-    the role may not read (`*.png`), enforced by Claude's and OpenCode's permission rules; Codex has no such rule."""
+    the role may not read (`*.png`), enforced by Claude's and OpenCode's permission rules and by the read guard.
+    max_read_lines: the most lines of a file the role reads at once. Either one turns on the read guard
+    (read_guard.py), which each executor runs before its tools: a PreToolUse hook in Claude and Codex, a plugin in
+    OpenCode."""
     limits, limited_env = bot_access(executor, access["level"], access["dirs"]) if access else (None, None)
+    guard = {"max_lines": max_read_lines, "deny_read": list(deny_read)} if (max_read_lines or deny_read) else None
     if executor == "codex":
         with tempfile.TemporaryDirectory() as temporary:
             schema_file = Path(temporary) / "schema.json"
@@ -565,6 +595,13 @@ def execute(executor, prompt, schema, path, timeout, log, title="Feature board",
             if model:
                 output_args += ["-c", f'model="{model["model"]}"']
                 output_args += ["-c", f'model_reasoning_effort="{model["effort"]}"'] if model.get("effort") else []
+            if guard:
+                hook = guard_hook("codex")
+                handler = hook["hooks"][0]
+                output_args += ["--dangerously-bypass-hook-trust", "-c",
+                                f"hooks.PreToolUse=[{{matcher={json.dumps(hook['matcher'])}, hooks=[{{type=\"command\", "
+                                f"command={json.dumps(handler['command'])}, timeout={handler['timeout']}}}]}}]"]
+                output_args += ["-c", "tools.view_image=false"] if deny_read else []
             sandbox = limits or ["-c", 'sandbox_mode="danger-full-access"']
             args = ["resume", *output_args, *sandbox, resume, "-"] if resume else [*output_args, *sandbox, "-"]
             def recover():
@@ -576,7 +613,8 @@ def execute(executor, prompt, schema, path, timeout, log, title="Feature board",
                         and all(isinstance(value, str) for value in result.values()))
 
             output = stream(["codex", "--ask-for-approval", "never", "exec", *args],
-                            path, timeout, log, stdin=prompt, env=role_environment(limited_env or codex_environment()),
+                            path, timeout, log, stdin=prompt,
+                            env=role_environment(guard_environment(limited_env or codex_environment(), guard, log)),
                             recover=recover)
             if answer.is_file():
                 record_metric(log, answer_written_at=answer.stat().st_mtime)
@@ -590,13 +628,15 @@ def execute(executor, prompt, schema, path, timeout, log, title="Feature board",
         # A deny rule on the main checkout would also block a worktree nested inside it.
         nested = protect and Path(path).resolve().is_relative_to(Path(protect).resolve())
         denied = ([edit_rule(protect)] if protect and not nested else []) + [f"Read(**/{pattern})" for pattern in deny_read]
-        guard = ["--settings", json.dumps({"permissions": {"deny": denied}})] if denied else []
+        claude_settings = {**({"permissions": {"deny": denied}} if denied else {}),
+                           **({"hooks": {"PreToolUse": [guard_hook("claude")]}} if guard else {})}
+        settings = ["--settings", json.dumps(claude_settings)] if claude_settings else []
         chosen = (["--model", model["model"]] + (["--effort", model["effort"]] if model.get("effort") else [])
                   if model else [])
-        output = stream(["claude", "-p", *(limits or ["--permission-mode", "bypassPermissions"]), *guard, *chosen,
+        output = stream(["claude", "-p", *(limits or ["--permission-mode", "bypassPermissions"]), *settings, *chosen,
                          "--output-format", "stream-json", "--verbose",
                          "--json-schema", json.dumps(schema), "--resume" if resume else "--session-id", session],
-                        path, timeout, log, stdin=prompt, env=role_environment())
+                        path, timeout, log, stdin=prompt, env=role_environment(guard_environment(None, guard, log)))
         result = [event for event in json_lines(output) if event.get("type") == "result"]
         require(result, "claude -p: no result")
         require(not result[-1].get("is_error"), f'claude -p: {result[-1].get("result", "")}')
@@ -606,7 +646,8 @@ def execute(executor, prompt, schema, path, timeout, log, title="Feature board",
     # A standalone server, because the shared background service ignores this process's configuration.
     output = stream(["opencode", "run", "--standalone", "--auto", "--format", "json", "--title", title,
                      *(["--session", resume] if resume else []), prompt], path, timeout, log,
-                    env=role_environment(limited_env if access else opencode_environment(protect, deny_read)))
+                    env=role_environment(guard_environment(
+                        limited_env if access else opencode_environment(protect, deny_read, bool(guard)), guard, log)))
     events = list(json_lines(output))
     texts = [event["part"].get("text", "") for event in events
              if event.get("type") == "text" and isinstance(event.get("part"), dict)]
@@ -751,6 +792,8 @@ class Flow:
         for name, role in self.roles.items():
             need(role.get("profile") in (None, *self.profiles), f"role {name} names an unknown model profile")
         for name, role in self.roles.items():
+            need(isinstance(role.get("max_read_lines", 0), int) and role.get("max_read_lines", 0) >= 0,
+                 f"role {name}: max_read_lines must be a whole number of lines")
             need(isinstance(role.get("deny_read", []), list) and all(isinstance(item, str) and item
                                                                      for item in role.get("deny_read", [])),
                  f"role {name}: deny_read must be a list of file patterns")
@@ -2555,7 +2598,8 @@ class Board:
             self.args.executor, role_prompt(state, role, task, bool(resume), self.flow, path,
                                             state["parallel"]["branches"][branch]["branch"] if branch else None),
             schema, path, self.args.timeout, log, f"Feature board · {name} · {role}", resume=resume, fields=fields,
-            protect=self.root, model=model, deny_read=tuple(spec.get("deny_read", ()))))
+            protect=self.root, model=model, deny_read=tuple(spec.get("deny_read", ())),
+            max_read_lines=spec.get("max_read_lines", 0)))
         if self.closing == "now" or state["id"] in self.stopping or self.pausing.get(state["id"]) == "now":
             raise ExecutorError("La sesión se detuvo antes de aplicar su resultado")
         record_metric(log, result_at=time.time(), role=role, node=node, session=session, resumed=bool(resume))
