@@ -327,8 +327,25 @@ def stream(args, cwd, timeout, log, stdin=None, env=None, recover=None):
                             for event in parsed))
     if timed_out and not recovered:
         raise ExecutorError(f"{args[0]}: la etapa superó {timeout} s sin un resultado válido")
-    require(recovered or process.returncode == 0, f"{args[0]} {args[1]}: {error}")
+    require(recovered or process.returncode == 0,
+            f"{args[0]} {args[1]}: {error or stream_error(parsed) or f'terminó con el código {process.returncode}'}")
     return events
+
+
+def stream_error(events):
+    """The reason an executor gives in its event stream when it fails without writing to stderr."""
+    for event in reversed(events):
+        kind = event.get("type")
+        if kind == "result" and event.get("is_error") and isinstance(event.get("result"), str) and event["result"].strip():
+            return event["result"].strip()
+        problem = event.get("error") if kind in {"error", "turn.failed", "session.error"} else None
+        if kind == "error" and isinstance(event.get("message"), str) and event["message"].strip():
+            return event["message"].strip()
+        if isinstance(problem, dict):
+            problem = problem.get("message") or (problem.get("data") or {}).get("message") or problem.get("name")
+        if isinstance(problem, str) and problem.strip():
+            return problem.strip()
+    return ""
 
 
 def record_metric(log, **record):

@@ -562,6 +562,21 @@ class BoardTest(BoardCase):
             self.assertEqual(stream.call_args.args[0][3:5], ["exec", "resume"])
             self.assertEqual(stream.call_args.args[0][-2:], ["thread-1", "-"])
 
+    def test_a_failed_executor_reports_the_reason_from_its_stream(self):
+        log = self.board.store / "failed.agent.jsonl"
+        script = ("import json; print(json.dumps({'type': 'result', 'is_error': True, "
+                  "'result': 'Failed to authenticate: OAuth session expired'})); raise SystemExit(1)")
+        with self.assertRaisesRegex(board_module.WorkflowError, "Failed to authenticate: OAuth session expired"):
+            board_module.stream([sys.executable, "-c", script], self.board.root, 30, log)
+        with self.assertRaisesRegex(board_module.WorkflowError, "terminó con el código 3"):
+            board_module.stream([sys.executable, "-c", "raise SystemExit(3)"], self.board.root, 30, log)
+        self.assertEqual(board_module.stream_error([{"type": "turn.failed", "error": {"message": "stream error"}}]),
+                         "stream error")
+        self.assertEqual(board_module.stream_error([{"type": "error", "message": "Reconnecting"}]), "Reconnecting")
+        self.assertEqual(board_module.stream_error([{"type": "session.error",
+                                                     "error": {"name": "APIError", "data": {"message": "bad key"}}}]),
+                         "bad key")
+
     def test_stream_keeps_only_a_valid_result_after_timeout(self):
         log = self.root / "executor.jsonl"
         answer = self.root / "answer.json"
