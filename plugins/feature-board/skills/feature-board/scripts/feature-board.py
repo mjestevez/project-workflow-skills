@@ -251,6 +251,8 @@ def parse_result(text, fields=RESULT_FIELDS):
 
 # Executor processes by the thread that runs them, so the board can stop them when it closes.
 PROCESSES = {}
+# When each executor stream that is running now started, by its log, so a card can count the running session's time.
+LIVE = {}
 GROUP = ({"creationflags": BACKGROUND_FLAGS | subprocess.CREATE_NEW_PROCESS_GROUP} if os.name == "nt"
          else {"start_new_session": True})
 
@@ -285,6 +287,7 @@ def stream(args, cwd, timeout, log, stdin=None, env=None, recover=None):
         except OSError as error:
             raise ExecutorError(f"No se pudo iniciar {args[0]}: {error}") from error
         PROCESSES[threading.get_ident()] = process
+        LIVE[str(log)] = started
         try:
             if recover is None:
                 process.communicate(stdin, timeout=timeout)
@@ -311,6 +314,7 @@ def stream(args, cwd, timeout, log, stdin=None, env=None, recover=None):
                 process.wait()
         finally:
             PROCESSES.pop(threading.get_ident(), None)
+            LIVE.pop(str(log), None)
         errors.seek(0)
         error = errors.read().strip()[-2000:]
     events = log.read_text(encoding="utf-8", errors="replace")[start:]
@@ -320,7 +324,7 @@ def stream(args, cwd, timeout, log, stdin=None, env=None, recover=None):
              if event.get("type") == "turn.completed" and isinstance(event.get("usage"), dict)]
     record_metric(log, started=started, answer_at=answer_at, process_exited=time.time(),
                   exit=process.returncode, timed_out=timed_out,
-                  recovered=recovered, usage=usage,
+                  recovered=recovered, usage=usage, tokens=stream_tokens(parsed),
                   session=next((event.get("thread_id") for event in parsed if event.get("type") == "thread.started"), None),
                   tools=sum(event.get("type") == "item.completed" and
                             event.get("item", {}).get("type") in {"command_execution", "mcp_tool_call", "web_search"}
@@ -330,6 +334,34 @@ def stream(args, cwd, timeout, log, stdin=None, env=None, recover=None):
     require(recovered or process.returncode == 0,
             f"{args[0]} {args[1]}: {error or stream_error(parsed) or f'terminó con el código {process.returncode}'}")
     return events
+
+
+def stream_tokens(events):
+    """The tokens a session spent, from its event stream: input (cached included), cached and output.
+
+    Codex reports each turn with its input already counting the cached part; Claude reports the whole run, and
+    OpenCode each step, with the cache apart."""
+    total = {"input": 0, "cached": 0, "output": 0}
+    for event in events:
+        usage, cached = None, 0
+        if event.get("type") == "turn.completed" and isinstance(event.get("usage"), dict):
+            usage = event["usage"]
+            total["input"] += usage.get("input_tokens") or 0
+            cached = usage.get("cached_input_tokens") or 0
+        elif event.get("type") == "result" and isinstance(event.get("usage"), dict):
+            usage = event["usage"]
+            cached = (usage.get("cache_read_input_tokens") or 0) + (usage.get("cache_creation_input_tokens") or 0)
+            total["input"] += (usage.get("input_tokens") or 0) + cached
+        elif event.get("type") == "step_finish" and isinstance((event.get("part") or {}).get("tokens"), dict):
+            usage = event["part"]["tokens"]
+            cache = usage.get("cache") if isinstance(usage.get("cache"), dict) else {}
+            cached = (cache.get("read") or 0) + (cache.get("write") or 0)
+            total["input"] += (usage.get("input") or 0) + cached
+            total["output"] += usage.get("reasoning") or 0
+        if usage is not None:
+            total["cached"] += cached
+            total["output"] += usage.get("output_tokens") or usage.get("output") or 0
+    return total
 
 
 def stream_error(events):
@@ -1303,6 +1335,7 @@ class Board:
         self.resume_now = set()
         # Pauses the user asked for on running items: "step" waits for the agent session, "now" stops it.
         self.pausing = {}
+        self.spending = {}
         # While the operator may change things, the board starts nothing on its own or for the user.
         self.maintenance = False
         self.url = self.token = None
@@ -1436,7 +1469,7 @@ class Board:
                 "paused_by_user": bool((state.get("paused") or {}).get("manual")),
                 "pausing": self.pausing.get(state["id"]) if running else None,
                 "model": self.model_view.get(state["id"]) if running else None,
-                "repair_log": state.get("repair_log", []),
+                "repair_log": state.get("repair_log", []), "spent": self.spent(state["id"]),
                 "quota_notice": self.notices.get(state["id"], "") if running else "",
             })
         by_id = {entry["id"]: entry for entry in entries}
@@ -1449,6 +1482,38 @@ class Board:
         return {"base": self.base, "executor": self.args.executor, "nodes": self.flow.nodes, "ui": self.flow.ui,
                 "features": features, "closing": self.closing, "quota": self.quota, "pause_at": self.pause_at,
                 "maintenance": self.maintenance, "bot": self.bot.view()}
+
+    def spent(self, ident):
+        """The agent time and tokens an item has used since it started, from its sessions' metrics, its parallel
+        branches' included; since is when the session running now started."""
+        total = {"seconds": 0, "input": 0, "cached": 0, "output": 0, "since": None}
+        logs = [self.store / f"{ident}.agent.jsonl", *self.store.glob(f"{ident}--*.agent.jsonl")]
+        paths = {log.with_suffix(".metrics.jsonl") for log in logs} | set(self.store.glob(f"{ident}--*.agent.metrics.jsonl"))
+        for path in paths:
+            try:
+                stamp = path.stat().st_mtime
+            except OSError:
+                continue
+            cached = self.spending.get(path)
+            if not cached or cached[0] != stamp:
+                sums = {"seconds": 0, "input": 0, "cached": 0, "output": 0}
+                for record in json_lines(path.read_text(encoding="utf-8", errors="replace")):
+                    if isinstance(record.get("started"), (int, float)) and isinstance(record.get("process_exited"), (int, float)):
+                        sums["seconds"] += max(0, record["process_exited"] - record["started"])
+                    tokens = record.get("tokens")
+                    if not isinstance(tokens, dict) and record.get("usage"):
+                        # Older Codex metrics only kept the turns' usage.
+                        tokens = stream_tokens([{"type": "turn.completed", "usage": usage} for usage in record["usage"]
+                                                if isinstance(usage, dict)])
+                    for key in ("input", "cached", "output"):
+                        sums[key] += (tokens or {}).get(key) or 0
+                cached = self.spending[path] = (stamp, sums)
+            for key, value in cached[1].items():
+                total[key] += value
+        starts = [LIVE[str(log)] for log in logs if str(log) in LIVE]
+        total["since"] = min(starts) if starts else None
+        total["seconds"] = int(total["seconds"])
+        return total if total["seconds"] or total["since"] or total["input"] else None
 
     def lacking(self, entry):
         """The message for an index entry that lacks a field the manifest requires before it can start."""

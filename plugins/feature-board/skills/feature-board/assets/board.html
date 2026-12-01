@@ -85,6 +85,7 @@ main { padding: 8px 24px 32px; position: relative; }
 .chip.waiting { opacity: .7; }
 .quiet { font: 11px var(--mono); color: var(--amber); margin-top: 6px; }
 .chip .model { font: 10px var(--mono); color: var(--muted); margin-top: 4px; }
+.chip .spent { font: 10px var(--mono); color: var(--muted); margin-top: 4px; display: flex; gap: 8px; flex-wrap: wrap; }
 .agent { display: block; font: 11px var(--mono); color: var(--magenta); margin-top: 6px; word-break: break-word; }
 .steps { list-style: none; margin: 0; padding: 0; font-size: 13px; }
 .steps li { display: grid; grid-template-columns: 70px 110px 1fr; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
@@ -806,8 +807,27 @@ function chip(f) {
   const pal = f.avatar && !(f.branches || []).length ? buddy(f.avatar, activityOf(f.status, f.agent)) : "";
   return `<button class="chip ${f.status}${pal ? " buddied" : ""}${selected === f.id ? " sel" : ""}" data-id="${esc(f.id)}">${pal}
     <div class="t">${icon}${esc(f.title)}</div><div class="id">${esc(f.id)}</div>
-    ${detail ? `<div class="d">${esc(detail)}</div>` : ""}${f.model ? `<div class="model" title="Modelo y esfuerzo de la etapa">${esc(f.model)}</div>` : ""}${f.agent ? agentLine(f.agent, "agent") : editing(f, "edit")}${f.quiet ? `<div class="quiet">Sin actividad del agente hace ${f.quiet} min</div>` : ""}${f.quota_notice ? `<div class="quiet">⚠ ${esc(f.quota_notice)}: decide qué hacer con esta sesión</div>` : ""}${deps}<span class="badge">${BADGES[f.status] || f.status}</span>${f.returned ? `<span class="back" title="${esc(f.reason)}">↺ cambios</span>` : ""}${f.repairs ? `<span class="back repair" title="El validador pidió cambios ${f.repairs} ${f.repairs === 1 ? "vez" : "veces"}">⟳ reparación ${f.repairs}</span>` : ""}</button>`;
+    ${detail ? `<div class="d">${esc(detail)}</div>` : ""}${spent(f.spent)}${f.model ? `<div class="model" title="Modelo y esfuerzo de la etapa">${esc(f.model)}</div>` : ""}${f.agent ? agentLine(f.agent, "agent") : editing(f, "edit")}${f.quiet ? `<div class="quiet">Sin actividad del agente hace ${f.quiet} min</div>` : ""}${f.quota_notice ? `<div class="quiet">⚠ ${esc(f.quota_notice)}: decide qué hacer con esta sesión</div>` : ""}${deps}<span class="badge">${BADGES[f.status] || f.status}</span>${f.returned ? `<span class="back" title="${esc(f.reason)}">↺ cambios</span>` : ""}${f.repairs ? `<span class="back repair" title="El validador pidió cambios ${f.repairs} ${f.repairs === 1 ? "vez" : "veces"}">⟳ reparación ${f.repairs}</span>` : ""}</button>`;
 }
+
+// Agent time and tokens since the item started; the running session's time ticks on the page.
+const COMPACT = new Intl.NumberFormat("es", { notation: "compact", maximumFractionDigits: 1 });
+function duration(seconds) {
+  seconds = Math.max(0, Math.round(seconds));
+  if (seconds < 60) return `${seconds} s`;
+  const minutes = Math.floor(seconds / 60);
+  return minutes < 60 ? `${minutes} min` : `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+function clock(base, since) { return duration(base + (since ? Date.now() / 1000 - since : 0)); }
+function spent(s) {
+  if (!s) return "";
+  const tokens = s.input + s.output;
+  const breakdown = `Entrada ${s.input.toLocaleString("es")} tokens (${s.cached.toLocaleString("es")} en caché) · salida ${s.output.toLocaleString("es")}`;
+  return `<div class="spent"><span title="Tiempo de los agentes desde que se inició">⏱ <span class="clock" data-base="${s.seconds}" data-since="${s.since || ""}">${clock(s.seconds, s.since)}</span></span>${tokens ? `<span title="${breakdown}">◆ ${COMPACT.format(tokens)} tokens</span>` : ""}</div>`;
+}
+setInterval(() => document.querySelectorAll(".clock[data-since]:not([data-since=''])").forEach((node) => {
+  node.textContent = clock(Number(node.dataset.base), Number(node.dataset.since));
+}), 1000);
 
 function when(seconds) {
   const date = new Date(seconds * 1000);

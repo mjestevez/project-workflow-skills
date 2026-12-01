@@ -562,6 +562,33 @@ class BoardTest(BoardCase):
             self.assertEqual(stream.call_args.args[0][3:5], ["exec", "resume"])
             self.assertEqual(stream.call_args.args[0][-2:], ["thread-1", "-"])
 
+    def test_each_executor_reports_the_tokens_it_spent(self):
+        codex = [{"type": "turn.completed", "usage": {"input_tokens": 1000, "cached_input_tokens": 600, "output_tokens": 50}}]
+        claude = [{"type": "result", "usage": {"input_tokens": 10, "cache_read_input_tokens": 900,
+                                               "cache_creation_input_tokens": 90, "output_tokens": 40}}]
+        opencode = [{"type": "step_finish", "part": {"tokens": {"input": 100, "output": 20, "reasoning": 5,
+                                                                 "cache": {"read": 300, "write": 0}}}}] * 2
+        self.assertEqual(board_module.stream_tokens(codex), {"input": 1000, "cached": 600, "output": 50})
+        self.assertEqual(board_module.stream_tokens(claude), {"input": 1000, "cached": 990, "output": 40})
+        self.assertEqual(board_module.stream_tokens(opencode), {"input": 800, "cached": 600, "output": 50})
+
+    def test_a_card_adds_up_its_agent_time_and_tokens(self):
+        self.board.register("example")
+        self.assertIsNone(self.view()["spent"])
+        script = ("import json; print(json.dumps({'type': 'turn.completed', 'usage': "
+                  "{'input_tokens': 500, 'cached_input_tokens': 100, 'output_tokens': 20}}))")
+        board_module.stream([sys.executable, "-c", script], self.board.root, 30, self.board.store / "example.agent.jsonl")
+        with (self.board.store / "example--ui.agent.metrics.jsonl").open("a", encoding="utf-8") as metrics:
+            metrics.write(json.dumps({"started": 100, "process_exited": 160, "usage": [
+                {"input_tokens": 10, "cached_input_tokens": 0, "output_tokens": 5}]}) + "\n")
+        spent = self.view()["spent"]
+        self.assertEqual((spent["input"], spent["cached"], spent["output"]), (510, 100, 25))
+        self.assertGreaterEqual(spent["seconds"], 60)
+        self.assertIsNone(spent["since"])
+        board_module.LIVE[str(self.board.store / "example.agent.jsonl")] = 1234.0
+        self.addCleanup(board_module.LIVE.clear)
+        self.assertEqual(self.view()["spent"]["since"], 1234.0)
+
     def test_a_failed_executor_reports_the_reason_from_its_stream(self):
         log = self.board.store / "failed.agent.jsonl"
         script = ("import json; print(json.dumps({'type': 'result', 'is_error': True, "
