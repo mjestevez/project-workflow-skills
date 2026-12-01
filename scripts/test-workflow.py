@@ -10,6 +10,9 @@ import unittest
 
 CLI = (Path(__file__).resolve().parents[1]
        / "plugins/project-workflow/skills/feature-flow/scripts/workflow.py")
+PROTOTYPE = ('<nav>Inicio</nav><section data-screen="inicio" data-state="vacio"><h1 data-id="inicio.titulo">Hola</h1>'
+             '</section><section data-state="lleno" data-screen="inicio"><h1 data-id="inicio.titulo">Hola</h1>'
+             '<p data-id="inicio.lista">Uno</p></section>')
 DELTA = (
     "# Example\n\n## Client Summary\n\n- Ahora puedes empezar.\n\n## Delta\n\n"
     "### New spec: `docs/specs/example.md`\n\n- Prefix: `EX`\n- Purpose: Example spec.\n\n#### Added\n\n"
@@ -98,9 +101,8 @@ class WorkflowTest(unittest.TestCase):
         (self.folder / "plan.md").write_text("# Plan\n", encoding="utf-8")
 
     def prototype(self):
-        (self.folder / "prototype").mkdir()
-        (self.folder / "prototype/prototype.html").write_text("<p>Hi</p>", encoding="utf-8")
-        (self.folder / "prototype/01-inicio-movil.png").write_bytes(b"png")
+        (self.folder / "prototype").mkdir(exist_ok=True)
+        (self.folder / "prototype/prototype.html").write_text(PROTOTYPE, encoding="utf-8")
 
     def test_status_keeps_each_role_to_its_own_statuses(self):
         error = self.run_cli("status", "example", "specified", "--role", "planner", fails=True)
@@ -152,13 +154,30 @@ class WorkflowTest(unittest.TestCase):
         self.run_cli("status", "example", "specified", "--role", "planner")
         self.assertEqual(self.run_cli("check-role", "example", "--role", "planner")["status"], "specified")
         self.assertIn("prototype", self.run_cli("check-role", "example", "--role", "prototyper", fails=True))
+        (self.folder / "prototype").mkdir()
+        (self.folder / "prototype/prototype.html").write_text("<p>Hi</p>", encoding="utf-8")
+        self.assertIn("no frames", self.run_cli("check-role", "example", "--role", "prototyper", fails=True))
+        (self.folder / "prototype/prototype.html").write_text('<section data-screen="inicio">Hi</section>',
+                                                             encoding="utf-8")
+        self.assertIn("no element ids", self.run_cli("check-role", "example", "--role", "prototyper", fails=True))
+        (self.folder / "prototype/prototype.html").unlink()
         self.prototype()
-        self.assertEqual(self.run_cli("check-role", "example", "--role", "prototyper")["prototype"],
-                         ["01-inicio-movil.png"])
+        result = self.run_cli("check-role", "example", "--role", "prototyper")
+        self.assertEqual((result["frames"], result["ids"]), (["inicio/vacio", "inicio/lleno"], 2))
         self.assertNotIn("warnings", self.run_cli("check-visual", "example", "--stage", "design"))
-        for number in range(2, 8):
-            (self.folder / f"prototype/{number:02d}-inicio-movil.png").write_bytes(b"png")
-        self.assertIn("7 images", self.run_cli("check-visual", "example", "--stage", "design")["warnings"][0])
+        # Rendered images, too many screens, a heavy page and inlined data all make the prototype costly to read.
+        (self.folder / "prototype/assets").mkdir()
+        (self.folder / "prototype/assets/portada.png").write_bytes(b"png")
+        self.assertNotIn("warnings", self.run_cli("check-visual", "example", "--stage", "design"))
+        (self.folder / "prototype/01-inicio-movil.png").write_bytes(b"png")
+        screens = "".join(f'<section data-screen="s{number}" data-id="s{number}.titulo"></section>' for number in range(7))
+        (self.folder / "prototype/prototype.html").write_text(
+            PROTOTYPE + screens + '<img src="data:image/png;base64,AAAA">' + " " * 60_000, encoding="utf-8")
+        warnings = " ".join(self.run_cli("check-visual", "example", "--stage", "design")["warnings"])
+        for text in ("delete the rendered images", "8 screens", "KB", "data: URIs"):
+            self.assertIn(text, warnings)
+        (self.folder / "prototype/01-inicio-movil.png").unlink()
+        (self.folder / "prototype/prototype.html").write_text(PROTOTYPE, encoding="utf-8")
         subprocess.run(["git", "add", "."], cwd=self.root, check=True)
         subprocess.run(["git", "commit", "-qm", "Plan"], cwd=self.root, check=True)
         self.run_cli("status", "example", "implemented", "--role", "implementer")
@@ -172,9 +191,16 @@ class WorkflowTest(unittest.TestCase):
         (self.folder / "validation.md").write_text("- Verdict: accept\n", encoding="utf-8")
         self.run_cli("check-role", "example", "--role", "validator")
         (self.folder / "screenshots").mkdir()
-        (self.folder / "screenshots/01-inicio-movil.png").write_bytes(b"png")
         (self.folder / "visual-review.md").write_text("- Verdict: accept\n", encoding="utf-8")
-        self.assertEqual(self.run_cli("check-role", "example", "--role", "visual")["verdict"], "accept")
+        self.assertIn("element dumps", self.run_cli("check-role", "example", "--role", "visual", fails=True))
+        (self.folder / "screenshots/01-inicio-vacio.txt").write_text("inicio.titulo", encoding="utf-8")
+        (self.folder / "screenshots/01-inicio-vacio.png").write_bytes(b"png")
+        result = self.run_cli("check-role", "example", "--role", "visual")
+        self.assertEqual((result["verdict"], result["dumps"], result.get("warnings")),
+                         ("accept", ["01-inicio-vacio.txt"], None))
+        for number in range(2, 10):
+            (self.folder / f"screenshots/{number:02d}-inicio-vacio.png").write_bytes(b"png")
+        self.assertIn("9 captures", self.run_cli("check-visual", "example", "--stage", "implementation")["warnings"][0])
         # A record from before the scores were dropped still checks.
         (self.folder / "visual-review.md").write_text("- Score: 9/10\n- Verdict: accept\n", encoding="utf-8")
         self.assertEqual(self.run_cli("check-role", "example", "--role", "visual")["verdict"], "accept")

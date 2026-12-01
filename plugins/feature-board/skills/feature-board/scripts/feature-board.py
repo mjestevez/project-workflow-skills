@@ -37,7 +37,8 @@ ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*\Z")
 # An item, or one of its parallel branches as <item>--<branch>.
 ACTIVITY_ID = re.compile(r"[a-z0-9]+(?:-[a-z0-9]+)*(?:--[a-z0-9]+(?:-[a-z0-9]+)*)?\Z")
 RESULT_FIELDS = ("stage", "summary", "subject")
-IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
+IMAGES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif",
+          ".svg": "image/svg+xml"}
 QUIET_AFTER = 300
 # Stages running at once when --jobs sets no limit: in practice, every item on the board.
 UNLIMITED_JOBS = 64
@@ -1785,6 +1786,17 @@ class Board:
                         and shot.suffix.lower() in IMAGES) if folder and folder.is_dir() else []
         return file, images
 
+    def asset(self, state, ident, name):
+        """An image an artifact's page references by relative path (`assets/portada.png`), inside its folder."""
+        spec = next((item for item in self.flow.artifacts if item["id"] == ident), None)
+        require(spec and "folder" in spec and state["stage"] in spec["stages"] and state.get("path"), "No existe esa imagen")
+        folder = (Path(state["path"]) / fill(spec["folder"], **self.flow.values(state["id"]))).resolve()
+        path = folder / name
+        require(".." not in Path(name).parts and not Path(name).is_absolute() and path.is_file()
+                and not path.is_symlink() and path.resolve().is_relative_to(folder)
+                and path.suffix.lower() in IMAGES, "No existe esa imagen")
+        return path
+
     def artifacts(self, state):
         found = []
         for spec in self.flow.artifacts:
@@ -3157,8 +3169,10 @@ def handler(board, token):
             self.end_headers()
             self.wfile.write(data)
 
-        def authorized(self, url):
-            supplied = parse_qs(url.query).get("t", [""])[0] or self.headers.get("X-Board-Token", "")
+        def authorized(self, url, header=False):
+            # Changes need the header: the query token also reaches the prototype page the board runs in a frame.
+            supplied = self.headers.get("X-Board-Token", "") if header else (
+                parse_qs(url.query).get("t", [""])[0] or self.headers.get("X-Board-Token", ""))
             return secrets.compare_digest(supplied, token)
 
         def do_GET(self):
@@ -3174,13 +3188,13 @@ def handler(board, token):
                     return self.reply(200, board.snapshot())
                 if url.path == "/api/events":
                     return self.events()
-                match = re.fullmatch(r"/api/features/([a-z0-9-]+)/artifacts/([a-z0-9-]+)(?:/([^/]+))?", url.path)
+                match = re.fullmatch(r"/api/features/([a-z0-9-]+)/artifacts/([a-z0-9-]+)(?:/(.+))?", url.path)
                 if match and ID.fullmatch(match[1]):
-                    file, images = board.artifact(board.load(match[1]), match[2])
+                    state = board.load(match[1])
                     if match[3]:
-                        image = next((item for item in images if item.name == unquote(match[3])), None)
-                        require(image is not None, "No existe esa imagen")
+                        image = board.asset(state, match[2], unquote(match[3]))
                         return self.reply(200, image.read_bytes(), IMAGES[image.suffix.lower()])
+                    file, _ = board.artifact(state, match[2])
                     require(file is not None, "No existe ese documento")
                     kind = "text/html" if file.suffix == ".html" else "text/plain"
                     return self.reply(200, file.read_bytes(), kind)
@@ -3193,7 +3207,7 @@ def handler(board, token):
 
         def do_POST(self):
             url = urlparse(self.path)
-            if not self.authorized(url):
+            if not self.authorized(url, header=True):
                 return self.reply(403, {"error": "Token no válido"})
             match = re.fullmatch(r"/api/features/([a-z0-9-]+)/(start|approve|revise|answer|retry|diagnose|archive|resume|pause|quota)", url.path)
             bot = re.fullmatch(r"/api/bot/(send|answer|new|stop)", url.path)

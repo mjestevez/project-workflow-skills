@@ -508,7 +508,7 @@
       "role": "prototyper",
       "node": "prototipo",
       "text": "Prepara el prototipo",
-      "task": "Build the prototype of the feature's visible change from its agreed scope and the delta in feature.md, in docs/features/<id>/prototype/: draw the screens the feature adds or changes in their main state, with the app's own assets, write prototype.html and render its images. The planner writes the plan after you, from the delta and this prototype.",
+      "task": "Build the prototype of the feature's visible change from its agreed scope and the delta in feature.md, in docs/features/<id>/prototype/: build prototype.html, an interactive page with only the screens and states the feature adds or changes, the app's own assets and a data-id on every fixed element; do not render or capture images. The planner writes the plan after you, from the delta and this prototype.",
       "on": {
         "done": {
           "save": "prototype",
@@ -545,7 +545,7 @@
       "role": "implementer",
       "node": "implementacion",
       "text": "Implementa la feature",
-      "task": "Implement the feature following plan.md and, for a visual feature, the approved prototype. Record in progress.md how to run every screen and state. Implement only the next pending phase of plan.md and return phase while more phases remain; after the last one, set the status to implemented.",
+      "task": "Implement the feature following plan.md and, for a visual feature, the approved prototype, giving each element its data-id as accessibility identifier. Record in progress.md how to run every screen and state. Implement only the next pending phase of plan.md and return phase while more phases remain; after the last one, set the status to implemented.",
       "on": {
         "implemented": {
           "subject": true,
@@ -805,7 +805,7 @@
       "role": "visual",
       "node": "visual",
       "text": "Revisa las pantallas",
-      "task": "Capture the implemented screens, check that they keep the approved prototype's structure, read well and look finished, and return your verdict.",
+      "task": "Dump the implemented screens' element trees, compare them with the prototype's data-ids, measure them, capture a few images for the finish, check that they keep the approved prototype's structure, read well and look finished, and return your verdict.",
       "on": {
         "accept": {
           "write": "{folder}/visual-review.md",

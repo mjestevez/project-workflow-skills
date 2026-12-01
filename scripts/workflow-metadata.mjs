@@ -3,7 +3,7 @@ export const descriptions = {
   'feature-delta': 'Specify and plan one draft feature against the living specs. Use when the user wants a feature delta, acceptance criteria or an implementation plan.',
   'feature-flow': 'Run, resume or close features through planning, implementation and independent validation, in session or on the optional feature board.',
   'feature-implementer': 'Implement one specified feature from its existing delta and plan, and record verification evidence.',
-  'feature-prototyper': 'Build a small visual prototype of how one feature\'s screens are laid out, with the app\'s own assets, rendered as images for the user\'s approval before implementation.',
+  'feature-prototyper': 'Build a small interactive HTML prototype of only the screens and states one feature adds or changes, with the app\'s own assets and element ids shared with the implementation, for the user\'s approval before implementation.',
   'feature-propose': 'Register a draft feature, split an existing draft, or derive the initial MVP backlog.',
   'feature-validator': 'Independently review an implemented feature against its delta and existing specs, and return accept, revise or block.',
   'feature-visual-validator': 'Independently check that an implemented feature\'s real screens keep the approved prototype\'s structure, read well and look finished, and return accept or polish.',

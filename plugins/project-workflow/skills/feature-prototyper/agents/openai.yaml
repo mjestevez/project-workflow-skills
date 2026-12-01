@@ -1,4 +1,4 @@
 interface:
   display_name: "Feature Prototyper"
-  short_description: "Prototype how a feature's screens are laid out."
+  short_description: "Prototype a feature's screens and states as interactive HTML."
   default_prompt: "Use $feature-prototyper to prototype the feature's visible change."

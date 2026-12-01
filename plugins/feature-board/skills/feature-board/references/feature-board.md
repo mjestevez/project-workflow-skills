@@ -67,10 +67,10 @@ Codex has a short grace period to exit once its structured result is available. 
 The board orchestrates each stage itself and runs every role in its own session of the executor CLI. No agent orchestrates, so no context accumulates between roles:
 
 - **Planner** (`feature-delta`): writes the delta, client summary and plan, and stops at the proposal gate. It revises them on *Pedir cambios*.
-- **Prototyper** (`feature-prototyper`): for a visual feature, draws the screens the feature adds or changes, in their main state and with the app's own assets, in `prototype/` with `prototype.html`, its images and its notes.
+- **Prototyper** (`feature-prototyper`): for a visual feature, builds an interactive HTML prototype of only the screens and states the feature adds or changes, with the app's own assets, in `prototype/prototype.html` with its notes and a `data-id` on every fixed element; the Prototipo tab runs it so the user can move through its states.
 - **Implementer** (`feature-implementer`): implements following the plan and the prototype and sets `implemented`. It applies the validators' repair briefs and the user's review.
 - **Validator** (`feature-validator`): reviews the code independently and returns `accept`, `revise` or `block`. The board saves the accepted record as `validation.md`.
-- **Visual validator** (`feature-visual-validator`): for a visual feature, captures the real screens into `screenshots/`, checks that they keep the prototype's structure, read well and look finished, and returns `accept`, `polish` or `block`. The board saves its record as `visual-review.md`.
+- **Visual validator** (`feature-visual-validator`): for a visual feature, dumps the real screens' element trees and a few captures into `screenshots/`, checks that they keep the prototype's structure by its `data-id`s, read well and look finished, and returns `accept`, `polish` or `block`. The board saves its record as `visual-review.md`.
 
 The final review summary joins the roles' sections: what changes for the user and the acceptance criteria (validator), what was done technically (implementer), the decisions taken during implementation (implementer) and amendments of the plan (planner), the validation (validator), the visual review (visual validator) and how to try it (implementer).
 

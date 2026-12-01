@@ -28,8 +28,15 @@ SPECS = Path("docs/specs")
 # Review-only artifacts: the prototype and the screenshots die when the feature closes.
 REVIEW_ONLY = {"prototype", "screenshots"}
 IMAGES = {".png", ".jpg", ".jpeg", ".webp"}
-# A prototype shows the main state of each screen it adds or changes; more images than this means it draws too much.
-PROTOTYPE_IMAGES = 6
+# A prototype is one interactive HTML page bounded to the feature: more screens than this means it draws too much,
+# and a page bigger than this costs the implementer and the visual validator too much context to read.
+PROTOTYPE_SCREENS = 6
+PROTOTYPE_BYTES = 60_000
+# The visual validator measures from element dumps and looks at a few captures for the finish.
+REVIEW_CAPTURES = 8
+FRAME = re.compile(r"""<[a-z][^>]*\bdata-screen=["']([^"']+)["'][^>]*>""", re.I)
+STATE = re.compile(r"""\bdata-state=["']([^"']+)["']""", re.I)
+ELEMENT = re.compile(r"""\bdata-id=["']([^"']+)["']""", re.I)
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 REQUIREMENT = r"[A-Z][A-Z0-9]*-\d{3,}"
 PLAN_LINES = 120
@@ -404,6 +411,34 @@ def images(folder):
         if folder.is_dir() else []
 
 
+def check_prototype(folder):
+    """The frames and element ids of an interactive prototype, and what makes it costly to read."""
+    page = folder / "prototype/prototype.html"
+    require(page.is_file(), f"A visual feature needs its prototype: {page}")
+    text = read_text(page)
+    frames = [f"{match[1]}/{state[1] if (state := STATE.search(match[0])) else 'main'}" for match in FRAME.finditer(text)]
+    ids = sorted(set(ELEMENT.findall(text)))
+    require(frames, f"{page} has no frames: give each screen and state a <section data-screen=... data-state=...>")
+    require(ids, f"{page} has no element ids: give every fixed element a data-id")
+    warnings = []
+    renders = images(folder / "prototype")
+    if renders:
+        warnings.append(f"The prototype is HTML only; delete the rendered images {renders} (assets go in prototype/assets/)")
+    screens = {frame.split("/")[0] for frame in frames}
+    if len(screens) > PROTOTYPE_SCREENS:
+        warnings.append(f"The prototype draws {len(screens)} screens; keep it to the screens the feature adds or "
+                        f"changes, at most {PROTOTYPE_SCREENS}")
+    if len(text.encode("utf-8")) > PROTOTYPE_BYTES:
+        warnings.append(f"prototype.html is {len(text.encode('utf-8')) // 1000} KB; keep it under "
+                        f"{PROTOTYPE_BYTES // 1000} KB of plain HTML and CSS")
+    if "data:image" in text or "data:font" in text:
+        warnings.append("prototype.html inlines data: URIs; reference the files in prototype/assets/ instead")
+    result = {"visual": True, "frames": frames, "ids": len(ids)}
+    if warnings:
+        result["warnings"] = warnings
+    return result
+
+
 def check_visual(args):
     entry = load_index().get(args.id)
     require(entry, f"Unknown feature: {args.id}")
@@ -411,17 +446,16 @@ def check_visual(args):
         return {"visual": False}
     folder = feature_path(args.id)
     if args.stage == "design":
-        shots = images(safe_path(folder / "prototype"))
-        require(shots and (folder / "prototype/prototype.html").is_file(),
-                f"A visual feature needs its prototype: {folder}/prototype/prototype.html and its images")
-        result = {"visual": True, "prototype": shots}
-        if len(shots) > PROTOTYPE_IMAGES:
-            result["warnings"] = [f"The prototype has {len(shots)} images; draw only the main state of each screen the "
-                                  f"feature adds or changes, at most {PROTOTYPE_IMAGES}, and describe the rest in its notes"]
-        return result
-    shots = images(safe_path(folder / "screenshots"))
-    require(shots, f"A visual feature needs the visual validator's screenshots in {folder}/screenshots/")
-    return {"visual": True, "verdict": verdict(folder / "visual-review.md"), "screenshots": shots}
+        return check_prototype(safe_path(folder))
+    review = safe_path(folder / "screenshots")
+    shots = images(review)
+    dumps = sorted(path.name for path in review.glob("*.txt") if path.is_file()) if review.is_dir() else []
+    require(shots or dumps, f"A visual feature needs the visual validator's element dumps and captures in {review}/")
+    result = {"visual": True, "verdict": verdict(folder / "visual-review.md"), "screenshots": shots, "dumps": dumps}
+    if len(shots) > REVIEW_CAPTURES:
+        result["warnings"] = [f"The visual review has {len(shots)} captures; measure from the element dumps and "
+                              f"capture only the finish, at most {REVIEW_CAPTURES}"]
+    return result
 
 
 # Statuses each role may set, and the statuses it may set them from. `done` is only set by `close`.
@@ -476,7 +510,7 @@ def next_step(entry):
         return {"next": [], "reason": status}
     folder = feature_path(ident)
     visual = entry["visual"]
-    prototyped = (folder / "prototype/prototype.html").is_file() and bool(images(folder / "prototype"))
+    prototyped = (folder / "prototype/prototype.html").is_file()
     if status in {"draft", "specified"}:
         # One role at a time: the delta, then a visual feature's prototype drawn from it, then the plan.
         try:

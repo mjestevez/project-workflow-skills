@@ -932,8 +932,12 @@ async function renderBody(f) {
     const text = await response.text();
     if (tab !== "art:" + a.id || selected !== f.id) return;
     if ((response.headers.get("Content-Type") || "").startsWith("text/html")) {
-      body.insertAdjacentHTML("beforeend", `<iframe sandbox="" title="${esc(a.label)}"></iframe>`);
-      body.querySelector("iframe").srcdoc = text;
+      // An interactive prototype runs its own script in an opaque origin, with its relative assets served by the board.
+      const local = (path) => /^(?:[a-z][a-z0-9+.-]*:|#|\/)/i.test(path) ? path : api(`${base}/${path.split("/").map(encodeURIComponent).join("/")}`);
+      const page = text.replace(/(\s(?:src|href)=)(["'])([^"']+)\2/gi, (all, attr, quote, path) => `${attr}${quote}${esc(local(path))}${quote}`)
+        .replace(/url\((["']?)([^"')]+)\1\)/gi, (all, quote, path) => `url(${quote}${local(path)}${quote})`);
+      body.insertAdjacentHTML("beforeend", `<iframe sandbox="allow-scripts" title="${esc(a.label)}"></iframe>`);
+      body.querySelector("iframe").srcdoc = page;
     } else {
       body.insertAdjacentHTML("beforeend", `<div class="md">${DOMPurify.sanitize(marked.parse(text))}</div>`);
     }

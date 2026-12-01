@@ -481,6 +481,11 @@ class BoardTest(BoardCase):
         with self.assertRaises(urllib.error.HTTPError) as denied:
             urllib.request.urlopen(base + "/api/state")
         self.assertEqual(denied.exception.code, 403)
+        # The query token reaches the prototype page in a frame, so it never authorizes a change.
+        request = urllib.request.Request(base + f"/api/features/example/archive?t={token}", data=b"{}", method="POST")
+        with self.assertRaises(urllib.error.HTTPError) as denied:
+            urllib.request.urlopen(request)
+        self.assertEqual(denied.exception.code, 403)
         with urllib.request.urlopen(base + f"/api/state?t={token}") as response:
             self.assertEqual(json.load(response)["base"], "main")
         with urllib.request.urlopen(base + f"/?t={token}") as response:
@@ -1328,8 +1333,11 @@ class VisualFlowTest(BoardCase):
                     summary = "### Decisiones del plan\n\n- Reusar la lista"
             elif role == "prototyper" and prototype:
                 (folder / "prototype").mkdir(exist_ok=True)
-                (folder / "prototype/prototype.html").write_text("<p>Prototipo</p>", encoding="utf-8")
-                (folder / "prototype/01-lista-movil.png").write_bytes(b"\x89PNG\r\n")
+                (folder / "prototype/assets").mkdir(exist_ok=True)
+                (folder / "prototype/prototype.html").write_text(
+                    '<section data-screen="lista"><img data-id="lista.portada" src="assets/portada.png"></section>',
+                    encoding="utf-8")
+                (folder / "prototype/assets/portada.png").write_bytes(b"\x89PNG\r\n")
                 summary = "### Prototipo\n\n- Lista en móvil"
             elif role == "implementer":
                 rounds["implementer"] += 1
@@ -1396,7 +1404,12 @@ class VisualFlowTest(BoardCase):
         entry_now = json.loads((path / INDEX).read_text(encoding="utf-8"))[0]
         self.assertEqual((entry_now["status"], entry_now["areas"]), ("specified", ["example"]))
         self.assertEqual(self.view()["artifacts"], [{"id": "prototype", "label": "Prototipo", "file": True,
-                                                     "images": ["01-lista-movil.png"]}])
+                                                     "images": []}])
+        # The prototype's page gets its relative assets from the board, and nothing outside its folder.
+        self.assertEqual(self.board.asset(state, "prototype", "assets/portada.png").read_bytes(), b"\x89PNG\r\n")
+        for name in ("../feature.md", "assets/../../feature.md", "prototype.html", "/etc/hosts"):
+            with self.assertRaises(board_module.WorkflowError):
+                self.board.asset(state, "prototype", name)
         self.assertIn("Decisiones del plan", state["summary"])
         self.assertIn("### Prototipo", state["summary"])
         calls.clear()
@@ -1415,7 +1428,7 @@ class VisualFlowTest(BoardCase):
         self.assertEqual(roles, ["implementer", "validator", "visual", "implementer", "visual"])
         prompts = [prompt for _, prompt in calls]
         self.assertIn("do not run ./init.sh again", prompts[1])
-        self.assertIn("Capture the implemented screens", prompts[2])
+        self.assertIn("Dump the implemented screens", prompts[2])
         self.assertIn("return implemented when you changed only presentation", prompts[3].lower())
         self.assertIn("Review the screens again after a repair", prompts[4])
         self.assertIn("- Texto cortado en la lista", prompts[4])
