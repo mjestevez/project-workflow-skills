@@ -422,7 +422,8 @@ def check_visual(args):
 
 # Statuses each role may set, and the statuses it may set them from. `done` is only set by `close`.
 ROLE_STATUS = {
-    "planner": ({"specified"}, {"draft", "specified", "in_progress", "blocked"}),
+    # The planner may move an implemented feature back when a replan changes its agreed behavior.
+    "planner": ({"specified"}, {"draft", "specified", "in_progress", "implemented", "blocked"}),
     "implementer": ({"in_progress", "implemented", "blocked"}, {"specified", "in_progress", "implemented", "blocked"}),
 }
 CLIENT_SUMMARY = ("Client Summary", "Resumen para el cliente")

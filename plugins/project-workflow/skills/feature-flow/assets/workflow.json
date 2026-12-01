@@ -631,7 +631,7 @@
       "role": "planner",
       "node": "delta",
       "text": "Revisa el cambio del delta",
-      "task": "The implementer needs the delta to change: {details} Check the current diff and follow the skill's delta changes during implementation: amend it yourself when it keeps the agreed behavior, or revise the delta, client summary and plan and stop again at the proposal gate when it changes that behavior or needs a user decision.",
+      "task": "The implementer needs the delta to change: {details} Check the current diff and follow the skill's delta changes during implementation: amend it yourself when it keeps the agreed behavior or is exactly what the user asked for in their review feedback, which is already their decision; otherwise revise the delta, client summary and plan, run `status <id> specified --role planner` so the implementation runs again, and stop again at the proposal gate.",
       "on": {
         "amended": {
           "require": {
@@ -659,7 +659,7 @@
       "role": "planner",
       "node": "delta",
       "text": "Revisa el cambio del delta",
-      "task": "The implementer needs the delta to change: {details} Check the current diff and follow the skill's delta changes during implementation: amend it yourself when it keeps the agreed behavior, or revise the delta, client summary and plan and stop again at the proposal gate when it changes that behavior or needs a user decision.",
+      "task": "The implementer needs the delta to change: {details} Check the current diff and follow the skill's delta changes during implementation: amend it yourself when it keeps the agreed behavior or is exactly what the user asked for in their review feedback, which is already their decision; otherwise revise the delta, client summary and plan, run `status <id> specified --role planner` so the implementation runs again, and stop again at the proposal gate.",
       "on": {
         "amended": {
           "require": {
@@ -884,7 +884,7 @@
       "role": "implementer",
       "node": "implementacion",
       "text": "Aplica los ajustes pedidos",
-      "task": "The user reviewed the implementation and asked for changes; their feedback is at the end of this task. Apply the in-scope adjustments and set the status to implemented again. If they change the agreed behavior or the approved prototype, return replan instead.",
+      "task": "The user reviewed the implementation and asked for changes; their feedback is at the end of this task. Apply the in-scope adjustments and set the status to implemented again. Their feedback is their decision: apply it even when it departs from the approved prototype or the plan (an image, a color, copy, spacing, a visual detail), and record the deviation and its reason in progress.md. Return replan only when it changes a requirement in feature.md.",
       "on": {
         "implemented": {
           "subject": true,

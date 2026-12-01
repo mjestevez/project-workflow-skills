@@ -619,6 +619,13 @@ class BoardTest(BoardCase):
             # An amendment during a repair finishes the repair and revalidates only what changed.
             self.assertIn("Finish the repair you were doing", calls[-2][2])
             self.assertIn("Revalidate the feature after a repair", calls[-1][2])
+            # A planner session idle past the prompt cache is not resumed: a new one reads the item again.
+            stale = self.board.load("example")
+            # The plan's session keeps its strong model when the planner resumes it to replan.
+            self.assertEqual((stale["sessions"]["planner"]["id"], stale["sessions"]["planner"]["uses"],
+                              stale["sessions"]["planner"]["profile"]), ("planner-2", 2, "strong"))
+            stale["sessions"]["planner"]["at"] -= board_module.REUSE_IDLE
+            self.board.save(stale)
             script += [("implementer", "replan", None, "The export needs a new field"),
                        ("planner", "design", lambda path: (path / "docs/features/example/progress.md").write_text(
                            "# Progress\n\nReplanned\n", encoding="utf-8"), "")]
@@ -630,7 +637,7 @@ class BoardTest(BoardCase):
                                  ("implementer", None), ("validator", None),
                                  ("implementer", None), ("planner", "planner-2"),
                                  ("implementer", None), ("validator", None),
-                                 ("implementer", None), ("planner", "planner-2")])
+                                 ("implementer", None), ("planner", None)])
         self.assertIn("feature-delta/SKILL.md", calls[0][2])
         self.assertIn("Write only the delta part", calls[0][2])
         self.assertIn("Write only the plan part", calls[1][2])
@@ -645,9 +652,10 @@ class BoardTest(BoardCase):
         self.assertIn("Revalidate the feature after a repair", calls[5][2])
         self.assertIn("Findings of the last validation: Fix the label.", calls[5][2])
         self.assertIn("Files the repair changed: app.txt.", calls[5][2])
-        # The plan's session keeps its strong model when the planner resumes it to replan.
-        self.assertEqual(state["sessions"]["planner"], {"id": "planner-2", "uses": 3, "profile": "strong"})
-        self.assertEqual(state["sessions"]["implementer"], {"id": "implementer-11", "uses": 1, "profile": "standard"})
+        sessions = {role: {key: value for key, value in session.items() if key != "at"}
+                    for role, session in state["sessions"].items()}
+        self.assertEqual(sessions["planner"], {"id": "planner-12", "uses": 1, "profile": "standard"})
+        self.assertEqual(sessions["implementer"], {"id": "implementer-11", "uses": 1, "profile": "standard"})
         self.assertNotIn("validator", state["sessions"])
 
     def run_phases(self, outcomes):

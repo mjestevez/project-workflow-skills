@@ -65,6 +65,9 @@ OPTIONAL_FIELDS = {"options"}
 # previous session, up to this many uses, so a revision does not reload the item. Fresh roles, such as the
 # implementer, start a new session each time so a long one does not keep resending its whole context.
 REUSE_LIMIT = 4
+# A session idle longer than this has lost the executor's prompt cache: resuming it would resend its whole history
+# uncached, which costs more than a new session reading the item again.
+REUSE_IDLE = 10 * 60
 BOARD_RULES = (
     "You run noninteractively for the board. The user reviews and approves on the board, which replaces "
     "interactive dialogs and confirmation questions. Work only in this worktree, on its branch: it is where this "
@@ -2326,7 +2329,8 @@ class Board:
         with self.saving:
             sessions = state.setdefault("sessions", {})
         previous = sessions.get(session_key) if not (spec.get("fresh") or fresh) else None
-        resume = previous["id"] if previous and previous.get("uses", 0) < REUSE_LIMIT else None
+        resume = previous["id"] if previous and previous.get("uses", 0) < REUSE_LIMIT and \
+            time.time() - previous.get("at", 0) < REUSE_IDLE else None
         # A resumed session keeps the model it started with: changing it would resend the whole context uncached.
         profile = (previous.get("profile") if resume and "profile" in previous else None) or profile or spec.get("profile")
         model = self.flow.model(profile, self.args.executor)
@@ -2369,7 +2373,7 @@ class Board:
                 for move in self.flow.moves(step))):
             uses = previous.get("uses", 0) + 1 if resume and previous.get("id") == session else 1
             with self.saving:
-                sessions[session_key] = {"id": session, "uses": uses, "profile": profile}
+                sessions[session_key] = {"id": session, "uses": uses, "profile": profile, "at": time.time()}
                 self.save(state)
         return result
 

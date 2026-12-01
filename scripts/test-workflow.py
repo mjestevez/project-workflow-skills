@@ -113,8 +113,8 @@ class WorkflowTest(unittest.TestCase):
                                                              fails=True))
         self.run_cli("status", "example", "in_progress", "--role", "implementer")
         self.run_cli("status", "example", "implemented", "--role", "implementer")
-        self.assertIn("cannot move example from implemented",
-                      self.run_cli("status", "example", "specified", "--role", "planner", fails=True))
+        # A replan that changes the agreed behavior sends the implementation back to be redone.
+        self.assertEqual(self.run_cli("status", "example", "specified", "--role", "planner")["from"], "implemented")
 
     def test_select_flow_names_the_next_roles(self):
         def next_roles():
