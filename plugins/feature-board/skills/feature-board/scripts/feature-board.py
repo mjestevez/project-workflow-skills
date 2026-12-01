@@ -49,6 +49,8 @@ QUOTA_POLL = 8
 PAUSE_CHECK = 5
 # A pause without a known reset time is checked again after this long.
 PAUSE_FALLBACK = 1800
+# The pause of an item the user paused: it has no reset time and only the user resumes it.
+MANUAL_PAUSE = {"until": None, "reason": "Pausada por ti", "manual": True}
 # Executor errors that mean the subscription quota ran out.
 LIMIT_ERROR = re.compile(r"usage limit|hit your limit|rate.?limit|quota", re.IGNORECASE)
 QUOTA_WINDOWS = {300: "5h", 10080: "semana"}
@@ -1218,6 +1220,8 @@ class Board:
         self.acknowledged = set()
         self.stopping = set()
         self.resume_now = set()
+        # Pauses the user asked for on running items: "step" waits for the agent session, "now" stops it.
+        self.pausing = {}
         self.timers = {}
 
     def git(self, *args, cwd=None):
@@ -1266,7 +1270,7 @@ class Board:
         for state in self.states():
             if not state.get("running"):
                 self.drop_stale_branches(state, self.flow.block_names())
-            if state.get("paused") and not state.get("running"):
+            if state.get("paused") and not state.get("running") and state["paused"].get("until"):
                 self.schedule_resume(state["id"], state["paused"]["until"])
             if state.get("running"):
                 state["error"] = "El tablero se detuvo mientras esta etapa estaba en marcha."
@@ -1309,6 +1313,9 @@ class Board:
                     status, detail = "queued", f"En cola: el tablero ejecuta {self.args.jobs} etapas a la vez (--jobs)"
                 if state.get("paused"):
                     status, detail = "paused", state["paused"]["reason"]
+                if state["id"] in self.pausing:
+                    detail = ("Pausando: deteniendo el agente" if self.pausing[state["id"]] == "now"
+                              else "Se pausará al acabar la sesión del agente")
                 quiet = int(time.time() - self.last_news(state))
                 touched = [item for item in self.pulse(state) if item[1] >= state.get("started", 0)]
                 if touched:
@@ -1341,6 +1348,8 @@ class Board:
                 "branches": self.branch_view(state), **self.agent_view(state),
                 "avatar": self.avatars.get(state["id"]) if running or status == "blocked" else None,
                 "options": options, "paused_until": (state.get("paused") or {}).get("until"),
+                "paused_by_user": bool((state.get("paused") or {}).get("manual")),
+                "pausing": self.pausing.get(state["id"]) if running else None,
                 "model": self.model_view.get(state["id"]) if running else None,
                 "repair_log": state.get("repair_log", []),
                 "quota_notice": self.notices.get(state["id"], "") if running else "",
@@ -1795,10 +1804,12 @@ class Board:
                 state["options"] = question.options
                 state["halt_node"] = self.live_node(state)[0]
             except (WorkflowError, OSError, subprocess.SubprocessError, ValueError) as error:
-                pause = None if self.closing == "now" else self.quota_pause(feature, str(error))
+                pause = (None if self.closing == "now" else MANUAL_PAUSE.copy() if feature in self.pausing
+                         else self.quota_pause(feature, str(error)))
                 if pause:
                     state["paused"] = pause
-                    self.schedule_resume(feature, pause["until"])
+                    if pause["until"]:
+                        self.schedule_resume(feature, pause["until"])
                 else:
                     state["error"] = str(error)
                     if isinstance(error, ExecutorError):
@@ -1815,6 +1826,7 @@ class Board:
             self.notices.pop(feature, None)
             for choices in (self.acknowledged, self.stopping, self.resume_now):
                 choices.discard(feature)
+            self.pausing.pop(feature, None)
             state["updated"] = time.time()
             self.save(state)
 
@@ -2368,7 +2380,7 @@ class Board:
                                             state["parallel"]["branches"][branch]["branch"] if branch else None),
             schema, path, self.args.timeout, log, f"Feature board · {name} · {role}", resume=resume, fields=fields,
             protect=self.root, model=model))
-        if self.closing == "now" or state["id"] in self.stopping:
+        if self.closing == "now" or state["id"] in self.stopping or self.pausing.get(state["id"]) == "now":
             raise ExecutorError("La sesión se detuvo antes de aplicar su resultado")
         record_metric(log, result_at=time.time(), role=role, node=node, session=session, resumed=bool(resume))
         for field in OPTIONAL_FIELDS & set(fields):
@@ -2430,6 +2442,7 @@ class Board:
         while (over := self.over_quota()) and ident not in self.resume_now:
             if self.closing == "now":
                 raise WorkflowError("Detenida al cerrar el tablero")
+            self.hold(ident)
             until, reason = over
             if (state.get("paused") or {}).get("until") != until:
                 with self.saving:
@@ -2443,7 +2456,8 @@ class Board:
                 self.save(state)
 
     def agent_session(self, state, log, call):
-        """Run one agent session behind the quota gate, watching the quota while the agent works."""
+        """Run one agent session behind the user's pause and the quota gate, watching the quota while it works."""
+        self.hold(state["id"])
         self.wait_quota(state)
         start = len(log.read_text(encoding="utf-8", errors="replace")) if log.exists() else 0
         done = threading.Event()
@@ -2473,9 +2487,7 @@ class Board:
         require(feature in self.notices, "No hay ningún aviso de cuota para esta feature")
         if choice == "stop":
             self.stopping.add(feature)
-            for ident in [self.threads.get(feature), *self.branch_threads.get(feature, ())]:
-                if ident in PROCESSES:
-                    kill_tree(PROCESSES[ident])
+            self.stop_agents(feature)
         else:
             self.acknowledged.add(feature)
         self.notices.pop(feature, None)
@@ -2508,11 +2520,51 @@ class Board:
         except WorkflowError as error:
             print(f"{feature}: {error}", file=sys.stderr, flush=True)
 
+    def stop_agents(self, feature):
+        job = self.jobs.get(feature)
+        if job is None or not job.running():
+            return
+        for ident in [self.threads.get(feature), *self.branch_threads.get(feature, ())]:
+            if ident in PROCESSES:
+                kill_tree(PROCESSES[ident])
+
+    def hold(self, ident):
+        """Stop the stage before an agent session when the user paused the item."""
+        if ident in self.pausing:
+            raise WorkflowError(MANUAL_PAUSE["reason"])
+
+    def pause(self, feature, mode):
+        """Pause an item until the user resumes it: when its agent session ends, or now by stopping the agent.
+
+        A paused stage keeps its worktree and runs again from its last step, like a quota pause, but never on its
+        own."""
+        require(mode in {"step", "now"}, "Elige pausar al acabar la sesión o ya")
+        with self.guard:
+            state = self.load(feature)
+            if not state.get("running"):
+                require(state.get("paused") and not state["paused"].get("manual"), f"{feature} no está trabajando")
+                timer = self.timers.pop(feature, None)
+                if timer:
+                    timer.cancel()
+                with self.saving:
+                    state["paused"] = MANUAL_PAUSE.copy()
+                    self.save(state)
+                return
+            require(self.pausing.get(feature) != "now", f"{feature} ya se está pausando")
+            self.pausing[feature] = mode
+        if mode == "now":
+            self.stop_agents(feature)
+
     def resume(self, feature):
-        """Skip the quota pause for this item until its stage ends."""
+        """Resume an item the user paused, cancel a pause still waiting for its session, or skip the quota pause
+        for this item until its stage ends."""
         state = self.load(feature)
+        if state.get("running") and self.pausing.get(feature) == "step":
+            self.pausing.pop(feature, None)
+            return
         require(state.get("paused"), f"{feature} no está en pausa")
-        self.resume_now.add(feature)
+        if not state["paused"].get("manual"):
+            self.resume_now.add(feature)
         if not state.get("running"):
             timer = self.timers.pop(feature, None)
             if timer:
@@ -2808,7 +2860,7 @@ def handler(board, token):
             url = urlparse(self.path)
             if not self.authorized(url):
                 return self.reply(403, {"error": "Token no válido"})
-            match = re.fullmatch(r"/api/features/([a-z0-9-]+)/(start|approve|revise|answer|retry|diagnose|archive|resume|quota)", url.path)
+            match = re.fullmatch(r"/api/features/([a-z0-9-]+)/(start|approve|revise|answer|retry|diagnose|archive|resume|pause|quota)", url.path)
             if url.path != "/api/close" and (not match or not ID.fullmatch(match[1])):
                 return self.reply(404, {"error": "No encontrado"})
             try:
@@ -2820,6 +2872,8 @@ def handler(board, token):
                     board.archive(match[1])
                 elif match[2] == "resume":
                     board.resume(match[1])
+                elif match[2] == "pause":
+                    board.pause(match[1], str(payload.get("feedback", "")))
                 elif match[2] == "quota":
                     board.quota_choice(match[1], str(payload.get("feedback", "")))
                 else:

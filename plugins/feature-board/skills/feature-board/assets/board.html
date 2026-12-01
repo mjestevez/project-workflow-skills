@@ -754,7 +754,7 @@ function buddy(avatar, activity) {
 
 function chip(f) {
   const icon = f.status === "approval" || f.status === "blocked" ? "⚠ " : f.status === "error" ? "✖ " : f.status === "done" ? "✔ " : f.status === "paused" ? "⏸ " : "";
-  const detail = f.status === "working" || f.status === "queued" ? f.detail : f.status === "paused" ? `${f.detail} · hasta ${when(f.paused_until)}` : "";
+  const detail = f.status === "working" || f.status === "queued" ? f.detail : f.status === "paused" ? (f.paused_until ? `${f.detail} · hasta ${when(f.paused_until)}` : f.detail) : "";
   const deps = (f.depends_on || []).length ? `<div class="deps">${f.depends_on.map((d) =>
     `<span class="dep${d.done ? " ok" : ""}" title="${d.done ? "Integrada" : "Sin terminar"}">${d.done ? "✔" : "⛓"} ${esc(d.id)}</span>`).join("")}</div>` : "";
   const pal = f.avatar && !(f.branches || []).length ? buddy(f.avatar, activityOf(f.status, f.agent)) : "";
@@ -822,7 +822,8 @@ async function renderBody(f) {
   let notice = "";
   if (f.status === "blocked") notice = `<div class="notice">${esc(f.detail)}</div>`;
   if (f.status === "error") notice = `<div class="notice err">${esc(f.detail)}</div>`;
-  if (f.status === "paused") notice = `<div class="notice">⏸ ${esc(f.detail)}. ${f.paused_until ? `Sigue sola tras el reinicio: ${when(f.paused_until)}.` : ""}</div>`;
+  if (f.status === "paused") notice = `<div class="notice">⏸ ${esc(f.detail)}. ${f.paused_by_user ? "No sigue hasta que la reanudes; al reanudar, la etapa continúa desde su último paso sobre lo que ya hay en el worktree." : f.paused_until ? `Sigue sola tras el reinicio: ${when(f.paused_until)}.` : ""}</div>`;
+  if (f.pausing === "step") notice = `<div class="notice">⏸ Se pausará al acabar la sesión del agente, sin perder su trabajo. Después no sigue hasta que la reanudes.</div>`;
   if (f.quota_notice) notice += `<div class="notice">⚠ ${esc(f.quota_notice)} mientras el agente trabaja. Puedes dejar que termine la sesión, con riesgo de agotar la cuota, o detenerla: la etapa se repite tras el reinicio sobre lo que ya hay en el worktree.</div>`;
   if (f.returned && f.reason) notice += `<div class="notice">↺ ${esc(f.reason)}</div>`;
   if (f.node === "reparacion" && (f.repair_log || []).length && tab === "summary") {
@@ -881,7 +882,7 @@ async function renderBody(f) {
 }
 
 function renderFoot(f, full) {
-  const key = `${f.id}:${f.status}:${f.stage}:${(f.options || []).join("|")}:${f.quota_notice || ""}`;
+  const key = `${f.id}:${f.status}:${f.stage}:${(f.options || []).join("|")}:${f.quota_notice || ""}:${f.pausing || ""}:${f.paused_by_user}`;
   if (!full && $("p-foot").dataset.key === key) return;
   $("p-foot").dataset.key = key;
   const draft = $("feedback")?.value || "";
@@ -901,13 +902,17 @@ function renderFoot(f, full) {
   if (f.status === "error") buttons = (f.diagnoses_left > 0 ? `<button class="btn" data-act="diagnose" title="Un agente investiga el error en el worktree, lo arregla y reintenta la etapa">Diagnosticar y arreglar</button>` : "")
     + `<button class="btn hot" data-act="retry">Reintentar</button>`;
   if (f.status === "done") buttons = `<button class="btn" data-act="archive">Quitar del tablero</button>`;
-  if (f.status === "paused") buttons = `<button class="btn hot" data-act="resume" title="Lanza la sesión aunque la cuota esté por encima del umbral">Reanudar ya</button>`;
+  if (f.status === "working" || f.status === "queued") buttons = f.pausing ? (f.pausing === "step" ? `<button class="btn" data-act="resume">No pausar</button><button class="btn" data-pause="now" title="Detiene ya al agente; se pierde lo que lleva de esta sesión">Pausar ya</button>` : "")
+    : `<button class="btn" data-pause="now" title="Detiene ya al agente; se pierde lo que lleva de esta sesión">Pausar ya</button><button class="btn go" data-pause="step" title="Deja terminar la sesión del agente y no empieza la siguiente"><small>Recomendada</small>Pausar al acabar la sesión</button>`;
+  if (f.status === "paused") buttons = f.paused_by_user ? `<button class="btn hot" data-act="resume">Reanudar</button>`
+    : (f.pausing ? "" : `<button class="btn" data-pause="now" title="No sigue sola tras el reinicio de la cuota">Mantener en pausa</button>`) + `<button class="btn hot" data-act="resume" title="Lanza la sesión aunque la cuota esté por encima del umbral">Reanudar ya</button>`;
   if (f.quota_notice) buttons = `<button class="btn go" data-choice="continue"><small>Recomendada</small>Dejar terminar</button><button class="btn" data-choice="stop">Detener y reanudar tras el reinicio</button>`;
   $("p-foot").style.display = html || buttons ? "" : "none";
   $("p-foot").innerHTML = html + `<div class="actions"><span class="msg" id="msg"></span>${buttons}</div>`;
   if ($("feedback")) { $("feedback").value = draft; $("feedback").oninput = () => { $("msg").textContent = ""; }; }
   $("p-foot").querySelectorAll("[data-act]").forEach((button) => button.onclick = () => act(f, button.dataset.act, button));
   $("p-foot").querySelectorAll("[data-answer]").forEach((button) => button.onclick = () => act(f, "answer", button, button.dataset.answer));
+  $("p-foot").querySelectorAll("[data-pause]").forEach((button) => button.onclick = () => act(f, "pause", button, button.dataset.pause));
   $("p-foot").querySelectorAll("[data-choice]").forEach((button) => button.onclick = () => act(f, "quota", button, button.dataset.choice));
 }
 

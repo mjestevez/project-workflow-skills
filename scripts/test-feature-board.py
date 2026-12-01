@@ -817,6 +817,79 @@ class BoardTest(BoardCase):
         self.assertNotIn("example", self.board.timers)
         self.assertFalse(self.board.resume_now)
 
+    def test_the_user_pauses_a_stage_now_and_resumes_it(self):
+        def stuck_agent(state, action, feedback):
+            board_module.stream([sys.executable, "-c", "import time; time.sleep(30)"], Path(state["path"]), 60,
+                                self.board.store / "example.agent.jsonl")
+
+        self.board.agent = stuck_agent
+        self.board.act("example", "start")
+        for _ in range(50):
+            if self.board.threads.get("example") in board_module.PROCESSES:
+                break
+            time.sleep(0.1)
+        started = time.time()
+        self.board.pause("example", "now")
+        self.board.jobs["example"].result()
+        self.assertLess(time.time() - started, 5)
+        state = self.board.load("example")
+        self.assertNotIn("error", state)
+        self.assertEqual(state["paused"], board_module.MANUAL_PAUSE)
+        self.assertNotIn("example", self.board.timers)
+        self.assertFalse(self.board.pausing)
+        view = self.view()
+        self.assertEqual((view["status"], view["paused_by_user"], view["paused_until"]), ("paused", True, None))
+        self.board.recover()
+        self.assertNotIn("example", self.board.timers)
+        self.board.agent = self.agent
+        self.board.resume("example")
+        self.board.jobs["example"].result()
+        state = self.board.load("example")
+        self.assertEqual(state["stage"], "design", state.get("error"))
+        self.assertNotIn("paused", state)
+        self.assertFalse(self.board.resume_now)
+
+    def test_a_pause_after_the_session_lets_it_finish_and_stops_before_the_next(self):
+        started, release, sessions = threading.Event(), threading.Event(), []
+
+        def two_sessions(state, action, feedback):
+            log = self.board.store / "example.agent.jsonl"
+            self.board.agent_session(state, log, lambda: (started.set(), sessions.append(release.wait(10))))
+            self.board.agent_session(state, log, lambda: sessions.append("second"))
+            return self.agent(state, action, feedback)
+
+        self.board.agent = two_sessions
+        self.board.act("example", "start")
+        self.assertTrue(started.wait(5))
+        self.board.pause("example", "step")
+        self.assertEqual(self.view()["pausing"], "step")
+        self.board.resume("example")
+        self.assertFalse(self.board.pausing)
+        self.board.pause("example", "step")
+        release.set()
+        self.board.jobs["example"].result()
+        self.assertEqual(sessions, [True])
+        state = self.board.load("example")
+        self.assertEqual(state["paused"], board_module.MANUAL_PAUSE)
+        self.assertNotIn("error", state)
+        with self.assertRaises(board_module.WorkflowError):
+            self.board.pause("example", "step")
+
+    def test_the_user_keeps_a_quota_pause_until_resuming_it(self):
+        def exhausted(state, action, feedback):
+            raise board_module.WorkflowError("codex exec: You've hit your usage limit. Try again at 17:32.")
+
+        self.board.agent = exhausted
+        self.quota(100, time.time() + 3600)
+        self.act("start")
+        self.addCleanup(lambda: [timer.cancel() for timer in self.board.timers.values()])
+        self.assertIn("example", self.board.timers)
+        self.board.pause("example", "now")
+        self.assertNotIn("example", self.board.timers)
+        self.assertEqual(self.board.load("example")["paused"], board_module.MANUAL_PAUSE)
+        with self.assertRaises(board_module.WorkflowError):
+            self.board.pause("other", "now")
+
     def test_the_user_decides_about_a_running_session_past_the_threshold(self):
         log = self.board.store / "example.agent.jsonl"
         self.quota(96, time.time() + 600)
