@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.15.0
+
+- Released: 2026-12-01
+- Changes: a visual project has one screen dump command that writes a JSON dump and a capture per prototype frame and size into `screenshots/`, and `check-visual <id> --stage implementation` returns the measured `findings` (missing frames or `data-id`s, order, stress dumps, overlaps, off-screen and truncated elements); the implementer clears them before handing off and the visual validator runs the command instead of reaching screens by hand. The code validator no longer runs the app or reads images on a visual feature. On the feature board, roles with `max_read_lines` or `deny_read` run with a read guard in every executor that blocks whole reads of long files, rereads of unchanged lines and denied files.
+- Automatic: none
+- Steps: none. A visual project without a screen dump command gets one from the implementer of its next visual feature; a visual review that finds it missing returns `polish` for it.
+- Ask: none
+
 ## 0.14.1
 
 - Released: 2026-12-01
