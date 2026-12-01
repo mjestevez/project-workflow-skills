@@ -234,6 +234,40 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("omitted Technical Approach, Implementation Phases", validator)
         self.assertIn("## Verification Plan", validator)
 
+    def test_context_gives_each_role_only_its_part(self):
+        self.plan()
+        (self.folder / "feature.md").write_text(
+            DELTA.replace("## Client Summary", "## Motivation\n\nWhy.\n\n## Acceptance Criteria\n\n- Works.\n\n"
+                          "## Client Summary"), encoding="utf-8")
+        (self.folder / "plan.md").write_text(
+            "# Plan\n\n## Technical Approach\n\n- Reuse the exporter\n\n## Visual Design Impact\n\n- Screens: inicio\n\n"
+            "## Implementation Phases\n\n- Order: backend first\n\n### Phase 1 — Backend\n\n- [ ] Add the field\n\n"
+            "### Phase 2 — Screen\n\n- [ ] Draw the list\n\n## Verification Plan\n\n- `./init.sh`\n", encoding="utf-8")
+
+        def context(*args):
+            return subprocess.run([sys.executable, str(CLI), "--root", str(self.root), "context", "example", *args],
+                                  capture_output=True, encoding="utf-8", check=True).stdout
+
+        phase = context("--role", "implementer", "--phase", "2")
+        self.assertIn("- [ ] Draw the list", phase)
+        self.assertIn("### Phase 1 — Backend (see plan.md)", phase)
+        self.assertNotIn("Add the field", phase)
+        self.assertIn("Order: backend first", phase)
+        self.assertIn("only phase 2 in full", phase)
+        self.assertIn("do not read feature.md, plan.md", phase)
+        self.assertIn("not phase 3", self.run_cli("context", "example", "--role", "implementer", "--phase", "3",
+                                                  fails=True))
+        self.assertIn("only for the implementer", self.run_cli("context", "example", "--role", "visual", "--phase", "1",
+                                                               fails=True))
+        visual = context("--role", "visual")
+        self.assertIn("Screens: inicio", visual)
+        self.assertIn("- Works.", visual)
+        for text in ("Reuse the exporter", "Phase 1", "EX-001", "Why."):
+            self.assertNotIn(text, visual)
+        prototyper = context("--role", "prototyper")
+        self.assertIn("EX-001 — Example behavior", prototyper)
+        self.assertNotIn("- Works.", prototyper)
+
     def test_check_delta_warns_about_oversized_phases(self):
         self.plan()
         self.assertNotIn("warnings", self.run_cli("check-delta", "example"))
@@ -306,6 +340,58 @@ class WorkflowTest(unittest.TestCase):
                          f"# Progress\n\n{heading}\n\n- Done: EX-001\n- Next step: validate\n")
         self.assertIn("### or deeper", self.run_cli("log", "example", "--title", "X", stdin="## Bad\n", fails=True))
         self.assertIn("empty", self.run_cli("log", "example", "--title", "X", stdin="  \n", fails=True))
+        self.assertNotIn("warnings", self.run_cli("log", "example", "--title", "Short", stdin="- Done: a\n"))
+        self.assertIn("1601 characters", self.run_cli("log", "example", "--title", "Long",
+                                                      stdin="- Done: " + "a" * 1593)["warnings"][0])
+
+    def test_a_modified_requirement_changes_only_the_scenarios_it_names(self):
+        spec = ("# Example\n\n- Prefix: `EX`\n- Status: active\n\n## Requirements\n\n"
+                "### EX-001 — Example behavior\n\nThe system runs.\n\n"
+                "- **Scenario: Run**\n  - Given a user\n  - When they start\n  - Then the system runs\n"
+                "- **Scenario: Stop**\n  - Given a run\n  - When they stop\n  - Then it stops\n"
+                "- **Scenario: Pause**\n  - Given a run\n  - When they pause\n  - Then it waits\n"
+                "- Tests: `RunTests`\n\n## History\n\n| Date | Source | Change |\n|---|---|---|\n")
+        (self.root / "docs/specs/example.md").write_text(spec, encoding="utf-8")
+
+        def delta(body):
+            (self.folder / "feature.md").write_text(
+                "# Example\n\n## Client Summary\n\n- Cambia.\n\n## Delta\n\n### `docs/specs/example.md`\n\n"
+                f"#### Modified\n\n##### EX-001 — Example behavior, faster\n\n> Change: it stops at once.\n\n{body}",
+                encoding="utf-8")
+
+        delta("- **Scenario: Stop**\n  - Given a run\n  - When they stop\n  - Then it stops at once\n"
+              "- **Scenario: Restart**\n  - Given a stopped run\n  - When they start\n  - Then it runs again\n"
+              "- Removed scenario: Pause\n")
+        self.assertIn("as changed, removed or unchanged: Run", self.run_cli("check-delta", "example", fails=True))
+        delta("- **Scenario: Stop**\n  - Given a run\n  - When they stop\n  - Then it stops at once\n"
+              "- **Scenario: Restart**\n  - Given a stopped run\n  - When they start\n  - Then it runs again\n"
+              "- Removed scenario: Pause\n- Unchanged scenarios: Run\n")
+        self.run_cli("check-delta", "example")
+        import importlib.util
+        loader = importlib.util.spec_from_file_location("workflow_module", CLI)
+        workflow = importlib.util.module_from_spec(loader)
+        loader.loader.exec_module(workflow)
+        changes = workflow.parse_delta((self.folder / "feature.md").read_text(encoding="utf-8"))["docs/specs/example.md"][2]
+        merged = workflow.render_spec("docs/specs/example.md", spec, None, None, changes, "example",
+                                      {"EX-001": "`RunTests`, `StopTests`"}, [], "2026-12-01")
+        requirement = merged.split("## Requirements")[1].split("## History")[0].strip()
+        self.assertEqual(requirement, "### EX-001 — Example behavior, faster\n\nThe system runs.\n\n"
+                         "- **Scenario: Run**\n  - Given a user\n  - When they start\n  - Then the system runs\n"
+                         "- **Scenario: Stop**\n  - Given a run\n  - When they stop\n  - Then it stops at once\n"
+                         "- **Scenario: Restart**\n  - Given a stopped run\n  - When they start\n  - Then it runs again\n"
+                         "- Tests: `RunTests`, `StopTests`")
+        self.assertIn("| 2026-12-01 | example | ~EX-001 |", merged)
+        # A new statement replaces the old one; a removal must name a scenario the requirement has.
+        delta("The system runs and reports.\n\n- Removed scenario: Jump\n- Unchanged scenarios: Run; Stop; Pause\n")
+        self.assertIn("does not have: Jump", self.run_cli("check-delta", "example", fails=True))
+        delta("- **Scenario: Stop**\n  - Given a run\n  - When they stop\n  - Then it stops\n- Removed scenario: Stop\n"
+              "- Unchanged scenarios: Run; Pause\n")
+        self.assertIn("name its scenario once", self.run_cli("check-delta", "example", fails=True))
+        delta("The system runs and reports.\n\n- Unchanged scenarios: Run; Stop; Pause\n")
+        self.run_cli("check-delta", "example")
+        changes = workflow.parse_delta((self.folder / "feature.md").read_text(encoding="utf-8"))["docs/specs/example.md"][2]
+        self.assertTrue(workflow.render_spec("docs/specs/example.md", spec, None, None, changes, "example", {}, [],
+                                             "2026-12-01").count("The system runs and reports.\n\n- **Scenario: Run**"))
 
     def test_cli_reference_lists_every_command_and_option(self):
         reference = (CLI.parents[1] / "references/cli.md").read_text(encoding="utf-8")

@@ -40,6 +40,8 @@ ELEMENT = re.compile(r"""\bdata-id=["']([^"']+)["']""", re.I)
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 REQUIREMENT = r"[A-Z][A-Z0-9]*-\d{3,}"
 PLAN_LINES = 120
+# Every role reads the last progress.md entry in full.
+PROGRESS_ENTRY = 1500
 # The size check warns only past this, so a plan near the target is not trimmed line by line.
 PLAN_LINES_WARN = 150
 PHASE_TASKS = 6
@@ -291,6 +293,57 @@ def parse_delta(text):
     return areas
 
 
+SCENARIO = re.compile(r"^[-*]\s+\*\*Scenario:\s*(.+?)\*\*\s*$")
+REMOVED_SCENARIO = re.compile(r"^[-*]\s+Removed scenario:\s*(.+?)\s*$", re.I)
+UNCHANGED_SCENARIOS = re.compile(r"^[-*]\s+Unchanged scenarios?:\s*(.+?)\s*$", re.I)
+TESTS = re.compile(r"^[-*]\s+Tests:", re.I)
+
+
+def requirement_parts(text):
+    """A requirement's heading, its statement and its top-level list items (scenarios, Tests, removals)."""
+    heading, _, rest = text.strip("\n").partition("\n")
+    statement, items = [], []
+    for line in rest.splitlines():
+        if re.match(r"^[-*]\s", line):
+            items.append([line])
+        elif items:
+            items[-1].append(line)
+        else:
+            statement.append(line)
+    return heading.strip(), "\n".join(statement).strip(), ["\n".join(item).rstrip() for item in items]
+
+
+def merge_requirement(current, change):
+    """A modified requirement: the delta's heading, its statement if it gives one, and the current scenarios with
+    those the delta changes replaced, those it removes dropped and its new ones appended. Every current scenario must
+    be named as changed, removed or unchanged, so a renamed or forgotten scenario never survives by accident."""
+    _, statement, items = requirement_parts(current)
+    heading, new_statement, changes = requirement_parts(change)
+    first = lambda item: item.splitlines()[0]
+    removed = [match[1] for item in changes if (match := REMOVED_SCENARIO.match(first(item)))]
+    unchanged = [name.strip() for item in changes if (match := UNCHANGED_SCENARIOS.match(first(item)))
+                 for name in match[1].split(";") if name.strip()]
+    named = {match[1]: item for item in changes if (match := SCENARIO.match(first(item)))}
+    others = [item for item in changes if not any(pattern.match(first(item)) for pattern in
+                                                  (SCENARIO, REMOVED_SCENARIO, UNCHANGED_SCENARIOS, TESTS))]
+    present = [match[1] for item in items if (match := SCENARIO.match(first(item)))]
+    ident = heading.split()[1] if len(heading.split()) > 1 else heading
+    for name in removed + unchanged:
+        require(name in present, f"{ident} names a scenario it does not have: {name}")
+    for name in present:
+        marks = (name in named) + removed.count(name) + unchanged.count(name)
+        require(marks == 1, f"{ident} must name its scenario once, as changed, removed or unchanged: {name}")
+    merged = []
+    for item in items:
+        match = SCENARIO.match(first(item))
+        if TESTS.match(item) or (match and match[1] in removed):
+            continue
+        merged.append(named.pop(match[1]) if match and match[1] in named else item)
+    merged += list(named.values()) + [item for item in others if item not in merged]
+    body = "\n\n".join(part for part in (new_statement or statement, "\n".join(merged)) if part)
+    return f"{heading}\n\n{body}"
+
+
 def spec_requirements(text):
     _, _, begin, end = heading_section(text, "Requirements", "Requisitos")
     body = text[begin:end]
@@ -356,13 +409,15 @@ def review_delta(ident):
             match = spec_prefix(before)
             require(match, f"Missing prefix: {name}")
             prefix = match[1]
-        for req, (operation, _) in changes.items():
+        for req, (operation, content) in changes.items():
             require(req.startswith(prefix + "-"), f"Incorrect prefix for {req} in {name}")
             if operation == "added":
                 require(req not in reserved and req not in added, f"Requirement ID already reserved: {req}")
                 added.add(req)
             else:
                 require(req in requirements, f"Requirement missing from {name}: {req}")
+                if operation == "modified":
+                    merge_requirement(requirements[req], content)
         reviewed[name] = (before, prefix, purpose, changes)
     snapshot = [digest(text), {name: digest(before.encode()) if before is not None else None
                                for name, (before, _, _, _) in reviewed.items()}]
@@ -600,13 +655,20 @@ def log(args):
     require(not re.search(r"^#{1,2} ", body, re.M), "Use ### or deeper headings inside the entry")
     text = read_text(progress)
     heading = f"## {date.today()} — {title}"
+    warnings = [] if len(body) <= PROGRESS_ENTRY else [
+        f"The entry has {len(body)} characters; every role reads the last one, keep it under {PROGRESS_ENTRY}: "
+        "what was done, decisions and the next step, with details in the plan, the code or the commit"]
     with progress.open("a", encoding="utf-8") as output:
         output.write(("" if text.endswith("\n\n") or not text else "\n" if text.endswith("\n") else "\n\n")
                      + f"{heading}\n\n{body}\n")
-    return {"id": args.id, "entry": heading}
+    result = {"id": args.id, "entry": heading}
+    if warnings:
+        result["warnings"] = warnings
+    return result
 
 
-# Sections a role does not need at startup, by lowercase heading (English and Spanish).
+# Sections a role does not need at startup, by lowercase heading (English and Spanish). A role with `keep` for a file
+# gets only those sections of it; `specs: False` leaves out the touched specs.
 CONTEXT_SKIPPED = {
     "implementer": {
         "feature.md": {"motivation", "motivación", "agreed scope", "alcance acordado", "client summary",
@@ -620,16 +682,31 @@ CONTEXT_SKIPPED = {
                     "implementation steps", "pasos de implementación", "tasks", "tareas", "implementation phases",
                     "fases de implementación"},
     },
+    "prototyper": {
+        "feature.md": {"motivation", "motivación", "job story", "users and permissions", "usuarios y permisos",
+                       "acceptance criteria", "criterios de aceptación", "open questions", "preguntas abiertas"},
+        "plan.md": set(),
+    },
+    "visual": {
+        "feature.md": {"motivation", "motivación", "job story", "users and permissions", "usuarios y permisos",
+                       "delta", "open questions", "preguntas abiertas"},
+        "plan.md": {"keep": {"visual design impact", "impacto en el diseño visual", "evidence to capture",
+                             "evidencia que capturar"}},
+        "specs": False,
+    },
 }
+PHASES_SECTION = {"implementation phases", "fases de implementación"}
 SPEC_SKIPPED = {"related areas", "áreas relacionadas", "history", "historial"}
 
 
 def without_sections(text, skipped):
+    """The text without the skipped level-2 sections, or with only those in `{"keep": ...}`."""
     parts = sections(text, 2)
     kept = text[:parts[0][1]] if parts else text
     dropped = []
+    keep = skipped.get("keep") if isinstance(skipped, dict) else None
     for title, start, _, end in parts:
-        if title.casefold() in skipped:
+        if (title.casefold() not in keep) if keep is not None else (title.casefold() in skipped):
             dropped.append(title)
         else:
             kept += text[start:end]
@@ -648,6 +725,21 @@ def progress_context(text):
         lines.append("\n".join([f"## {title}", *decisions]))
     lines.append(text[parts[-1][1]:].strip())
     return "\n\n".join(lines), len(parts) - 1
+
+
+def phase_context(plan, number):
+    """The plan with only one implementation phase in full; the others keep their heading."""
+    for title, _, body, end in sections(plan, 2):
+        if title.casefold() not in PHASES_SECTION:
+            continue
+        phases = sections(plan[body:end], 3)
+        require(1 <= number <= len(phases), f"plan.md has {len(phases)} phases, not phase {number}")
+        text = plan[body:end]
+        kept = [text[:phases[0][1]].strip()] + [
+            text[start:stop].strip() if index == number else f"### {heading} (see plan.md)"
+            for index, (heading, start, _, stop) in enumerate(phases, 1)]
+        return plan[:body] + "\n".join(part for part in kept if part) + "\n\n" + plan[end:]
+    raise ValueError("plan.md has no Implementation Phases section")
 
 
 def spec_context(text, changed):
@@ -674,6 +766,7 @@ def environment_context():
 def context(args):
     folder = feature_path(args.id)
     skipped = CONTEXT_SKIPPED[args.role]
+    require(args.phase is None or args.role == "implementer", "--phase is only for the implementer")
     blocks, notes = [], []
     for name in ("feature.md", "plan.md", "progress.md"):
         text = read_text(safe_path(folder / name))
@@ -688,9 +781,12 @@ def context(args):
             text, dropped = without_sections(text, skipped.get(name, set()))
             if dropped:
                 notes.append(f"{name}: omitted {', '.join(dropped)}")
+            if name == "plan.md" and args.phase is not None:
+                text = phase_context(text, args.phase)
+                notes.append(f"plan.md: only phase {args.phase} in full")
         blocks.append((folder / name, text))
     feature = read_text(safe_path(folder / "feature.md"))
-    if feature is not None:
+    if feature is not None and skipped.get("specs", True):
         for name, (_, _, changes) in parse_delta(feature).items():
             spec = read_text(safe_path(Path(name)))
             if spec is not None:
@@ -700,7 +796,8 @@ def context(args):
     blocks.append((ENVIRONMENT, environment_context()))
     header =[f"# Context — {args.id} ({args.role})", ""]
     if notes:
-        header += ["Reduced for this role; read the full file when you need an omitted part:",
+        header += ["This is the feature's documentation for your role: do not read feature.md, plan.md, progress.md "
+                   "or feature_list.json again. It is reduced; read only an omitted section, and only when you need it:",
                    *[f"- {note}" for note in notes], ""]
     return "\n".join(header + [f'<file path="{path.as_posix()}">\n{text}\n</file>\n' for path, text in blocks])
 
@@ -850,6 +947,8 @@ def render_spec(name, before, prefix, purpose, changes, ident, tests, fixed, tod
         evidence = tests.get(req, "none")
         require(isinstance(evidence, str) and evidence.strip() and len(evidence.splitlines()) == 1,
                 f"Tests must be one line for {req}")
+        if operation == "modified":
+            content = merge_requirement(requirements[req], content)
         content = re.sub(r"^[-*]\s+Tests:[^\n]*\n?", "", content, flags=re.M)
         requirements[req] = content.rstrip() + f"\n- Tests: {evidence}"
     lead = lead.replace("_No requirements implemented yet._", "").strip()
@@ -1379,6 +1478,7 @@ def cli():
     command = commands.add_parser("context")
     command.add_argument("id")
     command.add_argument("--role", choices=CONTEXT_SKIPPED, required=True)
+    command.add_argument("--phase", type=int)
     command.set_defaults(run=context)
 
     command = commands.add_parser("revision")

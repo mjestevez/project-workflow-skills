@@ -28,18 +28,15 @@ Functional behavior never goes into `ARCHITECTURE.md` or `CONSTRAINTS.md`: it re
 
 ## `progress.md` Entry
 
-One per session, newest last. `log <id> --title "<short goal>"` writes the heading with today's date; pass the rest as the body:
+One per session, newest last, under 1,500 characters: every later role reads it in full, and `log` warns above that. Point to the plan, the code and the tests instead of describing them. `log <id> --title "<short goal>"` writes the heading with today's date; pass the rest as the body:
 
 ```md
 ## YYYY-MM-DD — [short goal]
 
 - Done: [what changed, by requirement ID]
-- Verification run:
-  | Scenario / criterion | Check | Result |
-  |---|---|---|
-  | `ABC-003` — [scenario] | [test / command / manual] | pass / fail / not run (why) |
+- Verification run: [rows of the plan's verification table this session ran, by ID: `ABC-001`, `ABC-003` pass]; one line per row that failed or did not run, with why
 - Standard gate: `gate <id>` — [result, or "run by the board"]
-- Evidence: [commands, test names and pass/fail counts; no pasted command output]
+- Evidence: [commands and pass/fail counts; no pasted output or test lists]
 - Decisions or deviations: [plan or delta changes and why]
 - Blockers: [none / blocker]
 - Next step: [the exact next action]

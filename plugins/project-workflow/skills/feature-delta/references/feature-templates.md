@@ -70,12 +70,14 @@ so I can [outcome].
 
 > Change: [one line: what changes and why].
 
-[Full new text of the requirement.]
+[New statement of the requirement, only when it changes; otherwise leave it out.]
 
-- **Scenario: [name]**
+- **Scenario: [exact current name of a changed scenario, or the name of a new one]**
   - Given [context]
   - When [action]
   - Then [observable result]
+- Removed scenario: [exact current name of a scenario that goes; a renamed one is removed and added]
+- Unchanged scenarios: [exact current names of the scenarios that stay as they are, separated by `;`]
 
 #### Removed
 
@@ -105,7 +107,7 @@ Rules:
 
 - Omit empty operation headings (no "Removed" section if nothing is removed).
 - Keep the structural headings and metadata keys used by the CLI (`Delta`, the spec paths, `Added`, `Modified`, `Removed`, `New spec`, `Prefix`, `Purpose`). Write the prose in the project language.
-- Modified requirements carry their full new text, not a diff, so they can be pasted into the spec on close.
+- Modified requirements carry only what changes: the close merges them into the spec, keeping the statement when none is given and every scenario the delta does not name, replacing the scenarios it changes, dropping those under `Removed scenario` and appending the new ones. Every current scenario is named once: changed, removed or in `Unchanged scenarios`.
 - Requirements describe observable behavior. Classes, tables and endpoints stay out unless they are part of the observable contract.
 
 ## `plan.md` — how to build it

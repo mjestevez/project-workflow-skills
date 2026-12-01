@@ -34,9 +34,9 @@ All paths are relative to the repository root.
 
 1. `AGENTS.md`
 2. The selected entry from `select flow <id>` of the workflow CLI (`../feature-flow/scripts/workflow.py`; commands in [cli.md](../feature-flow/references/cli.md), do not run `--help`).
-3. `docs/features/<id>/feature.md`: summary, motivation and, above all, the **Agreed Scope**, which names what the user can do, the cases that matter and the screens, and the delta with its scenarios; `plan.md` does not exist yet. Also the last `progress.md` entry.
+3. `context <id> --role prototyper` from the workflow CLI: the summary and, above all, the **Agreed Scope** of `feature.md`, which names what the user can do, the cases that matter and the screens, the delta with its scenarios, the client summary, the last `progress.md` entry and the touched specs. `plan.md` does not exist yet. Do not read those files again.
 4. `DESIGN.md`, `CONTEXT.md` and `docs/design/` when present. Read their text; open a design image only when no text covers what you need, once.
-5. The application code of the affected screens and the closest existing ones: layout, components, copy, styles, tokens and asset names (images, icons, fonts).
+5. The application code of the affected screens and the closest existing ones: layout, components, copy, styles, tokens and asset names (images, icons, fonts). Search first and read by range; never read a file twice.
 
 ## Workflow
 

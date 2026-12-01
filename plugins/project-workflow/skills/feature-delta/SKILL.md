@@ -95,7 +95,7 @@ Fill `docs/features/<id>/feature.md` using `references/feature-templates.md`. Ke
 The delta is grouped by spec file and, inside each, by operation:
 
 - **Added** — new requirements. Use `check-delta --next-id PREFIX` to find the next ID and allocate consecutive IDs for the batch.
-- **Modified** — existing requirements, by ID, with their **full** new text and scenarios, plus a one-line note on what changes.
+- **Modified** — existing requirements, by ID, with a one-line note on what changes and only what changes: the new statement when it changes (otherwise none), the scenarios added or changed, under their exact current name when changed, `- Removed scenario: <name>` for each one that goes (a renamed scenario is removed and added), and one `- Unchanged scenarios: <name>; <name>` line naming the rest. Unchanged scenarios are not copied: the close keeps them. Every current scenario of the requirement is named exactly once, and `check-delta` fails otherwise.
 - **Removed** — existing requirements, by ID, with the reason.
 - **New spec** — only when the feature introduces a functional area with no spec yet: name, prefix and purpose. The file is created when the feature closes.
 
@@ -149,7 +149,7 @@ Keep it operational: about 120 lines, as the template describes. The number is a
 
 Before finishing, check:
 
-- Run `check-delta <id>` once your edits are done, to verify that it can be merged; do not rerun it after each edit. Ensure modified requirements carry their full new text. If it warns about the plan size, shorten `plan.md` in one rewrite; if it warns about a phase size, split the phase as the template describes. Never trim line by line or count lines to reach a number.
+- Run `check-delta <id>` once your edits are done, to verify that it can be merged; do not rerun it after each edit. Check that modified requirements carry only what changes. If it warns about the plan size, shorten `plan.md` in one rewrite; if it warns about a phase size, split the phase as the template describes. Never trim line by line or count lines to reach a number.
 - Every added or modified requirement has scenarios, and every scenario maps to at least one verification step in the plan.
 - The client summary matches the delta and has no technical terms.
 - A future implementer knows exactly what to build without reading this chat; a future validator can decide pass/fail from the acceptance criteria.

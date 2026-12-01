@@ -37,10 +37,10 @@ You are the implementer, not the spec writer and not the validator.
 
 1. `AGENTS.md`
 2. The selected entry from the CLI.
-3. `context <id> --role implementer` from the workflow CLI (`../feature-flow/scripts/workflow.py`): the delta, acceptance criteria, non-goals, the plan without its research, the last `progress.md` entry with earlier decisions, the touched specs with unchanged requirements as headings, and `ENVIRONMENT.md` with what this host has of it. Read a full file only when you need an omitted part.
+3. `context <id> --role implementer --phase <N>` from the workflow CLI (`../feature-flow/scripts/workflow.py`), with `N` the phase you implement (leave `--phase` out for a repair or a review adjustment): the delta, acceptance criteria, non-goals, the plan without its research, the last `progress.md` entry with earlier decisions, the touched specs with unchanged requirements as headings, and `ENVIRONMENT.md` with what this host has of it. It is the feature's documentation for this session: do not read `feature.md`, `plan.md`, `progress.md` or `feature_list.json` again, and read an omitted section only when you need it.
 4. Other specs in the feature's `areas` only when the change may affect their behavior
 5. Durable docs if present and relevant: `ARCHITECTURE.md`, `CONSTRAINTS.md`, `DESIGN.md` when the feature has UI
-6. Application files named in the plan. Locate what you need with search (`rg`, `grep`) and read only the relevant ranges; read a whole file only when it is short or you will change most of it. Do not reread a file you already read unless it changed since: work from the diff.
+6. Application files named in the plan. Locate what you need with search (`rg`, `grep`) and read only the relevant ranges: a whole file only when it is under about 200 lines or you will change most of it. Never reread a file you already read, and never reread one after editing it: the edit's result shows the change, and every read stays in the context of every later call. Read code with the read tool, not with `cat` or `sed`. Fixtures, generated files and long data files are searched, never read whole.
 
 ## Select The Feature
 
