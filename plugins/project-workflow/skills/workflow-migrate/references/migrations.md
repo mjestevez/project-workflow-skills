@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.17.0
+
+- Released: 2026-12-02
+- Changes: `ENVIRONMENT.md` has a `## Services` section for processes the checks need running (`` `docker` — check: `docker info` — start: `open -a Docker` ``); `gate --preflight` starts a stopped service with its start command, waits for its check and fails before any agent session when it stays down. The implementer runs only its phase's focused checks until the last phase, which runs the full matrix once. The first visual review reports every blocking finding; a recheck blocks only on measured findings, unfixed ones and those the repair caused.
+- Automatic: none
+- Steps: project: add `## Services` to `ENVIRONMENT.md` before `## Known Issues`, with one item per service the checks or the plans' verification commands need running (the Docker engine, a database, an emulator), each with its check command and, when it can be started without the user, its start command (done when the section exists, even empty, and `gate --preflight` passes with the services running).
+- Ask: which start command fits each service on this host when the repository does not show one.
+
 ## 0.16.4
 
 - Released: 2026-12-02
