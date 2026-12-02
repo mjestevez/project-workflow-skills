@@ -1083,7 +1083,7 @@ class BoardTest(BoardCase):
             ("planner", None, {"model": "gpt-6.2-sol", "effort": "medium"}),
             ("planner", "session-1", {"model": "gpt-6.2-sol", "effort": "medium"}),
             ("validator", None, {"model": "gpt-6-luna", "effort": "medium"}),
-            ("validator", None, {"model": "gpt-6.2-sol", "effort": "medium"}),
+            ("validator", None, {"model": "gpt-6.1-terra", "effort": "medium"}),
             ("visual", None, {"model": "gpt-6.1-terra", "effort": "medium"}),
             ("validator", None, {"model": "gpt-reserve", "effort": "medium"}),
             ("prototyper", None, {"model": "sonnet", "effort": "high"})])

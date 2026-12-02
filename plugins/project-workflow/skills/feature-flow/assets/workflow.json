@@ -285,7 +285,7 @@
       },
       "standard": {
         "codex": {
-          "model": "gpt-6.2-sol",
+          "model": "gpt-6.1-terra",
           "effort": "medium"
         },
         "claude": {
