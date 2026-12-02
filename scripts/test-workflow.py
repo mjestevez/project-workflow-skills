@@ -64,6 +64,8 @@ class WorkflowTest(unittest.TestCase):
             "# Environment\n\n## Required\n\n"
             f"- `{python}` >= 3.0 — check: `{python} --version`\n- `{python}` >= 99 — too new\n"
             "- `missing-workflow-test-tool`\n\n## Optional\n\n- `missing-optional-test-tool` — E2E in WebKit\n\n"
+            "## Services\n\n- `engine` — check: `false`\n- `database` — check: `true`\n"
+            f"- `queue` — check: `test -f {self.root}/queue.up` — start: `touch {self.root}/queue.up`\n\n"
             "## Known Issues\n\n- `init.sh` needs LF endings.\n", encoding="utf-8")
         env = {**os.environ, "PATH": f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}",
                "PROJECT_WORKFLOW_REQUIRED_TOOLS": "ignored-when-environment-exists"}
@@ -75,11 +77,18 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual([item["tool"] for item in host["present"]], [python])
         self.assertEqual(host["optional_missing"], ["missing-optional-test-tool"])
         self.assertNotIn("ignored-when-environment-exists", result["details"])
+        # A required service that is not running stops the preflight before any agent starts.
+        self.assertEqual([item["service"] for item in host["services_down"]], ["engine"])
+        self.assertIn("Servicios parados: engine (`false` falla)", result["details"])
+        # A stopped service with a start command is started by the preflight, which waits for its check.
+        self.assertEqual(host["services_started"], ["queue"])
+        self.assertTrue((self.root / "queue.up").is_file())
         self.plan()
         context = subprocess.run([sys.executable, str(CLI), "--root", str(self.root), "context", "example",
                                   "--role", "implementer"], capture_output=True, encoding="utf-8", check=True, env=env).stdout
         self.assertIn("init.sh` needs LF endings", context)
         self.assertIn("- Optional missing: missing-optional-test-tool", context)
+        self.assertIn("- Services down: engine", context)
 
     def test_gate_reuses_evidence_for_the_same_code_tree(self):
         env = {**os.environ, "PROJECT_WORKFLOW_REQUIRED_TOOLS": ""}

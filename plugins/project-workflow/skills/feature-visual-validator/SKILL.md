@@ -63,13 +63,15 @@ Go through these checks for every screen and state:
 
 A finding names its screen, state, what is wrong, where, and how to fix it. It is **blocking** when it fails one of these checks: a fixed element missing or moved, overlapping or clipped content, illegible text, a missing or unreachable state, or an unfinished screen. Anything else (a spacing you would tune, a color you would prefer, a difference the notes or the plan justify) is a **suggestion**: list it, but it never fails the review.
 
+The first review is the complete one: go through every check on every capture before you return, and report every blocking finding you see at once, so one repair fixes them all. A later round must not find what this one could have.
+
 ### 4. Verdict
 
 `accept` when there is no blocking finding; otherwise `polish`. `block` only when you cannot capture or compare.
 
 ## Recheck After A Repair
 
-When the task lists the findings of the last visual review and the files the repair changed, run the dump command again (for the frames with findings when it takes a filter) and look again only at the screens and states with findings, those the changed files affect and those any user feedback in the task names. Keep the other dumps, captures and their results from `visual-review.md`, check the new ones and return the whole record for this round, with one `- Verdict:` line; summarize earlier rounds under `## Earlier Rounds`, one plain line each (`Round N — polish: <findings>`), never as `- Verdict:` lines. Do not rerun the code checks: the standard gate already ran on this code. When the findings are none and there is no user feedback, the visual review has not run in this stage yet: do the full review.
+When the task lists the findings of the last visual review and the files the repair changed, run the dump command again (for the frames with findings when it takes a filter) and look again only at the screens and states with findings, those the changed files affect and those any user feedback in the task names. Keep the other dumps, captures and their results from `visual-review.md`, check the new ones and return the whole record for this round, with one `- Verdict:` line; summarize earlier rounds under `## Earlier Rounds`, one plain line each (`Round N — polish: <findings>`), never as `- Verdict:` lines. Do not rerun the code checks: the standard gate already ran on this code. In a recheck, a finding is blocking only when `check-visual` measures it, when it is one of the last round's findings still unfixed, or when the repair's changes caused it; anything else you notice now was there before and goes to the suggestions. When the findings are none and there is no user feedback, the visual review has not run in this stage yet: do the full review.
 
 ## Output Summary
 

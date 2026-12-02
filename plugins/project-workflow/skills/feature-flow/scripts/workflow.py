@@ -10,6 +10,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import date
 from pathlib import Path
 
@@ -17,10 +18,11 @@ BACKGROUND_FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 FEATURES = Path("docs/features")
 INDEX = FEATURES / "feature_list.json"
 ENVIRONMENT = Path("ENVIRONMENT.md")
-ENVIRONMENT_SECTIONS = {"required": {"required", "obligatorio"}, "optional": {"optional", "opcional"}}
+ENVIRONMENT_SECTIONS = {"required": {"required", "obligatorio"}, "optional": {"optional", "opcional"},
+                        "services": {"services", "servicios"}}
 ENVIRONMENT_SKELETON = ("# Environment\n\nTools the checks need on every host. The preflight (`gate --preflight`) "
                         "resolves them on each host; keep host-specific paths out.\n\n## Required\n\n"
-                        "## Optional\n\n## Known Issues\n")
+                        "## Optional\n\n## Services\n\n## Known Issues\n")
 # The project records the skills version it is migrated to; migrations.md lists what each version changes.
 PROJECT_VERSION = Path(".project-workflow.json")
 MIGRATIONS = Path(__file__).resolve().parents[2] / "workflow-migrate" / "references" / "migrations.md"
@@ -839,7 +841,8 @@ def environment_context():
     lines = [read_text(safe_path(ENVIRONMENT)) or "ENVIRONMENT.md: missing", "", "## This host",
              f"- Present: {', '.join(map(describe, host['present'])) or 'none'}",
              f"- Required but missing or old: {', '.join([*host['missing'], *(describe(item) for item in host['outdated'])]) or 'none'}",
-             f"- Optional missing: {', '.join(host['optional_missing']) or 'none'}"]
+             f"- Optional missing: {', '.join(host['optional_missing']) or 'none'}",
+             f"- Services down: {', '.join(item['service'] for item in host['services_down']) or 'none'}"]
     return "\n".join(lines).strip()
 
 
@@ -1238,8 +1241,11 @@ def environment_tools(text):
             if not code:
                 continue
             minimum = re.search(r"(?:>=|≥)\s*v?(\d+(?:\.\d+)*)", item)
+            check = re.search(r"check:\s*`([^`]+)`", item)
+            start = re.search(r"start:\s*`([^`]+)`", item)
             tools[kind].append({"tool": code[0], "minimum": minimum[1] if minimum else None,
-                                "check": code[1] if len(code) > 1 else f"{code[0]} --version"})
+                                "check": check[1] if check else code[1] if len(code) > 1 else f"{code[0]} --version",
+                                "start": start[1] if start else None})
     return tools
 
 
@@ -1255,7 +1261,41 @@ def tool_version(check):
     return found[0] if found else None
 
 
-def environment():
+SERVICE_WAIT = 120
+
+
+def start_service(item):
+    """Start a stopped service with its `start:` command and wait until its check passes."""
+    command = item["start"].split()
+    path = resolved_tool(command[0])
+    if not path:
+        return False
+    try:
+        subprocess.run([path, *command[1:]], capture_output=True, timeout=60, creationflags=BACKGROUND_FLAGS)
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+    deadline = time.time() + SERVICE_WAIT
+    while time.time() < deadline:
+        if service_running(item["check"]):
+            return True
+        time.sleep(3)
+    return False
+
+
+def service_running(check):
+    """Whether a service's check command (`docker info`) exits with 0 on this host."""
+    command = check.split()
+    path = resolved_tool(command[0])
+    if not path:
+        return False
+    try:
+        return subprocess.run([path, *command[1:]], capture_output=True, timeout=20,
+                              creationflags=BACKGROUND_FLAGS).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
+def environment(start=False):
     """This host against ENVIRONMENT.md: what is present, what is missing and what is required but missing or old."""
     text = read_text(safe_path(ENVIRONMENT))
     if text is None:
@@ -1265,7 +1305,15 @@ def environment():
     else:
         tools = environment_tools(text)
     host = {"source": str(ENVIRONMENT) if text is not None else "PROJECT_WORKFLOW_REQUIRED_TOOLS",
-            "present": [], "missing": [], "outdated": [], "optional_missing": []}
+            "present": [], "missing": [], "outdated": [], "optional_missing": [], "services_down": []}
+    for item in tools.pop("services", []):
+        # A service is a running process the checks need, such as the Docker engine: its check must succeed.
+        if service_running(item["check"]):
+            continue
+        if start and item["start"] and start_service(item):
+            host.setdefault("services_started", []).append(item["tool"])
+            continue
+        host["services_down"].append({"service": item["tool"], "check": item["check"]})
     for kind, items in tools.items():
         for item in items:
             path = resolved_tool(item["tool"].split()[0])
@@ -1317,12 +1365,15 @@ def gate(args):
     """Run ./init.sh once per code tree; later calls on the same tree reuse the recorded result."""
     script = Path("init.sh")
     if args.preflight:
-        host = environment()
+        host = environment(start=True)
         missing = [*host["missing"], *(f"{item['tool']} {item['version']} (requiere {item['minimum']})" for item in host["outdated"])]
         if script.is_file() and not gate_bash():
             missing.append("Bash (Git Bash o WSL operativo)")
-        return {"passed": not missing, "environment": host,
-                "details": "Herramientas requeridas ausentes o antiguas: " + ", ".join(missing) if missing else ""}
+        down = [f"{item['service']} (`{item['check']}` falla)" for item in host["services_down"]]
+        details = "; ".join(part for part in (
+            "Herramientas requeridas ausentes o antiguas: " + ", ".join(missing) if missing else "",
+            "Servicios parados: " + ", ".join(down) + ". Arráncalos y reintenta" if down else "") if part)
+        return {"passed": not missing and not down, "environment": host, "details": details}
     tree = code_tree()
     store = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) / "workflow-gate" / f"{tree}.json"
     if not args.fresh and store.is_file():
