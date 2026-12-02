@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.16.3
+
+- Released: 2026-12-02
+- Changes: the `standard` model profile, the default of roles and steps that name none, runs Codex on `gpt-6.1-terra` instead of `gpt-6.2-sol`; the `strong` profile of the plan step keeps `gpt-6.2-sol` and `opus`. Nothing changes in projects.
+- Automatic: none
+- Steps: none
+- Ask: none
+
 ## 0.16.2
 
 - Released: 2026-12-02
