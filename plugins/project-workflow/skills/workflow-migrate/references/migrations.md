@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.16.4
+
+- Released: 2026-12-02
+- Changes: the implementer finishes and verifies a phase left unfinished or unverified instead of asking, starts the installed services its checks need (Docker, containers, database, API) instead of blocking, and every role returns `blocked` only for a choice its skill, the delta and the plan leave open or for something only the user can provide. Nothing changes in projects.
+- Automatic: none
+- Steps: none
+- Ask: none
+
 ## 0.16.3
 
 - Released: 2026-12-02
