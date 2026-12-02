@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.16.2
+
+- Released: 2026-12-02
+- Changes: the plan of a visual feature names the project's screen dump command, or plans its creation in the first phase that builds a screen, and `check-delta` warns when neither the plan nor `ENVIRONMENT.md` mentions it; the board stops an implementer, validator or visual validator step whose `feature.md` no longer matches the approved revision; the read guard no longer applies its line limit to binary files.
+- Automatic: none
+- Steps: in a visual project whose screen dump command exists but is not in `ENVIRONMENT.md`, add it there under the words "screen dump" (done when `check-delta` of an open visual feature gives no screen dump warning).
+- Ask: none
+
 ## 0.16.1
 
 - Released: 2026-12-01
