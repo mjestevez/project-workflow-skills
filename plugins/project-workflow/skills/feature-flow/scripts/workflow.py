@@ -435,6 +435,11 @@ def check_delta(args):
     result = {"revision": fingerprint, "specs": {name: list(changes) for name, (_, _, _, changes) in reviewed.items()}}
     plan = read_text(safe_path(feature_path(args.id) / "plan.md")) or ""
     warnings = phase_warnings(plan)
+    entry = load_index().get(args.id) or {}
+    dump = re.compile(r"screen dump|volcado de pantallas|comando de volcado", re.I)
+    if entry.get("visual") and plan and not dump.search(plan) and not dump.search(read_text(safe_path(ENVIRONMENT)) or ""):
+        warnings.append("This visual feature's plan names no screen dump command and ENVIRONMENT.md records none: add "
+                        "creating it to the first phase that builds a screen (see visual-review.md, Screen dumps)")
     lines = len(plan.splitlines())
     if lines > PLAN_LINES_WARN:
         warnings.insert(0, f"plan.md has {lines} lines; every role reads it, aim for about {PLAN_LINES}. Shorten it in "

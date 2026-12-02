@@ -38,6 +38,15 @@ def settings():
     return value if isinstance(value, dict) else {}
 
 
+def binary(path):
+    """Images and other binary files: the line limit does not apply to them."""
+    try:
+        with open(path, "rb") as handle:
+            return b"\0" in handle.read(8192)
+    except OSError:
+        return False
+
+
 def line_count(path):
     with open(path, "rb") as handle:
         return sum(1 for _ in handle)
@@ -93,7 +102,7 @@ class Guard:
         """The reason to block reading `count` lines of `path` from `start` (None: to the end), or None."""
         if self.patterns and denied(path, self.patterns):
             return f"This role may not read {path.name}: files like it ({', '.join(self.patterns)}) are not part of its job."
-        if not self.limit:
+        if not self.limit or binary(path):
             return None
         try:
             lines = line_count(path)

@@ -98,7 +98,7 @@ class WorkflowTest(unittest.TestCase):
 
     def plan(self):
         (self.folder / "feature.md").write_text(DELTA, encoding="utf-8")
-        (self.folder / "plan.md").write_text("# Plan\n", encoding="utf-8")
+        (self.folder / "plan.md").write_text("# Plan\n\n- Screen dump: `scripts/dump.sh`\n", encoding="utf-8")
 
     def prototype(self):
         (self.folder / "prototype").mkdir(exist_ok=True)
@@ -296,12 +296,24 @@ class WorkflowTest(unittest.TestCase):
         tasks = "".join(f"- [ ] Task {n}\n" for n in range(7))
         phases = "".join(f"### Phase {n} — Part\n\n- [ ] Task\n\n" for n in range(2, 6))
         (self.folder / "plan.md").write_text(
-            f"# Plan\n\n## Implementation Phases\n\n### Phase 1 — Backend and web\n\n{tasks}\n{phases}"
+            f"# Plan\n\nScreen dump: `scripts/dump.sh`.\n\n## Implementation Phases\n\n### Phase 1 — Backend and web\n\n{tasks}\n{phases}"
             "## Verification Plan\n\n- `./init.sh`\n", encoding="utf-8")
         warnings = self.run_cli("check-delta", "example")["warnings"]
         self.assertEqual(len(warnings), 2, warnings)
         self.assertIn("Phase 1 — Backend and web has 7 tasks", warnings[0])
         self.assertIn("5 phases", warnings[1])
+
+    def test_check_delta_asks_a_visual_plan_for_the_screen_dump_command(self):
+        self.plan()
+        (self.folder / "plan.md").write_text("# Plan\n\n## Visual Design Impact\n\n- Screens: inicio\n", encoding="utf-8")
+        self.assertIn("names no screen dump command", self.run_cli("check-delta", "example")["warnings"][0])
+        (self.root / "ENVIRONMENT.md").write_text("# Environment\n\n- Screen dump: `scripts/dump.sh`\n", encoding="utf-8")
+        self.assertNotIn("warnings", self.run_cli("check-delta", "example"))
+        (self.root / "ENVIRONMENT.md").unlink()
+        items = self.index()
+        items[0]["visual"] = False
+        self.index(items)
+        self.assertNotIn("warnings", self.run_cli("check-delta", "example"))
 
     def test_migrate_lists_pending_versions_applies_and_records(self):
         self.plan()

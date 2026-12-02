@@ -576,14 +576,30 @@
               "blocks": true
             }
           },
-          "next": "validate"
+          "next": "validate",
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          }
         },
         "phase": {
           "next": "implement-phase",
           "count": "phases",
           "max": 6,
           "limit": "La implementación pasó de {max} fases",
-          "blocks": true
+          "blocks": true,
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          }
         },
         "replan": {
           "next": "replan",
@@ -619,14 +635,30 @@
               "blocks": true
             }
           },
-          "next": "validate"
+          "next": "validate",
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          }
         },
         "phase": {
           "next": "implement-phase",
           "count": "phases",
           "max": 6,
           "limit": "La implementación pasó de {max} fases",
-          "blocks": true
+          "blocks": true,
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          }
         },
         "replan": {
           "next": "replan",
@@ -718,14 +750,30 @@
               "blocks": true
             }
           },
-          "next": "validate"
+          "next": "validate",
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          }
         },
         "phase": {
           "next": "implement-phase",
           "count": "phases",
           "max": 6,
           "limit": "La implementación pasó de {max} fases",
-          "blocks": true
+          "blocks": true,
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          }
         },
         "replan": {
           "next": "replan",
@@ -763,7 +811,15 @@
               "blocks": true
             }
           },
-          "next": "revalidate"
+          "next": "revalidate",
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          }
         },
         "replan": {
           "next": "replan-repair",
@@ -798,6 +854,14 @@
               "plan",
               "build"
             ]
+          },
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
           }
         },
         "revise": {
@@ -807,7 +871,15 @@
           "count": "repairs",
           "max": 3,
           "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
-          "blocks": true
+          "blocks": true,
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          }
         },
         "block": {
           "block": true
@@ -827,7 +899,15 @@
             "result",
             "plan",
             "build"
-          ]
+          ],
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          }
         },
         "polish": {
           "write": "{folder}/visual-review.md",
@@ -848,6 +928,14 @@
               "build"
             ],
             "reason": "La revisión visual sigue con hallazgos bloqueantes tras 3 arreglos"
+          },
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
           }
         },
         "block": {
@@ -877,6 +965,14 @@
               "plan",
               "build"
             ]
+          },
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
           }
         },
         "revise": {
@@ -886,7 +982,15 @@
           "count": "repairs",
           "max": 3,
           "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
-          "blocks": true
+          "blocks": true,
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          }
         },
         "block": {
           "block": true
@@ -915,7 +1019,15 @@
               "blocks": true
             }
           },
-          "next": "revalidate-adjust"
+          "next": "revalidate-adjust",
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          }
         },
         "replan": {
           "next": "replan-repair",
@@ -951,6 +1063,14 @@
               "plan",
               "build"
             ]
+          },
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
           }
         },
         "revise": {
@@ -960,7 +1080,15 @@
           "count": "repairs",
           "max": 3,
           "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
-          "blocks": true
+          "blocks": true,
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          }
         },
         "block": {
           "block": true
@@ -994,7 +1122,15 @@
             "result",
             "plan",
             "build"
-          ]
+          ],
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          }
         },
         "revise": {
           "keep": "code_findings",
@@ -1003,7 +1139,15 @@
           "count": "repairs",
           "max": 3,
           "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
-          "blocks": true
+          "blocks": true,
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          }
         },
         "block": {
           "block": true
@@ -1024,7 +1168,15 @@
             "result",
             "plan",
             "build"
-          ]
+          ],
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          }
         },
         "polish": {
           "write": "{folder}/visual-review.md",
@@ -1045,6 +1197,14 @@
               "build"
             ],
             "reason": "La revisión visual sigue con hallazgos bloqueantes tras 3 arreglos"
+          },
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
           }
         },
         "block": {
@@ -1076,7 +1236,15 @@
               "blocks": true
             }
           },
-          "next": "revalidate"
+          "next": "revalidate",
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          }
         },
         "replan": {
           "next": "replan-repair",
@@ -1114,7 +1282,15 @@
               "blocks": true
             }
           },
-          "next": "validate"
+          "next": "validate",
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          }
         },
         "replan": {
           "next": "replan",
@@ -1152,7 +1328,15 @@
               "blocks": true
             }
           },
-          "next": "recheck-visual"
+          "next": "recheck-visual",
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          }
         },
         "logic": {
           "subject": true,
@@ -1170,7 +1354,15 @@
               "blocks": true
             }
           },
-          "next": "revalidate"
+          "next": "revalidate",
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          }
         },
         "replan": {
           "next": "replan-repair",

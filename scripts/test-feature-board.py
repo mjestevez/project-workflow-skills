@@ -1321,7 +1321,7 @@ class BoardTest(BoardCase):
 class VisualFlowTest(BoardCase):
     """A visual feature: the prototype beside the plan, and two validators whose verdicts route the repairs."""
 
-    def run_visual(self, look, prototype=True, init=None, builds=(), interrupt_visual=False):
+    def run_visual(self, look, prototype=True, init=None, builds=(), interrupt_visual=False, tamper=False):
         self.denied = {}
         self.write_index([entry("example", visual=True), entry("other"), entry("later", depends_on=["example"])])
         if init is not None:
@@ -1366,6 +1366,10 @@ class VisualFlowTest(BoardCase):
             elif role == "implementer":
                 rounds["implementer"] += 1
                 (path / "app.txt").write_text(f"round {rounds['implementer']}", encoding="utf-8")
+                if tamper:
+                    # Ticking an acceptance criterion changes the approved contract.
+                    with (folder / "feature.md").open("a", encoding="utf-8") as contract:
+                        contract.write("\n- [x] Done\n")
                 status(path, "implemented")
                 outcome = builds.pop(0) if builds else outcome
             elif role == "validator":
@@ -1522,6 +1526,13 @@ class VisualFlowTest(BoardCase):
         self.assertEqual((state.get("error"), state["stage"]), (None, "implementation"))
         self.assertEqual(state["history"][-1]["reason"], "La revisión visual sigue con hallazgos bloqueantes tras 3 arreglos")
         self.assertIn("Veredicto: polish", state["summary"])
+
+    def test_an_implementer_that_edits_the_approved_contract_is_stopped_at_once(self):
+        calls = self.run_visual(["accept"], tamper=True)
+        self.act("start")
+        state = self.act("approve")
+        self.assertIn("feature.md changed after the user approved it", state["error"])
+        self.assertNotIn("validator", [role for role, _ in calls])
 
     def test_a_visual_feature_needs_its_prototype_at_the_gate(self):
         self.run_visual([], prototype=False)
@@ -2123,6 +2134,9 @@ class ReadGuardTest(unittest.TestCase):
         self.assertEqual(self.guard("view_image", {"path": "shot.png"})[0], 2)
         self.config = {"max_lines": 250}
         self.assertEqual(self.guard("Read", {"file_path": "shot.png"})[0], 0)
+        # Lines mean nothing in an image: a role that may read images reads them whole.
+        (self.root / "big.png").write_bytes(b"\x89PNG\r\n\x1a\n\0" + b"\n" * 600)
+        self.assertEqual(self.guard("Read", {"file_path": "big.png"})[0], 0)
 
     def test_each_executor_runs_the_guard_before_its_tools(self):
         result = {"stage": "done", "summary": "", "subject": ""}

@@ -2,7 +2,7 @@
   "skills": [
     {
       "name": "feature-board",
-      "version": "c6a0f5e4869d1680b91ac775bf9fb8c62a52b53484e408590cf623acb3bce9d6",
+      "version": "88e0f9036bac8f568c21c39e4f9ceecd21fcbc16d26ba38317d7a43c79d4ba0a",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
