@@ -107,7 +107,7 @@
       "docs/"
     ]
   },
-  "rules": "If a user decision is needed, return outcome blocked with the question in Spanish in details.",
+  "rules": "If a user decision is needed, return outcome blocked with the question in Spanish in details. A user decision is only a choice your skill, the delta and the plan leave open, or something only the user can provide (a tool to install, credentials, access); never block to ask whether to continue, to confirm a step your skill already settles or to finish unverified work.",
   "close": {
     "record": {
       "file": "{folder}/progress.md",

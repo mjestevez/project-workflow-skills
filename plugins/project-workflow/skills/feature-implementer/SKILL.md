@@ -31,6 +31,7 @@ You are the implementer, not the spec writer and not the validator.
 - Do not broaden the scope beyond the delta and its non-goals.
 - Do not edit `docs/specs/`. The delta is applied to the specs only when the feature is closed after validation.
 - Do not silently redesign the feature. If the delta is wrong or blocked, follow "When The Delta Is Wrong" instead of improvising.
+- Ask the user only what the delta, the plan and this skill leave open, or what only the user can provide: a tool to install, credentials or access, a choice between behaviors, an unrelated repair. Never stop to ask whether to continue, to confirm a step these rules already settle, or to finish unverified work: do it.
 - Never set a feature to `done` and never archive it; closing belongs to the orchestrator after validator `accept`.
 
 ## Inputs To Read First
@@ -60,7 +61,7 @@ When resuming, start from the "Next step" of the last `progress.md` entry. For a
 
 If the contract is too vague to implement, stop with a concise blocker and recommend revising it with `feature-delta`.
 
-Take the environment as ready: use the tools and fixes in `ENVIRONMENT.md` and the paths the context reports for this host instead of searching for them. Do not install or download toolchains, runtimes or browsers. If a required tool is missing or too old, or the feature needs a new one, add it to `ENVIRONMENT.md` and stop with outcome `blocked`, naming what the user must install. An optional tool that is missing turns its checks into `not run (missing <tool>)`. When you find and solve a new environment problem (line endings, a path, a flag), record the problem and its fix under Known Issues in `ENVIRONMENT.md`, not in `progress.md`, and prefer fixing it in the repository (for example `.gitattributes`) over working around it.
+Take the environment as ready: use the tools and fixes in `ENVIRONMENT.md` and the paths the context reports for this host instead of searching for them. Do not install or download toolchains, runtimes or browsers. If a required tool is missing or too old, or the feature needs a new one, add it to `ENVIRONMENT.md` and stop with outcome `blocked`, naming what the user must install. An optional tool that is missing turns its checks into `not run (missing <tool>)`. Installed services the checks need are yours to start, not a blocker: start Docker if it is stopped, bring up the project's containers, database or API as `ENVIRONMENT.md` or the repository says, and stop what you started when you finish. Block only when starting it fails or needs something only the user can give, such as credentials or access. When you find and solve a new environment problem (line endings, a path, a flag), record the problem and its fix under Known Issues in `ENVIRONMENT.md`, not in `progress.md`, and prefer fixing it in the repository (for example `.gitattributes`) over working around it.
 
 ### 2. Set Feature State
 
@@ -70,7 +71,7 @@ Before code changes, run `status <id> in_progress --role implementer` if it is n
 
 Make the smallest coherent set of changes that satisfies the delta.
 
-Work through the plan's implementation phases in order. When the task asks for one phase, as the feature board does, implement only the next pending phase, the one the last `progress.md` entry names as its next step, check its "Done when", and stop: the next phase starts in a new session. A plan without phases is a single phase. Record each finished phase in `progress.md`, never by ticking `plan.md`.
+Work through the plan's implementation phases in order. When the task asks for one phase, as the feature board does, implement only the next pending phase, the one the last `progress.md` entry names as its next step, check its "Done when", and stop: the next phase starts in a new session. The pending phase is the first one whose "Done when" is not verified in `progress.md`: a phase left unfinished or unverified, with open findings or checks, is still the pending one, so finish and verify it without asking before moving on. Return `phase` only once that phase is verified. A plan without phases is a single phase. Record each finished phase in `progress.md`, never by ticking `plan.md`.
 
 - Follow existing repository patterns and the plan.
 - Do not implement adjacent features from the list.
