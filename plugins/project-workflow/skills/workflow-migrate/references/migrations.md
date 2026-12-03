@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.18.0
+
+- Released: 2026-12-03
+- Changes: only the visual validator opens images, and only a few captures to check contrast; the finish is judged by the user, who tries the real app in the final review. `ENVIRONMENT.md` has a `## Try` section with one line per way to start the app (`` `web` — run: `npm run dev` — open: `http://localhost:5173` ``), `workflow.py try <id>` lists them, `check-delta` warns on a visual feature without one, and the board shows a *Probar* button per entry instead of the *Capturas* tab. On the board the implementer, planner and prototyper may no longer read images.
+- Automatic: none
+- Steps: project with a visual interface: add `## Try` to `ENVIRONMENT.md` before `## Known Issues`, with one item per platform whose run command starts the app from the repository root without input (a dev server with its URL under `open:`, or a script that builds, boots the simulator or emulator, installs and launches the app) (done when the section lists at least one entry and `workflow.py try <id>` returns it). Project without one: add the empty section (done when it exists).
+- Ask: which run command fits each platform when the repository does not show how to start the app.
+
 ## 0.17.1
 
 - Released: 2026-12-03
