@@ -6,7 +6,7 @@ export const descriptions = {
   'feature-prototyper': 'Build a small interactive HTML prototype of only the screens and states one feature adds or changes, with the app\'s own assets and element ids shared with the implementation, for the user\'s approval before implementation.',
   'feature-propose': 'Register a draft feature, split an existing draft, or derive the initial MVP backlog.',
   'feature-validator': 'Independently review an implemented feature against its delta and existing specs, and return accept, revise or block.',
-  'feature-visual-validator': 'Independently check that an implemented feature\'s real screens keep the approved prototype\'s structure, read well and look finished, and return accept or polish.',
+  'feature-visual-validator': 'Independently check that an implemented feature\'s real screens keep the approved prototype\'s structure and read well, measured from element dumps with captures only for contrast, and return accept or polish.',
   'harness-starter': 'Prepare a new or existing repository for spec-driven agent work with startup checks, agent instructions and initial specs.',
   'workflow-migrate': 'Adapt a project and its open features to the installed Project Workflow version after an upgrade.',
   'spec-baseline': 'Create or complete living functional specs for a project from discovery documents or existing code.',

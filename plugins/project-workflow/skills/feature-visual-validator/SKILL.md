@@ -1,6 +1,6 @@
 ---
 name: feature-visual-validator
-description: Independently check that an implemented feature's real screens keep the approved prototype's structure, read well and look finished, and return accept or polish.
+description: Independently check that an implemented feature's real screens keep the approved prototype's structure and read well, measured from element dumps with captures only for contrast, and return accept or polish.
 ---
 
 # Feature Visual Validator
@@ -17,7 +17,7 @@ Use a synchronous dialog for workflow questions that need a user decision: `requ
 
 Resolve project files from the target repository and references from the installed skill. Resolve ../<skill>/ from the packaged sibling skills. Pass absolute project and skill paths when delegating. Clarify an ambiguous target before writing. In generated project instructions, refer to installed skills by name or resolved path.
 
-Use this skill after implementation for a feature whose index entry has `visual: true`, beside `feature-validator`, which judges the code. You judge only what the user sees: whether the screens keep the structure of the approved prototype and whether they look finished and right. The prototype is an interactive HTML page whose fixed elements carry `data-id`s that the app uses as accessibility identifiers (`data-testid` on web): compare structure through those ids and measured frames, and look at images only for the finish. Never render or capture the prototype, and never compare images one to one.
+Use this skill after implementation for a feature whose index entry has `visual: true`, beside `feature-validator`, which judges the code. You judge only what the user sees: whether the screens keep the structure of the approved prototype and whether they read well. The prototype is an interactive HTML page whose fixed elements carry `data-id`s that the app uses as accessibility identifiers (`data-testid` on web): compare structure through those ids and measured frames, and look at captures only for contrast. Never render or capture the prototype, and never compare images one to one. The finish (whether it looks like the rest of the app) is not yours: the user judges it by trying the app in the final review.
 
 All paths are relative to the repository root.
 
@@ -32,9 +32,9 @@ All paths are relative to the repository root.
 1. `AGENTS.md`
 2. The selected entry from `select validator <id>` of the workflow CLI (`../feature-flow/scripts/workflow.py`; commands in [cli.md](../feature-flow/references/cli.md), do not run `--help`).
 3. `context <id> --role visual` from the workflow CLI: the prototype as a text outline (its frames, `data-screen`/`data-state`, the `data-id`s of each one with their copy and images, and its notes in full, which say what is fixed and what is indicative; do not read `prototype.html` itself), the agreed scope, client summary and acceptance criteria of `feature.md`, the Visual Design Impact and Evidence To Capture of `plan.md`, and the last `progress.md` entry with the run command, route and setup. Do not read those files again, and do not read application code: run the app as `progress.md` says, and search the code only for a launch argument or fixture name it does not give.
-4. `DESIGN.md`, and one existing screen of the app close to the new ones, for comparison.
+4. `DESIGN.md`, only for its color tokens when you name the fix of a contrast finding.
 
-If the prototype is missing, return `block`. An older prototype with rendered images and no `data-id`s: compare its structure from its notes and those images, looked at once each, and measure integrity from the dumps as below.
+If the prototype is missing, return `block`. An older prototype with rendered images and no `data-id`s: compare its structure from its notes only, without opening its images, and measure integrity from the dumps as below.
 
 ## Workflow
 
@@ -48,7 +48,7 @@ Do not reach screens by hand: no debugger attached to the app, no scripted taps 
 
 Run `check-visual <id> --stage implementation`. Its `findings` are the measured part of the review, already compared with the prototype: frames without a dump, `data-id`s missing or out of order, screens without a stress dump, and elements that overlap, leave the screen or are truncated. Each one is a blocking finding; do not measure the dumps again by hand. Read a dump only to locate a finding or to check copy and touch targets the CLI does not cover.
 
-Then look at the captures only for what cannot be measured, the finish: at most eight (the main state of each changed screen and its stress capture), each once, never the prototype's assets or the captures of an earlier round.
+Then look at the captures only for contrast, the one thing the dumps cannot measure: at most eight (the main state of each changed screen and its stress capture), each once, never the prototype's assets or the captures of an earlier round. Judge only whether text, icons and controls stand out from what is behind them; do not review layout, style or finish in them.
 
 ### 3. Check
 
@@ -56,13 +56,12 @@ Go through these checks for every screen and state:
 
 1. **Structure**: from `check-visual` findings and the copy in the dumps, the elements the prototype fixes are there, in the same order and with the same hierarchy and copy. Spacing, sizes and details the notes call indicative are not compared.
 2. **Integrity**: from `check-visual` findings, nothing overlaps, is clipped, overflows or leaves the screen, including in the stress dumps.
-3. **Legibility**: text is readable, with enough contrast and size.
+3. **Legibility**: from the dumps, no text is truncated; from the captures, text and controls have enough contrast (WCAG AA: 4.5:1 for normal text, 3:1 for large text, icons and control borders).
 4. **Coverage**: every frame of the prototype and every state the acceptance criteria name exists and can be reached.
-5. **Finish**, the only check made by looking at the captures: the screens look like the rest of the app and `DESIGN.md`: their tokens, components, alignment and spacing rhythm, and nothing unfinished such as an undrawn state left with the platform's default style, placeholder or debug text, a missing asset or misaligned elements.
 
-A finding names its screen, state, what is wrong, where, and how to fix it. It is **blocking** when it fails one of these checks: a fixed element missing or moved, overlapping or clipped content, illegible text, a missing or unreachable state, or an unfinished screen. Anything else (a spacing you would tune, a color you would prefer, a difference the notes or the plan justify) is a **suggestion**: list it, but it never fails the review.
+A finding names its screen, state, what is wrong, where, and how to fix it. It is **blocking** when it fails one of these checks: a fixed element missing or moved, overlapping or clipped content, illegible text, or a missing or unreachable state. Anything else (a spacing you would tune, a color you would prefer, a difference the notes or the plan justify, anything about the finish you happen to notice) is a **suggestion**: list it, but it never fails the review.
 
-The first review is the complete one: go through every check on every capture before you return, and report every blocking finding you see at once, so one repair fixes them all. A later round must not find what this one could have.
+The first review is the complete one: go through every check on every dump and capture before you return, and report every blocking finding you see at once, so one repair fixes them all. A later round must not find what this one could have.
 
 ### 4. Verdict
 

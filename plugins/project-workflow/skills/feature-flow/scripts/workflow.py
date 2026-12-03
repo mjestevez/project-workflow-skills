@@ -23,7 +23,9 @@ ENVIRONMENT_SECTIONS = {"required": {"required", "obligatorio"}, "optional": {"o
                         "services": {"services", "servicios"}}
 ENVIRONMENT_SKELETON = ("# Environment\n\nTools the checks need on every host. The preflight (`gate --preflight`) "
                         "resolves them on each host; keep host-specific paths out.\n\n## Required\n\n"
-                        "## Optional\n\n## Services\n\n## Known Issues\n")
+                        "## Optional\n\n## Services\n\n## Try\n\n## Known Issues\n")
+# How the user tries the app by hand in the final review: `name` — run: `command` — open: `url`.
+TRY_SECTIONS = {"try", "probar"}
 # The project records the skills version it is migrated to; migrations.md lists what each version changes.
 PROJECT_VERSION = Path(".project-workflow.json")
 MIGRATIONS = Path(__file__).resolve().parents[2] / "workflow-migrate" / "references" / "migrations.md"
@@ -35,7 +37,7 @@ IMAGES = {".png", ".jpg", ".jpeg", ".webp"}
 # and a page bigger than this costs the implementer and the visual validator too much context to read.
 PROTOTYPE_SCREENS = 6
 PROTOTYPE_BYTES = 60_000
-# The visual validator measures from element dumps and looks at a few captures for the finish.
+# The visual validator measures from element dumps and looks at a few captures only for contrast.
 REVIEW_CAPTURES = 8
 FRAME = re.compile(r"""<[a-z][^>]*\bdata-screen=["']([^"']+)["'][^>]*>""", re.I)
 STATE = re.compile(r"""\bdata-state=["']([^"']+)["']""", re.I)
@@ -443,6 +445,10 @@ def check_delta(args):
     if entry.get("visual") and plan and not dump.search(plan) and not dump.search(read_text(safe_path(ENVIRONMENT)) or ""):
         warnings.append("This visual feature's plan names no screen dump command and ENVIRONMENT.md records none: add "
                         "creating it to the first phase that builds a screen (see visual-review.md, Screen dumps)")
+    if entry.get("visual") and plan and not try_targets(read_text(safe_path(ENVIRONMENT))) \
+            and not re.search(r"## (?:Try|Probar)\b", plan):
+        warnings.append("This visual feature has no way to try it by hand: ENVIRONMENT.md lists nothing under ## Try. "
+                        "Add to a phase recording its run command under ## Try (see visual-review.md, Trying the app)")
     lines = len(plan.splitlines())
     if lines > PLAN_LINES_WARN:
         warnings.insert(0, f"plan.md has {lines} lines; every role reads it, aim for about {PLAN_LINES}. Shorten it in "
@@ -592,8 +598,30 @@ def check_visual(args):
               "findings": findings}
     if len(shots) > REVIEW_CAPTURES:
         result["warnings"] = [f"The visual review has {len(shots)} captures; measure from the screen dumps and "
-                              f"capture only the finish, at most {REVIEW_CAPTURES}"]
+                              f"look at captures only for contrast, at most {REVIEW_CAPTURES}"]
     return result
+
+
+def try_targets(text):
+    """The ways to try the app by hand listed under `## Try` in ENVIRONMENT.md: a name, a run command, a URL to open."""
+    targets = []
+    for title, _, body, end in sections(text or "", 2):
+        if title.casefold() not in TRY_SECTIONS:
+            continue
+        for item in re.findall(r"^[-*]\s+(.+)$", text[body:end], re.M):
+            name = re.match(r"\s*`([^`]+)`", item)
+            run = re.search(r"run:\s*`([^`]+)`", item)
+            if name and run:
+                url = re.search(r"open:\s*`(https?://[^`]+)`", item)
+                targets.append({"name": name[1], "run": run[1], "open": url[1] if url else None})
+    return targets
+
+
+def try_app(args):
+    """How the user tries this feature by hand in the final review, from ENVIRONMENT.md."""
+    entry = load_index().get(args.id)
+    require(entry, f"Unknown feature: {args.id}")
+    return {"visual": bool(entry.get("visual")), "targets": try_targets(read_text(safe_path(ENVIRONMENT)))}
 
 
 # Statuses each role may set, and the statuses it may set them from. `done` is only set by `close`.
@@ -1838,6 +1866,10 @@ def cli():
     command.add_argument("id")
     command.add_argument("--stage", choices=("design", "implementation"), required=True)
     command.set_defaults(run=check_visual)
+
+    command = commands.add_parser("try")
+    command.add_argument("id")
+    command.set_defaults(run=try_app)
 
     command = commands.add_parser("status")
     command.add_argument("id")

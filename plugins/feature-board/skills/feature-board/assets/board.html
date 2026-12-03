@@ -963,7 +963,7 @@ async function renderBody(f) {
 }
 
 function renderFoot(f, full) {
-  const key = `${f.id}:${f.status}:${f.stage}:${(f.options || []).join("|")}:${f.quota_notice || ""}:${f.pausing || ""}:${f.paused_by_user}`;
+  const key = `${f.id}:${f.status}:${f.stage}:${(f.options || []).join("|")}:${f.quota_notice || ""}:${f.pausing || ""}:${f.paused_by_user}:${JSON.stringify(f.try || null)}`;
   if (!full && $("p-foot").dataset.key === key) return;
   $("p-foot").dataset.key = key;
   const draft = $("feedback")?.value || "";
@@ -971,6 +971,11 @@ function renderFoot(f, full) {
   if (f.status === "ready") buttons = `<button class="btn hot" data-act="start">Iniciar</button>`;
   if (f.status === "approval") {
     html = `<textarea id="feedback" placeholder="Qué cambiarías (obligatorio para pedir cambios)"></textarea>`;
+    // Try the real app by hand before deciding: one button per way the project lists, a stop for the running one.
+    const trial = f.try;
+    if (trial && trial.targets.length) html += `<div class="answers"><span class="hint">Pruébala a mano${trial.running ? `: «${esc(trial.running)}» en marcha` : ""}</span>${trial.targets.map((t) => trial.running === t.name
+      ? `<button class="btn" data-untry="${esc(t.name)}">■ Parar ${esc(t.name)}</button>`
+      : `<button class="btn" data-try="${esc(t.name)}" title="${esc(t.open || "Arranca la app")}">▶ Probar ${esc(t.name)}</button>`).join("")}${trial.error ? `<span class="hint">${esc(trial.error)}</span>` : ""}</div>`;
     buttons = `<button class="btn" data-act="revise">Pedir cambios</button><button class="btn go" data-act="approve">${esc(state.nodes.find((node) => (node.stages || []).includes(f.stage))?.approve || "Aprobar")}</button>`;
   }
   if (f.status === "blocked") {
@@ -994,6 +999,8 @@ function renderFoot(f, full) {
   $("p-foot").querySelectorAll("[data-act]").forEach((button) => button.onclick = () => act(f, button.dataset.act, button));
   $("p-foot").querySelectorAll("[data-answer]").forEach((button) => button.onclick = () => act(f, "answer", button, button.dataset.answer));
   $("p-foot").querySelectorAll("[data-pause]").forEach((button) => button.onclick = () => act(f, "pause", button, button.dataset.pause));
+  $("p-foot").querySelectorAll("[data-try]").forEach((button) => button.onclick = () => trial(f, "try", button, button.dataset.try));
+  $("p-foot").querySelectorAll("[data-untry]").forEach((button) => button.onclick = () => trial(f, "untry", button));
   $("p-foot").querySelectorAll("[data-choice]").forEach((button) => button.onclick = () => act(f, "quota", button, button.dataset.choice));
 }
 
@@ -1013,6 +1020,21 @@ async function act(f, action, button, chosen) {
     if ($("feedback")) $("feedback").value = "";
     update(data, true);
     $("p-close").click();
+  } catch (error) {
+    toast(error.message);
+    button.disabled = false;
+  }
+}
+
+// Start or stop the app the user tries by hand; the panel stays open.
+async function trial(f, action, button, name) {
+  button.disabled = true;
+  try {
+    const response = await fetch(api(`/api/features/${f.id}/${action}`), {
+      method: "POST", headers: { "Content-Type": "application/json", "X-Board-Token": TOKEN }, body: JSON.stringify({ feedback: name || "" }) });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "No se pudo arrancar la app");
+    update(data, true);
   } catch (error) {
     toast(error.message);
     button.disabled = false;

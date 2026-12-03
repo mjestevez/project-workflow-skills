@@ -117,6 +117,34 @@ class BoardCase(unittest.TestCase):
 
 
 class BoardTest(BoardCase):
+    def test_final_review_tries_the_app_by_hand_and_stops_it_on_a_decision(self):
+        self.act("start")
+        state = self.act("approve")
+        path = Path(state["path"])
+        server = f'{sys.executable} -c "import time; time.sleep(60)"'
+        (path / "ENVIRONMENT.md").write_text(
+            f"# Environment\n\n## Try\n\n- `web` — run: `{server}`\n- `roto` — run: `{sys.executable} -c \"exit(3)\"`\n",
+            encoding="utf-8")
+        self.board.targets.clear()
+        self.assertEqual(self.view()["try"], {"targets": [{"name": "web", "open": None}, {"name": "roto", "open": None}],
+                                              "running": None, "error": ""})
+        with self.assertRaises(board_module.WorkflowError):
+            self.board.try_app("example", "otra")
+        self.board.try_app("example", "web")
+        self.assertEqual(self.view()["try"]["running"], "web")
+        process = self.board.trials["example"]["process"]
+        self.board.stop_try("example")
+        process.wait(10)
+        self.assertIsNone(self.view()["try"]["running"])
+        self.board.try_app("example", "roto")
+        self.board.trials["example"]["process"].wait(10)
+        self.assertIn("«roto» terminó con código 3", self.view()["try"]["error"])
+        self.board.try_app("example", "web")
+        process = self.board.trials["example"]["process"]
+        self.act("revise", "Cambia el texto")
+        process.wait(10)
+        self.assertNotIn("example", self.board.trials)
+
     def test_feature_goes_through_the_board_and_integrates_linearly(self):
         self.assertEqual(self.view()["status"], "ready")
         self.assertEqual(self.view("later")["status"], "waiting")
@@ -134,8 +162,9 @@ class BoardTest(BoardCase):
         self.assertNotEqual(proposal, state["head"])
         state = self.act("approve")
         self.assertEqual((state["stage"], self.view()["node"]), ("implementation", "revision"))
-        self.assertEqual(self.view()["artifacts"],
-                         [{"id": "screenshots", "label": "Capturas", "file": False, "images": ["01-inicio.png"]}])
+        # The captures are the visual validator's only: the board shows no tab of them.
+        self.assertEqual(self.view()["artifacts"], [])
+        self.assertIsNone(self.view()["try"])
         self.assertIn("app.txt", self.board.diff("example"))
         self.assertFalse(self.view()["returned"])
         state = self.act("revise", "Cambia el texto")
@@ -1454,12 +1483,12 @@ class VisualFlowTest(BoardCase):
         self.assertIn("Veredicto: polish", log[0]["summary"])
         # A presentation-only polish goes straight back to the visual validator, after the standard gate.
         self.assertEqual(roles, ["implementer", "validator", "visual", "implementer", "visual"])
-        # Only the code validator is kept from reading images; the visual validator looks at its captures.
-        self.assertIn("*.png", self.denied["validator"])
-        for role in ("visual", "implementer"):
-            self.assertFalse([pattern for pattern in self.denied[role] if pattern.startswith("*.")], role)
+        # Only the visual validator reads images, its captures for contrast; every other role is kept from them.
+        for role in ("validator", "implementer"):
+            self.assertIn("*.png", self.denied[role], role)
+        self.assertFalse([pattern for pattern in self.denied["visual"] if pattern.startswith("*.")])
         # The index and the prototype reach them through the workflow CLI's context instead.
-        self.assertEqual(self.denied["implementer"], ("*/feature_list.json", "*/prototype/prototype.html"))
+        self.assertEqual(self.denied["implementer"][-2:], ("*/feature_list.json", "*/prototype/prototype.html"))
         self.assertIn("*/feature_list.json", self.denied["validator"])
         prompts = [prompt for _, prompt in calls]
         self.assertIn("do not run ./init.sh again", prompts[1])
@@ -1471,7 +1500,7 @@ class VisualFlowTest(BoardCase):
         self.assertIn("Texto cortado en la lista", repair)
         self.assertIn("- Verdict: accept", (path / "docs/features/example/visual-review.md").read_text())
         self.assertIn("### Revisión visual\n\n- Veredicto: accept", state["summary"])
-        self.assertEqual([item["id"] for item in self.view()["artifacts"]], ["prototype", "screenshots"])
+        self.assertEqual([item["id"] for item in self.view()["artifacts"]], ["prototype"])
         state = self.act("approve")
         self.assertEqual(state["stage"], "done", state.get("error"))
         archived = self.root / "docs/features/archive/example"

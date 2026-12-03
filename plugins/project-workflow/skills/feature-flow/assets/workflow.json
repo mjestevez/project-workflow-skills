@@ -86,6 +86,10 @@
         "gate",
         "{id}",
         "--preflight"
+      ],
+      "try": [
+        "try",
+        "{id}"
       ]
     }
   },
@@ -353,7 +357,7 @@
         "visual"
       ],
       "task_suffix": "Judge it independently: you did not implement it. The task baseline is commit {baseline}.",
-      "result": "outcome: accept (no blocking finding), polish or block. summary: Spanish Markdown in a `### Revisión visual` section: the verdict, each check with its result, the blocking findings, the suggestions and the screenshots taken. subject: empty. details: on accept or polish, the record for visual-review.md with exactly one verdict line, the checks, the blocking findings with their fixes and the suggestions; on block, the reason.",
+      "result": "outcome: accept (no blocking finding), polish or block. summary: Spanish Markdown in a `### Revisión visual` section: the verdict, each check with its result, the blocking findings, the suggestions, the dumps taken and the captures looked at for contrast. subject: empty. details: on accept or polish, the record for visual-review.md with exactly one verdict line, the checks, the blocking findings with their fixes and the suggestions; on block, the reason.",
       "profile": "visual"
     },
     "validator": {
@@ -387,6 +391,12 @@
       "avatar": "developer",
       "fresh": true,
       "deny_read": [
+        "*.png",
+        "*.jpg",
+        "*.jpeg",
+        "*.webp",
+        "*.gif",
+        "*.heic",
         "*/feature_list.json",
         "*/prototype/prototype.html"
       ],
@@ -408,6 +418,14 @@
         "feature-delta",
         "plan"
       ],
+      "deny_read": [
+        "*.png",
+        "*.jpg",
+        "*.jpeg",
+        "*.webp",
+        "*.gif",
+        "*.heic"
+      ],
       "max_read_lines": 250,
       "result": "outcome: drafted (feature.md with the delta, client summary and acceptance criteria, before the plan), design (plan.md complete and status specified, stopped at the proposal gate), amended (delta adjusted without changing the agreed behavior and recorded with revision --amend) or blocked. summary: when drafted, Spanish Markdown for the user's review: client summary, acceptance criteria and open points; when design or amended, the `### Decisiones del plan` section with each decision and its reason. subject: {subject_rule}. details: the question when blocked, otherwise empty.",
       "profile": "standard"
@@ -419,6 +437,14 @@
       "node": "prototipo",
       "match": [
         "prototyp"
+      ],
+      "deny_read": [
+        "*.png",
+        "*.jpg",
+        "*.jpeg",
+        "*.webp",
+        "*.gif",
+        "*.heic"
       ],
       "max_read_lines": 250,
       "result": "outcome: done or blocked. summary: Spanish Markdown in a `### Prototipo` section: screens, states and sizes shown, design decisions and what is approximate. subject: empty. details: the question when blocked, otherwise empty.",
@@ -899,7 +925,7 @@
       "role": "visual",
       "node": "visual",
       "text": "Revisa las pantallas",
-      "task": "Dump the implemented screens' element trees, compare them with the prototype's data-ids, measure them, capture a few images for the finish, check that they keep the approved prototype's structure, read well and look finished, and return your verdict.",
+      "task": "Dump the implemented screens' element trees, compare them with the prototype's data-ids, measure them, look at a few captures only for contrast, check that they keep the approved prototype's structure and read well, and return your verdict.",
       "on": {
         "accept": {
           "write": "{folder}/visual-review.md",
@@ -1448,14 +1474,12 @@
         "{folder}/prototype/prototype.html"
       ],
       "folder": "{folder}/prototype"
-    },
-    {
-      "id": "screenshots",
-      "label": "Capturas",
-      "stages": [
-        "implementation"
-      ],
-      "folder": "{folder}/screenshots"
     }
-  ]
+  ],
+  "try": {
+    "stages": [
+      "implementation"
+    ],
+    "run": "try"
+  }
 }

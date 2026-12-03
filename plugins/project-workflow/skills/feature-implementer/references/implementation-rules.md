@@ -13,7 +13,7 @@ All paths are relative to the repository root.
 | `docs/features/feature_list.json` | Only the selected entry's `status`, with `status <id> <status> --role implementer` | `specified` → `in_progress` → `implemented` / `blocked`. |
 | `AGENTS.md` | Rarely | Only if the agent workflow, startup path, verification path or repo-wide rules change. Keep it short. |
 | `ARCHITECTURE.md` | Yes | Create/update when layers, runtime surfaces, dependency direction, adapters or architectural boundaries are established or changed. |
-| `ENVIRONMENT.md` | Yes | Add a tool the feature needs, a service it needs running (`## Services`, with check and start commands), or a new environment problem and its fix. Never host-specific paths: the preflight resolves them. |
+| `ENVIRONMENT.md` | Yes | Add a tool the feature needs, a service it needs running (`## Services`, with check and start commands), how the user tries the app (`## Try`, with its run command), or a new environment problem and its fix. Never host-specific paths: the preflight resolves them. |
 | `CONSTRAINTS.md` | Yes | Create/update when a durable MUST / MUST NOT rule appears that future agents must obey, with a short reason. |
 
 Functional behavior never goes into `ARCHITECTURE.md` or `CONSTRAINTS.md`: it reaches `docs/specs/` through the delta. Do not create docs just to look complete.
