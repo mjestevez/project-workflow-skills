@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.17.1
+
+- Released: 2026-12-03
+- Changes: `context` adds a code map for the implementer and the validator (the files the feature changed and the files the phase anchors, with each declaration's line range, measured from the merge base with the principal branch) and a text outline of the prototype for the implementer and the visual validator. On the board those roles may no longer read `feature_list.json`, and the implementer and the visual validator may no longer read `prototype.html`. Nothing changes in projects.
+- Automatic: none
+- Steps: none
+- Ask: none
+
 ## 0.17.0
 
 - Released: 2026-12-02
