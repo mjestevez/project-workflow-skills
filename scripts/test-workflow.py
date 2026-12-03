@@ -113,6 +113,58 @@ class WorkflowTest(unittest.TestCase):
         (self.folder / "prototype").mkdir(exist_ok=True)
         (self.folder / "prototype/prototype.html").write_text(PROTOTYPE, encoding="utf-8")
 
+    def test_context_maps_the_code_the_feature_changed_and_outlines_the_prototype(self):
+        def git(*args):
+            subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
+
+        (self.root / "src").mkdir()
+        (self.root / "src/shop.py").write_text(
+            "class Cart:\n    def add(self, item):\n        return item\n\n    def total(self):\n        return 0\n\n\n"
+            "def checkout(cart):\n    return cart\n", encoding="utf-8")
+        (self.root / "src/other.py").write_text("def untouched():\n    return 1\n", encoding="utf-8")
+        git("add", "."), git("commit", "-qm", "Shop")
+        git("branch", "-f", "principal"), git("checkout", "-qb", "feature/example")
+        (self.root / "src/shop.py").write_text((self.root / "src/shop.py").read_text(encoding="utf-8"), encoding="utf-8")
+        (self.root / "src/other.py").write_text("def untouched():\n    return 2\n", encoding="utf-8")
+        self.plan()
+        (self.folder / "plan.md").write_text(
+            "# Plan\n\n## Implementation Phases\n\n### Phase 1 — Cart\n\n- [ ] `shop.py` along `Cart.add`; `other.py`\n\n"
+            "### Phase 2 — Receipts\n\n- [ ] `src/receipt.ts` (new) — `Receipt`\n", encoding="utf-8")
+        (self.root / "src/receipt.ts").write_text(
+            "export class Receipt {\n  print(): string {\n    return ''\n  }\n}\n", encoding="utf-8")
+        self.prototype()
+        env = {**os.environ, "PROJECT_WORKFLOW_BASE": "principal"}
+
+        def context(role, *extra):
+            return subprocess.run([sys.executable, str(CLI), "--root", str(self.root), "context", "example", "--role",
+                                   role, *extra], capture_output=True, encoding="utf-8", check=True, env=env).stdout
+
+        implementer = context("implementer", "--phase", "1")
+        code_map = implementer[implementer.index('<file path="code map">'):]
+        self.assertIn("- `src/shop.py` (unchanged, anchored in this phase, 10 lines)", code_map)
+        self.assertIn("  - 1-6 `class Cart`\n    - 2-3 `def add`\n    - 5-6 `def total`\n  - 9-10 `def checkout`",
+                      code_map)
+        self.assertIn("- `src/receipt.ts` (new, 5 lines)\n  - 1-5 `class Receipt`\n", code_map)
+        self.assertNotIn("print", code_map)
+        self.assertIn("- `src/other.py` (changed, anchored in this phase, 2 lines)\n  - 1-2 `def untouched`", code_map)
+        self.assertNotIn("docs/features", code_map)
+        base = subprocess.run(["git", "rev-parse", "principal"], cwd=self.root, capture_output=True,
+                              encoding="utf-8").stdout[:12]
+        self.assertIn(f"since commit `{base}`", code_map)
+        # The prototype comes as its outline: frames, data-ids and copy, without the page around them.
+        self.assertIn("### inicio/vacio\n- `inicio.titulo` «Hola»", implementer)
+        self.assertIn("### inicio/lleno\n- `inicio.titulo` «Hola»\n- `inicio.lista` «Uno»", implementer)
+        self.assertNotIn("Inicio", implementer)
+        self.assertIn("do not read feature.md, plan.md, progress.md, prototype.html or feature_list.json", implementer)
+        self.assertIn("1-6 `class Cart`", implementer)
+        # A validator gets the map of what changed, members included; the visual validator gets only the outline.
+        validator = context("validator")
+        self.assertIn("    - 2-4 `print`", validator)
+        self.assertNotIn("inicio.titulo", validator)
+        visual = context("visual")
+        self.assertIn("inicio.lista", visual)
+        self.assertNotIn("code map", visual)
+
     def test_status_keeps_each_role_to_its_own_statuses(self):
         error = self.run_cli("status", "example", "specified", "--role", "planner", fails=True)
         self.assertIn("Delta", error)

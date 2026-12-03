@@ -344,6 +344,10 @@
       "avatar": "photographer",
       "node": "visual",
       "fresh": true,
+      "deny_read": [
+        "*/feature_list.json",
+        "*/prototype/prototype.html"
+      ],
       "max_read_lines": 250,
       "match": [
         "visual"
@@ -365,7 +369,8 @@
         "*.jpeg",
         "*.webp",
         "*.gif",
-        "*.heic"
+        "*.heic",
+        "*/feature_list.json"
       ],
       "max_read_lines": 250,
       "match": [
@@ -381,6 +386,10 @@
       "label": "Implementador",
       "avatar": "developer",
       "fresh": true,
+      "deny_read": [
+        "*/feature_list.json",
+        "*/prototype/prototype.html"
+      ],
       "max_read_lines": 250,
       "node": "implementacion",
       "match": [

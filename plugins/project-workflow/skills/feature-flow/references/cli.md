@@ -5,7 +5,7 @@
 | Command | Arguments | Used by |
 |---|---|---|
 | `select` | `{flow,delta,implementer,validator} [id] [--all]` | every role, to pick and load the feature |
-| `context` | `<id> --role {implementer,validator,prototyper,visual} [--phase N]` | implementer (`--phase` with the phase it implements), validator, prototyper, visual validator |
+| `context` | `<id> --role {implementer,validator,prototyper,visual} [--phase N]` | implementer (`--phase` with the phase it implements), validator, prototyper, visual validator; prints the reduced feature documents, the prototype's text outline (implementer, visual validator) and the code map (implementer, validator): changed and anchored files with declaration line ranges, measured from the merge base with `$PROJECT_WORKFLOW_BASE`, `develop`, `main` or `master` |
 | `check-delta` | `<id>` or `--next-id PREFIX` | planner |
 | `check-visual` | `<id> --stage {design,implementation}` | planner, prototyper, visual validator |
 | `status` | `<id> <status> --role {planner,implementer}` | planner (`specified`), implementer (`in_progress`, `implemented`, `blocked`) |

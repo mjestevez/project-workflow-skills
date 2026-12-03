@@ -1456,7 +1456,11 @@ class VisualFlowTest(BoardCase):
         self.assertEqual(roles, ["implementer", "validator", "visual", "implementer", "visual"])
         # Only the code validator is kept from reading images; the visual validator looks at its captures.
         self.assertIn("*.png", self.denied["validator"])
-        self.assertEqual((self.denied["visual"], self.denied["implementer"]), ((), ()))
+        for role in ("visual", "implementer"):
+            self.assertFalse([pattern for pattern in self.denied[role] if pattern.startswith("*.")], role)
+        # The index and the prototype reach them through the workflow CLI's context instead.
+        self.assertEqual(self.denied["implementer"], ("*/feature_list.json", "*/prototype/prototype.html"))
+        self.assertIn("*/feature_list.json", self.denied["validator"])
         prompts = [prompt for _, prompt in calls]
         self.assertIn("do not run ./init.sh again", prompts[1])
         self.assertIn("Dump the implemented screens", prompts[2])
@@ -2132,6 +2136,16 @@ class ReadGuardTest(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertIn("may not read shot.png", reason)
         self.assertEqual(self.guard("view_image", {"path": "shot.png"})[0], 2)
+        # The workflow's index and the prototype come through the CLI's context for the roles that deny them.
+        (self.root / "docs/features/demo/prototype").mkdir(parents=True)
+        (self.root / "docs/features/feature_list.json").write_text("[]\n", encoding="utf-8")
+        (self.root / "docs/features/demo/prototype/prototype.html").write_text("<p>x</p>\n", encoding="utf-8")
+        self.config["deny_read"] += ["*/feature_list.json", "*/prototype/prototype.html"]
+        code, reason = self.guard("Read", {"file_path": "docs/features/feature_list.json"})
+        self.assertEqual(code, 2)
+        self.assertIn("may not read feature_list.json (`*/feature_list.json`)", reason)
+        self.assertEqual(self.guard("Bash", {"command": "cat docs/features/demo/prototype/prototype.html"})[0], 2)
+        self.assertEqual(self.guard("Bash", {"command": "rg -n data-id docs/features/demo/prototype/prototype.html"})[0], 0)
         self.config = {"max_lines": 250}
         self.assertEqual(self.guard("Read", {"file_path": "shot.png"})[0], 0)
         # Lines mean nothing in an image: a role that may read images reads them whole.

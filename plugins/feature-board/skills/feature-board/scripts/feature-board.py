@@ -1380,6 +1380,8 @@ class Board:
         self.activity = activity_dir(self.root)
         self.args = args
         self.base = args.base
+        # Every session inherits it: the workflow CLI's code map measures a feature from its merge base with it.
+        os.environ["PROJECT_WORKFLOW_BASE"] = args.base
         self.flow = Flow(args.workflow)
         self.worktrees = (args.worktrees or self.root.parent / f"{self.root.name}-worktrees").resolve()
         self.locks = {}

@@ -31,9 +31,8 @@ All paths are relative to the repository root.
 
 1. `AGENTS.md`
 2. The selected entry from `select validator <id>` of the workflow CLI (`../feature-flow/scripts/workflow.py`; commands in [cli.md](../feature-flow/references/cli.md), do not run `--help`).
-3. `docs/features/<id>/prototype/prototype.html`, as text: its frames (`data-screen`, `data-state`), the `data-id`s of each one and its notes, which say what is fixed and what is indicative.
-4. `context <id> --role visual` from the workflow CLI: the agreed scope, client summary and acceptance criteria of `feature.md`, the Visual Design Impact and Evidence To Capture of `plan.md`, and the last `progress.md` entry with the run command, route and setup. Do not read those files again, and do not read application code: run the app as `progress.md` says, and search the code only for a launch argument or fixture name it does not give.
-5. `DESIGN.md`, and one existing screen of the app close to the new ones, for comparison.
+3. `context <id> --role visual` from the workflow CLI: the prototype as a text outline (its frames, `data-screen`/`data-state`, the `data-id`s of each one with their copy and images, and its notes in full, which say what is fixed and what is indicative; do not read `prototype.html` itself), the agreed scope, client summary and acceptance criteria of `feature.md`, the Visual Design Impact and Evidence To Capture of `plan.md`, and the last `progress.md` entry with the run command, route and setup. Do not read those files again, and do not read application code: run the app as `progress.md` says, and search the code only for a launch argument or fixture name it does not give.
+4. `DESIGN.md`, and one existing screen of the app close to the new ones, for comparison.
 
 If the prototype is missing, return `block`. An older prototype with rendered images and no `data-id`s: compare its structure from its notes and those images, looked at once each, and measure integrity from the dumps as below.
 

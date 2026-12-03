@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 from datetime import date
+from html.parser import HTMLParser
 from pathlib import Path
 
 BACKGROUND_FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
@@ -846,6 +847,256 @@ def environment_context():
     return "\n".join(lines).strip()
 
 
+# The code map: the files a feature changed or its phase anchors, with their declarations and line ranges, so a
+# new session reads a symbol's range instead of exploring code an earlier session already read.
+MAP_ROLES = {"implementer", "validator"}
+MAP_SYMBOLS = 40
+MAP_LINES = 200
+MAP_FILE_LINES = 5000
+MODIFIERS = {
+    "swift": "public|private|fileprivate|internal|open|final|static|class|override|mutating|nonisolated|convenience"
+             "|required|indirect|lazy|weak|unowned|dynamic",
+    "kotlin": "public|private|protected|internal|open|abstract|data|sealed|inline|value|override|suspend|enum"
+              "|annotation|companion|inner|operator|infix|tailrec|expect|actual",
+    "c": "public|private|protected|internal|static|final|abstract|sealed|partial|async|override|virtual|readonly"
+         "|synchronized|default|unsafe|extern|new",
+    "ts": "export|default|declare|abstract|async|public|private|protected|static|readonly|override|get|set",
+}
+DECLARATIONS = {
+    "swift": [rf"^(\s*)(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:{MODIFIERS['swift']})\s+)*"
+              r"(class|struct|enum|protocol|extension|actor|func|init|typealias)\b\s*([\w.]*)",
+              rf"^(\s*)(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:{MODIFIERS['swift']})\s+)*(var)\s+(\w+)[^=]*\{{\s*$"],
+    "kotlin": [rf"^(\s*)(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:{MODIFIERS['kotlin']})\s+)*"
+               r"(class|interface|object|fun)\b\s*(?:<[^>]*>\s*)?([\w.]*)"],
+    "c": [rf"^(\s*)(?:\[[^\]]*\]\s*)*(?:(?:{MODIFIERS['c']})\s+)*(class|interface|enum|record|struct)\s+(\w+)",
+          rf"^(\s+)(?:(?:{MODIFIERS['c']})\s+)+()[\w<>\[\],.?]+(?:<[^>]*>)?\s+(\w+)\s*\("],
+    "ts": [rf"^(\s*)(?:(?:{MODIFIERS['ts']})\s+)*(class|interface|type|enum|function\*?)\s+(\w+)",
+           r"^(\s*)(?:export\s+)?(?:const|let)\s+()(\w+)\s*(?::[^=]+)?=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*(?::[^=]+)?=>",
+           rf"^(\s+)(?:(?:{MODIFIERS['ts']})\s+)*()(?!(?:if|for|while|switch|catch|return|function)\b)(\w+)\s*"
+           r"(?:<[^>]*>)?\([^)]*\)\s*(?::\s*[^{]+)?\{\s*$"],
+    "python": [r"^(\s*)(?:async\s+)?(def|class)\s+(\w+)"],
+    "go": [r"^()(func|type)\s+(?:\([^)]*\)\s*)?(\w+)"],
+    "rust": [r"^(\s*)(?:pub(?:\([^)]*\))?\s+)?(?:async\s+|unsafe\s+|const\s+)*(fn|struct|enum|trait|impl|mod)\b\s*"
+             r"(?:<[^>]*>\s*)?([\w:]+)"],
+    "ruby": [r"^(\s*)(class|module|def)\s+([\w.:?!]+)"],
+    "php": [r"^(\s*)(?:(?:abstract|final|public|private|protected|static)\s+)*(class|interface|trait|enum|function)\s+(\w+)"],
+    "dart": [r"^(\s*)(?:abstract\s+|sealed\s+|base\s+|final\s+)*(class|mixin|extension|enum)\s+(\w+)"],
+}
+LANGUAGES = {".swift": "swift", ".kt": "kotlin", ".kts": "kotlin", ".java": "c", ".cs": "c", ".ts": "ts",
+             ".tsx": "ts", ".js": "ts", ".jsx": "ts", ".mjs": "ts", ".cjs": "ts", ".vue": "ts", ".svelte": "ts",
+             ".py": "python", ".go": "go", ".rs": "rust", ".rb": "ruby", ".php": "php", ".dart": "dart"}
+DECLARATION_PATTERNS = {language: [re.compile(pattern) for pattern in patterns]
+                        for language, patterns in DECLARATIONS.items()}
+
+
+def symbols(path):
+    """Each declaration of a source file as (depth, `kind name`, first line, last line), or None if not source."""
+    language = LANGUAGES.get(path.suffix.lower())
+    text = read_text(path) if language else None
+    if text is None:
+        return None
+    lines = text.split("\n")
+    found = []
+    for number, line in enumerate(lines, 1):
+        for pattern in DECLARATION_PATTERNS[language]:
+            match = pattern.match(line)
+            if match:
+                indent, kind, name = match.groups()
+                found.append((len(indent.expandtabs(4)), f"{kind} {name}".strip(), number))
+                break
+    while lines and not lines[-1].strip():
+        lines.pop()
+    result, levels = [], sorted({indent for indent, _, _ in found})
+    for index, (indent, label, first) in enumerate(found):
+        last = next((start - 1 for other, _, start in found[index + 1:] if other <= indent), len(lines))
+        # Not the blank lines and closing braces of the enclosing declaration that follow it.
+        while last > first and (not lines[last - 1].strip() or (
+                re.fullmatch(r"[}\])]+;?", lines[last - 1].strip())
+                and len(lines[last - 1]) - len(lines[last - 1].lstrip()) < indent)):
+            last -= 1
+        result.append((levels.index(indent), label, first, last))
+    return result
+
+
+def map_base():
+    """The commit the feature branch started from: its merge base with the principal branch."""
+    names = [os.environ.get("PROJECT_WORKFLOW_BASE", ""), "develop", "main", "master"]
+    try:
+        current = git("rev-parse", "--abbrev-ref", "HEAD")
+    except (OSError, subprocess.CalledProcessError):
+        return None
+    for name in filter(None, names):
+        if name == current:
+            continue
+        try:
+            return git("merge-base", "HEAD", name)
+        except subprocess.CalledProcessError:
+            continue
+    return None
+
+
+def changed_files(base):
+    """The files changed since `base` (or uncommitted, without a base), with their git status letter."""
+    changes = {}
+    try:
+        diff = git("diff", "--name-status", "--no-renames", base or "HEAD")
+        untracked = git("ls-files", "--others", "--exclude-standard")
+    except subprocess.CalledProcessError:
+        return changes
+    for line in diff.splitlines():
+        status, _, name = line.partition("\t")
+        changes[name] = status[:1]
+    for name in untracked.splitlines():
+        changes[name] = "A"
+    return changes
+
+
+def plan_anchors(plan, tracked):
+    """The repository files a plan text names in backticks, resolved to tracked paths when it shortens them."""
+    found = []
+    for token in re.findall(r"`([^`\s]+\.[A-Za-z0-9]{1,6})`", plan):
+        token = token.lstrip("./")
+        if Path(token).is_file():
+            found.append(token)
+            continue
+        matches = [name for name in tracked if name.endswith("/" + token)]
+        if len(matches) == 1:
+            found.append(matches[0])
+    return list(dict.fromkeys(found))
+
+
+def code_map(folder, plan, phase):
+    """The code map block: changed and anchored files, each with its declarations and line ranges."""
+    base = map_base()
+    changes = changed_files(base)
+    try:
+        tracked = git("ls-files").splitlines()
+    except subprocess.CalledProcessError:
+        tracked = []
+    scope = phase_text(plan, phase) if plan and phase is not None else plan or ""
+    anchored = plan_anchors(scope, sorted({*tracked, *changes}))
+    skipped = (folder.as_posix() + "/", SPECS.as_posix() + "/", INDEX.as_posix())
+    files = [name for name in dict.fromkeys([*anchored, *sorted(changes)]) if not name.startswith(skipped)]
+    lines, budget = [], MAP_LINES
+    for name in files:
+        status = {"A": "new", "D": "deleted"}.get(changes.get(name), "changed" if name in changes else "unchanged")
+        tags = [status] + (["anchored in this phase" if phase is not None else "anchored in the plan"]
+                           if name in anchored else [])
+        path = Path(name)
+        if status == "deleted" or not path.is_file():
+            lines.append(f"- `{name}` ({', '.join(tags)})")
+            continue
+        try:
+            total = len((read_text(path) or "").splitlines())
+        except (OSError, UnicodeDecodeError):
+            lines.append(f"- `{name}` ({', '.join(tags)}, binary)")
+            continue
+        found = symbols(path) if total <= MAP_FILE_LINES else None
+        # Types and their members for the files the work anchors; only the types for the rest.
+        found = [item for item in found or [] if item[0] <= (1 if name in anchored or phase is None else 0)]
+        lines.append(f"- `{name}` ({', '.join(tags)}, {total} lines)")
+        if not found:
+            continue
+        if budget <= 0:
+            lines[-1] += ": declarations omitted, search it"
+            continue
+        shown = found[:min(MAP_SYMBOLS, budget)]
+        lines += [f"{'  ' * (depth + 1)}- {first}-{last} `{label}`" for depth, label, first, last in shown]
+        if len(shown) < len(found):
+            lines.append(f"{'  ' * 1}- … {len(found) - len(shown)} more declarations: search them")
+        budget -= len(shown)
+    since = f"since commit `{base[:12]}` (`git diff {base[:12]} -- <file>` shows a file's change)" if base \
+        else "uncommitted"
+    head = ["Files this feature changed " + since + (" and the files this phase anchors" if phase is not None
+            else " and the files the plan anchors") + ", recomputed from the worktree now, with each declaration's "
+            "line range. Read a symbol's range (offset and limit) instead of searching for it or reading the whole "
+            "file; search only for what the map does not list."]
+    return "\n".join(head + [""] + (lines or ["- none yet"]))
+
+
+def phase_text(plan, number):
+    """The text of one implementation phase of the plan, or the whole plan when it has no such phase."""
+    for title, _, body, end in sections(plan, 2):
+        if title.casefold() in PHASES_SECTION:
+            phases = sections(plan[body:end], 3)
+            if 1 <= number <= len(phases):
+                _, start, _, stop = phases[number - 1]
+                return plan[body:end][start:stop]
+    return plan
+
+
+class PrototypeDigest(HTMLParser):
+    """The text outline of a prototype: per frame, its data-ids nested as in the page with their copy, and the
+    notes in full. Styles, scripts and drawings are left out."""
+
+    SKIPPED = {"style", "script", "svg", "head", "template"}
+    VOID = {"area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"}
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        # Open elements as (tag, index of the line of their data-id or None); skipping counts open skipped tags.
+        self.lines, self.stack, self.skipping, self.inside = [], [], 0, False
+
+    def depth(self):
+        return sum(1 for _, line in self.stack if line is not None)
+
+    def handle_starttag(self, tag, attrs):
+        values = {key: value or "" for key, value in attrs}
+        if self.skipping or tag in self.SKIPPED:
+            self.skipping += tag not in self.VOID
+            return
+        if values.get("data-screen") or values.get("id") == "notes":
+            self.inside, self.stack = True, []
+            self.lines.append("\n### " + (f"{values['data-screen']}/{values.get('data-state') or 'main'}"
+                                           if values.get("data-screen") else "Notes"))
+        if not self.inside:
+            return
+        line, indent = None, "  " * self.depth()
+        if values.get("data-id"):
+            line = len(self.lines)
+            self.lines.append(f"{indent}- `{values['data-id']}`")
+            indent += "  "
+        if tag == "img" and values.get("src"):
+            self.lines.append(f"{indent}- img `{values['src']}`" + (f" «{values['alt']}»" if values.get("alt") else ""))
+        if tag in ("input", "textarea") and (values.get("value") or values.get("placeholder")):
+            self.lines.append(f"{indent}- {tag} «{values.get('value') or values['placeholder']}»")
+        if tag not in self.VOID:
+            self.stack.append((tag, line))
+
+    def handle_endtag(self, tag):
+        if self.skipping:
+            self.skipping -= tag not in self.VOID
+            return
+        if tag in self.VOID or not any(open_tag == tag for open_tag, _ in self.stack):
+            return
+        while self.stack.pop()[0] != tag:
+            pass
+        self.inside = self.inside and bool(self.stack)
+
+    def handle_data(self, data):
+        text = " ".join(data.split())
+        if self.skipping or not self.inside or not text:
+            return
+        owner = next((line for _, line in reversed(self.stack) if line is not None), None)
+        if owner is not None and owner == len(self.lines) - 1:
+            self.lines[owner] += (" · «" if "«" in self.lines[owner] else " «") + text + "»"
+        else:
+            self.lines.append(f"{'  ' * self.depth()}- «{text}»")
+
+
+def prototype_digest(folder):
+    """The prototype as a text outline, or None when the feature has none."""
+    text = read_text(safe_path(folder / "prototype/prototype.html"))
+    if text is None:
+        return None
+    parser = PrototypeDigest()
+    parser.feed(text)
+    parser.close()
+    return ("Text outline of prototype/prototype.html: per frame, each data-id nested as in the page with its copy, "
+            "the images it shows, and the notes in full. Styles and drawings are left out: DESIGN.md and the notes "
+            "say what is fixed.\n" + "\n".join(parser.lines).strip())
+
+
 def context(args):
     folder = feature_path(args.id)
     skipped = CONTEXT_SKIPPED[args.role]
@@ -877,10 +1128,17 @@ def context(args):
                 blocks.append((Path(name), spec_context(spec, touched)))
                 notes.append(f"{name}: unchanged requirements as headings only")
     blocks.append((ENVIRONMENT, environment_context()))
+    outline = prototype_digest(folder) if args.role in ("implementer", "visual") else None
+    if outline:
+        blocks.append((folder / "prototype/prototype.html (outline)", outline))
+    if args.role in MAP_ROLES:
+        blocks.append((Path("code map"), code_map(folder, read_text(safe_path(folder / "plan.md")), args.phase)))
+    documents = ", ".join(["feature.md", "plan.md", "progress.md"] + (["prototype.html"] if outline else [])) \
+        + " or feature_list.json"
     header =[f"# Context — {args.id} ({args.role})", ""]
     if notes:
-        header += ["This is the feature's documentation for your role: do not read feature.md, plan.md, progress.md "
-                   "or feature_list.json again. It is reduced; read only an omitted section, and only when you need it:",
+        header += [f"This is the feature's documentation for your role: do not read {documents} again. It is "
+                   "reduced; read only an omitted section, and only when you need it:",
                    *[f"- {note}" for note in notes], ""]
     return "\n".join(header + [f'<file path="{path.as_posix()}">\n{text}\n</file>\n' for path, text in blocks])
 

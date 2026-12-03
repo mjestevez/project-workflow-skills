@@ -5,7 +5,7 @@ Every executor calls it before a tool runs: Claude Code and Codex as a PreToolUs
 board's plugin. It reads the hook payload on stdin ({"tool_name", "tool_input", "session_id", "cwd"}), and blocks a
 call with exit code 2 and the reason on stderr when it would:
 
-- read a file the role may not read (`deny_read` patterns, such as `*.png`);
+- read a file the role may not read (`deny_read` patterns, such as `*.png` or `*/feature_list.json`);
 - read more than `max_lines` lines of a file at once, with the read tool or with cat, nl, head, tail or sed in a shell;
 - read again lines it already read in this session from a file that has not changed since.
 
@@ -53,8 +53,10 @@ def line_count(path):
 
 
 def denied(path, patterns):
+    """The first pattern that matches the path or its name, or None."""
     name = path.as_posix()
-    return any(fnmatch.fnmatch(name, pattern) or fnmatch.fnmatch(path.name, pattern) for pattern in patterns)
+    return next((pattern for pattern in patterns
+                 if fnmatch.fnmatch(name, pattern) or fnmatch.fnmatch(path.name, pattern)), None)
 
 
 class Session:
@@ -100,8 +102,10 @@ class Guard:
 
     def check(self, path, start=1, count=None):
         """The reason to block reading `count` lines of `path` from `start` (None: to the end), or None."""
-        if self.patterns and denied(path, self.patterns):
-            return f"This role may not read {path.name}: files like it ({', '.join(self.patterns)}) are not part of its job."
+        pattern = denied(path, self.patterns) if self.patterns else None
+        if pattern:
+            return (f"This role may not read {path.name} (`{pattern}`): it is not part of its job, or the workflow "
+                    "CLI's context already gives the role what it needs from it.")
         if not self.limit or binary(path):
             return None
         try:
