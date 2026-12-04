@@ -1,4 +1,0 @@
-interface:
-  display_name: "Feature Board"
-  short_description: "Run Project Workflow features from a local web board with web approvals."
-  default_prompt: "Use $feature-board to open the feature board for this project."

@@ -2,7 +2,7 @@
 
 **Project Workflow** reúne ocho skills de Codex para descubrir un producto, preparar el repositorio y entregar features verificadas. Cada feature se especifica como un delta sobre las specs funcionales. Las specs se actualizan al cerrar la feature, cuando el comportamiento ya se ha implementado y validado. Consulta la versión del plugin en [el manifiesto](plugins/project-workflow/plugin.json).
 
-El marketplace incluye también **Feature Board**, un plugin opcional que añade a `feature-flow` un tablero web para llevar las features por el flujo y aprobarlas desde el navegador. Necesita Project Workflow.
+El [tablero web opcional de Feature Board](https://github.com/mjestevez/workflow-board) se instala por separado.
 
 El marketplace también incluye **Project Standards**, un plugin independiente con la skill `work-standards` para aplicar estándares de ingeniería y entrega Git. Su política de rama admite excepciones del proyecto, como la de este repositorio, que trabaja directamente en `main`. [Documentación de Project Standards](plugins/project-standards/README.md)
 
@@ -17,12 +17,6 @@ codex plugin add project-workflow@mjestevez-workflows
 
 Estos comandos registran el marketplace e instalan el plugin en la configuración del usuario. Comprueba el resultado con `codex plugin list` y abre un chat nuevo; si la aplicación no actualiza el catálogo, reiníciala. Los proyectos pueden tener ajustes propios que deshabiliten el plugin.
 
-Para añadir el tablero web opcional:
-
-```powershell
-codex plugin add feature-board@mjestevez-workflows
-```
-
 Para instalar Project Standards por separado desde el marketplace registrado:
 
 ```powershell
@@ -36,12 +30,6 @@ codex plugin add project-standards@mjestevez-workflows
 ```bash
 claude plugin marketplace add mjestevez/project-workflow-skills
 claude plugin install project-workflow@mjestevez-workflows
-```
-
-Para añadir el tablero web opcional:
-
-```bash
-claude plugin install feature-board@mjestevez-workflows
 ```
 
 Para instalar Project Standards de forma opcional:
@@ -69,8 +57,7 @@ Añade las rutas absolutas de las carpetas `skills/` a tu configuración global 
   "$schema": "https://opencode.ai/config.json",
   "skills": [
     "/ruta/project-workflow-skills/plugins/project-workflow/skills",
-    "/ruta/project-workflow-skills/plugins/project-standards/skills",
-    "/ruta/project-workflow-skills/plugins/feature-board/skills"
+    "/ruta/project-workflow-skills/plugins/project-standards/skills"
   ]
 }
 ```
@@ -79,7 +66,7 @@ En Windows puedes usar rutas como `C:/repos/project-workflow-skills/plugins/proj
 
 Si dispones de un servidor HTTPS accesible desde OpenCode, puedes servir cada carpeta `skills/` completa y usar su URL en el mismo campo. Los catálogos incluyen un `index.json` y mantienen juntos los scripts, las referencias y las skills que comparten rutas relativas. El acceso anónimo al contenido de este repositorio en GitHub no está disponible. [Documentación de skills de OpenCode](https://opencode.ai/docs/skills/)
 
-Para usar las confirmaciones del workflow, abre un cliente que admita el diálogo `question`. Para ejecutar `feature-flow` necesitas subagentes habilitados. El tablero de Feature Board lanza cada etapa con `opencode run` si lo abres con `--executor opencode`.
+Para usar las confirmaciones del workflow, abre un cliente que admita el diálogo `question`. Para ejecutar `feature-flow` necesitas subagentes habilitados.
 
 ## Por dónde empezar
 
@@ -164,12 +151,6 @@ Las skills llaman a [`workflow.py`](plugins/project-workflow/skills/feature-flow
 | `scaffold harness` | Completa los archivos iniciales del repositorio. Admite un resumen en español o inglés, o documentos preparados con `--agents` y `--init`. |
 | `close` | Comprueba el cierre con `--check`, aplica el delta y archiva con `--apply`, reanuda con `--resume` y limpia el registro de recuperación con `--finish` tras el commit. |
 
-### Tablero de features
-
-El tablero está en el plugin opcional Feature Board. Con él instalado, pide «Usa `feature-flow`» en el proyecto y elige el modo interactivo. La skill abre en el navegador integrado del cliente, o en el del sistema si no lo tiene, un tablero local con las features pendientes. Inicias las que quieras entre las que no tienen dependencias sin terminar. El tablero no tiene un flujo propio: lo lee del manifiesto que publica `feature-flow` (`assets/workflow.json`), con los nodos, los roles, los pasos de cada acción y sus transiciones, los límites de los bucles y las comprobaciones antes de cada aprobación. Un agente o un paso nuevo aparece en el tablero cambiando solo el manifiesto y la skill del rol, y otra skill con su propio manifiesto (índice de elementos, CLI, cierre y política de ramas) puede usar el mismo tablero; un paso también puede repartir el trabajo en ramas paralelas, cada una en su propio worktree, que el tablero une al terminar; consulta el [formato del manifiesto](plugins/project-workflow/skills/feature-flow/references/workflow-manifest.md). El flujo actual tiene estos nodos: propuesta, delta y plan junto al prototipo, aprobación de la propuesta, implementación, validación junto a la validación visual, revisión final y cierre. Una feature con cambios visibles (`visual: true`, que se decide en `feature-propose`) tiene un prototipista que, a la vez que el planner, captura las pantallas actuales y monta un prototipo fiel; tras implementarla, un validador visual compara los volcados de las pantallas reales con el prototipo, revisa que nada se pise ni se corte y mira capturas solo para el contraste; si hay fallos, vuelve al implementador. Las features avanzan por los nodos mientras un agente sin interfaz trabaja en cada etapa. El tablero sigue la actividad real del agente y de sus subagentes: cada tarjeta muestra quién trabaja y qué hace en ese momento, y la pestaña *Agente* lista sus últimos pasos. Si los validadores piden reparaciones, la feature vuelve de Validación a Implementación con un contador «⟳ reparación N». Por lo demás, una feature solo vuelve atrás si pides cambios, si el agente tiene que replanificar o si la rama principal avanzó antes del cierre; entonces lo marca con «↺ cambios» y el motivo, y el historial de cada feature muestra todo su recorrido. Cuando hace falta tu aprobación, la feature parpadea con un aviso: ábrela para ver el resumen y el diff, y aprueba o pide cambios. En la aprobación de la propuesta ves el resumen, las decisiones del plan y el prototipo; en la revisión final, la revisión visual, el prototipo y un botón *Probar* por cada forma de arrancar la app que lista `## Try` en `ENVIRONMENT.md` (la web o el simulador), para que juzgues a mano cómo ha quedado. Ningún otro rol mira imágenes, y una feature sin parte visual se apoya solo en los tests. Si el agente necesita una decisión, su pregunta aparece en el tablero y la respondes allí.
-
-Cada feature trabaja en su worktree y su rama `feature/<id>` desde la rama principal. Al aprobar la revisión final, el tablero cierra la feature, hace rebase sobre la rama principal, la deja en un solo commit, la integra con fast-forward y borra el worktree. El prototipo y las capturas se borran al cerrar, así que no llegan a la rama principal. El botón *Cerrar tablero* lo cierra al momento si no hay agentes trabajando; si los hay, puedes esperar a que terminen o detenerlos, y el trabajo ya hecho queda en su worktree para reintentarlo. Consulta las [opciones del tablero y el contrato del ejecutor](plugins/feature-board/skills/feature-board/references/feature-board.md).
-
 Normalmente basta con invocar la skill correspondiente. Para inspeccionar un proyecto desde una terminal, usa la ruta absoluta al script instalado y apunta al proyecto que quieras consultar:
 
 ```bash
@@ -181,6 +162,10 @@ python3 /ruta/al/workflow.py --root /ruta/al/proyecto check-delta --next-id EXP
 El cierre usa la revisión devuelta por `check-delta`, el registro de aceptación del validador y la aprobación visual cuando corresponde. Las operaciones de Git quedan a cargo del orquestador. [Procedimiento de cierre](plugins/project-workflow/skills/feature-flow/references/closing.md)
 
 El parser usa los encabezados estructurales en inglés de las plantillas, como `Delta`, `Added`, `Requirements` y `History`. La prosa conserva el idioma del proyecto. Si un repositorio existente tradujo esos encabezados, normalízalos antes de automatizar el cierre.
+
+### Tablero de features
+
+Con [Feature Board](https://github.com/mjestevez/workflow-board) instalado, usa `feature-flow` y elige el modo interactivo. El tablero ejecuta el flujo que declara [el manifiesto de la skill](plugins/project-workflow/skills/feature-flow/references/workflow-manifest.md).
 
 ## Desarrollo y comprobación
 
@@ -199,7 +184,6 @@ node scripts/sync-skills.mjs apply <directorio-temporal-indicado>
 
 ```powershell
 node scripts/validate.mjs
-python -B scripts/test-feature-board.py
 claude plugin validate .
 ```
 

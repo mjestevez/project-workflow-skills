@@ -14,11 +14,6 @@
       "name": "project-workflow",
       "source": "./plugins/project-workflow",
       "description": "Guide project discovery, prepare a minimal harness, and plan, implement and independently validate one feature at a time."
-    },
-    {
-      "name": "feature-board",
-      "source": "./plugins/feature-board",
-      "description": "Optional web board for Project Workflow: run features through the workflow's steps and approve them on a local web page."
     }
   ]
 }
