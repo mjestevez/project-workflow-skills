@@ -1,6 +1,6 @@
 # Feature Validation Formats
 
-Severities, findings, the repair brief and the validation record for `feature-validator`. `implemented` in `feature_list.json` means the implementer self-verified; only a validator `accept` persisted by the orchestrator closes the feature.
+Severities, findings, the repair brief and the validation record for `feature-validator`. `implemented` in `feature_list.json` means the implementation is ready for independent validation; only a validator `accept` persisted by the orchestrator closes the feature.
 
 ## Severity Guidance
 
@@ -47,7 +47,7 @@ Do not:
 - <scope boundary>
 - <scope boundary>
 
-Run:
+Validator reruns after the repair:
 - <verification command>
 - <verification command>
 

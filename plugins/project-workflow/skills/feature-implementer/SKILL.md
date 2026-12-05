@@ -1,6 +1,6 @@
 ---
 name: feature-implementer
-description: Implement one specified feature from its existing delta and plan, and record verification evidence.
+description: Implement one specified feature from its existing delta and plan, and prepare the handoff for independent validation.
 ---
 
 # Feature Implementer
@@ -17,7 +17,7 @@ Use a synchronous dialog for workflow questions that need a user decision: `requ
 
 Resolve project files from the target repository and references from the installed skill. Resolve ../<skill>/ from the packaged sibling skills. Pass absolute project and skill paths when delegating. Clarify an ambiguous target before writing. In generated project instructions, refer to installed skills by name or resolved path.
 
-Use this skill to implement one already-specified feature. The implementer writes code, runs the required checks, records evidence and leaves the repository ready for an independent validator. Work may span several sessions: `progress.md` is the resume point.
+Use this skill to implement one already-specified feature. The implementer writes code and test coverage, records the handoff and leaves the repository ready for an independent validator. Work may span several sessions: `progress.md` is the resume point.
 
 All paths are relative to the repository root.
 
@@ -26,7 +26,7 @@ All paths are relative to the repository root.
 You are the implementer, not the spec writer and not the validator.
 
 - Do implement the selected feature as described by its delta, acceptance criteria and plan.
-- Do self-verify with the checks required by the plan and the repo harness.
+- Leave execution of planned verification and the repo gate to the validators, including after a repair. This role boundary takes precedence over general self-verification guidance.
 - Do update the feature's status, `progress.md` and required durable docs.
 - Do not broaden the scope beyond the delta and its non-goals.
 - Do not edit `docs/specs/`. The delta is applied to the specs only when the feature is closed after validation.
@@ -57,7 +57,7 @@ Run the installed [workflow.py](../feature-flow/scripts/workflow.py) from the ta
 
 From `feature.md` and `plan.md`, identify the delta (requirements added, modified, removed, with their scenarios), acceptance criteria, non-goals, expected file changes, durable documentation impact, implementation phases, verification plan and evidence to capture.
 
-When resuming, start from the "Next step" of the last `progress.md` entry. For a visual feature, the approved prototype `docs/features/<id>/prototype/prototype.html` fixes what each screen has and where: work from its outline in the context, with each frame's `data-id`s, copy and images and the notes in full (do not read, render or capture the page, and open its assets only to copy them into the app) and keep the structure, hierarchy, copy and assets its notes call fixed, and the plan's visual decisions. Give every element with a `data-id` in the prototype that same value as its accessibility identifier on native or `data-testid` on web: the visual validator finds the elements by it. Keep the project's screen dump command working for every frame of the prototype (create it the first time, as [Screen dumps](../feature-flow/references/visual-review.md#screen-dumps) says), and before you hand off a visual feature or a visual repair, run it and `check-visual <id> --stage implementation` and fix every finding it reports. Do not open its captures: the findings are measured. Name the command in your `progress.md` entry. Keep an entry under `## Try` in `ENVIRONMENT.md` that starts the app for the user to try it by hand, as [Trying the app](../feature-flow/references/visual-review.md#trying-the-app) says; add it the first time a visual feature needs it. The finish is yours: what the notes call indicative, the states and sizes it does not draw, the largest text size, interactions and motion, designed with `DESIGN.md`, the existing components and the platform's conventions so the screens look like the rest of the app. Do not copy an indicative detail as if it were a decision. A repair brief from the visual validator lists blocking findings with their screen and state: fix each one; its suggestions are optional. Leave every screen and state reproducible and record the run command, route, setup and data in `progress.md`, so the visual validator can capture them. Do not look at screenshots or other images: the screen dump command and `check-visual` measure your screens, the visual validator checks contrast and the user judges the finish by trying the app in the final review.
+When resuming, start from the "Next step" of the last `progress.md` entry. For a visual feature, the approved prototype `docs/features/<id>/prototype/prototype.html` fixes what each screen has and where: work from its outline in the context, with each frame's `data-id`s, copy and images and the notes in full (do not read, render or capture the page, and open its assets only to copy them into the app) and keep the structure, hierarchy, copy and assets its notes call fixed, and the plan's visual decisions. Give every element with a `data-id` in the prototype that same value as its accessibility identifier on native or `data-testid` on web: the visual validator finds the elements by it. Keep the project's screen dump command working for every frame of the prototype (create it the first time, as [Screen dumps](../feature-flow/references/visual-review.md#screen-dumps) says). Name the command in your `progress.md` entry for the visual validator. Keep an entry under `## Try` in `ENVIRONMENT.md` that starts the app for the user to try it by hand, as [Trying the app](../feature-flow/references/visual-review.md#trying-the-app) says; add it the first time a visual feature needs it. The finish is yours: what the notes call indicative, the states and sizes it does not draw, the largest text size, interactions and motion, designed with `DESIGN.md`, the existing components and the platform's conventions so the screens look like the rest of the app. Do not copy an indicative detail as if it were a decision. A repair brief from the visual validator lists blocking findings with their screen and state: fix each one; its suggestions are optional. Leave every screen and state reproducible and record the run command, route, setup and data in `progress.md`, so the visual validator can capture them. Do not look at screenshots or other images: the visual validator runs the screen dump command, measures the screens and checks contrast and the user judges the finish by trying the app in the final review.
 
 If the contract is too vague to implement, stop with a concise blocker and recommend revising it with `feature-delta`.
 
@@ -71,7 +71,7 @@ Before code changes, run `status <id> in_progress --role implementer` if it is n
 
 Make the smallest coherent set of changes that satisfies the delta.
 
-Work through the plan's implementation phases in order. When the task asks for one phase, as the feature board does, implement only the next pending phase, the one the last `progress.md` entry names as its next step, check its "Done when", and stop: the next phase starts in a new session. The pending phase is the first one whose "Done when" is not verified in `progress.md`: a phase left unfinished or unverified, with open findings or checks, is still the pending one, so finish and verify it without asking before moving on. Return `phase` only once that phase is verified. A plan without phases is a single phase. Record each finished phase in `progress.md`, never by ticking `plan.md`.
+Work through the plan's implementation phases in order. When the task asks for one phase, as the feature board does, implement only the next pending phase, the one the last `progress.md` entry names as its next step, check that its implementation tasks are complete by inspecting the changes, and stop: the next phase starts in a new session. The pending phase is the first one whose implementation is not recorded as complete in `progress.md`. Return `phase` once the phase is implemented, even when its verification rows are pending. A plan without phases is a single phase. Record each finished phase in `progress.md`, never by ticking `plan.md`.
 
 - Follow existing repository patterns and the plan.
 - Do not implement adjacent features from the list.
@@ -88,41 +88,21 @@ If implementation shows that the delta or the plan cannot be followed as written
 - **User feedback on the implementation** that departs from the approved prototype or the plan without changing a requirement (an image, a color, copy, spacing): apply it, since the user already decided, and record the deviation in `progress.md`.
 - **Delta** (any change, even wording or a missing edge case): never edit `feature.md`. Stop and hand the proposed change, its reason and the options to the planner: return it to the orchestrator, or on the feature board return outcome `replan`. Leave application code as it is for that change. The planner decides whether it needs the user.
 
-### 5. Self-Verify
+### 5. Prepare The Validation Handoff
 
-Verify at two levels:
+Review the diff for incomplete implementation and coverage. Do not execute tests, builds, startup checks, the screen dump, `check-visual`, `gate <id>` or `./init.sh`, including during intermediate phases and repairs. Apply repair briefs using their evidence and leave their verification commands for the validator to rerun.
 
-- **While working**, run only the narrowest check that covers what you just changed: the affected test file or spec, filtered by test name, with one browser engine and one viewport width. Do not run the whole verification table, the full E2E suite or `./init.sh` inside the edit loop.
-- **At the end of a phase that is not the last, or of a repair**, once, after the last code change, run the verification rows that this phase covers (its "Verifies" line) or that the repair brief names, focused: filtered to those tests, with one browser engine, one viewport and mocked services where the project has them. Reuse recorded evidence for unaffected scenarios. When a check fails, fix it and rerun only that check until it passes, then its row once.
-- **At the end of the last phase**, once, run the full rows: every browser engine, the real API or services and the persistent E2E the plan asks for. This is the only run of the whole matrix; repairs afterwards rerun only the rows their change affects, in one engine, unless the brief says otherwise.
-- Do not capture screenshots or walk the states by hand to check the screens: for a visual feature, the screen dump command and `check-visual` do that once, before you hand off.
-
-Run a check only when the diff can affect it. For visual changes, check widths, text enlargement and clipping only on screens whose layout changed, and contrast only when colors, tokens, palette or theme changed; record the others as `not run (unaffected: <reason>)`. The visual validator measures the screens afterwards: you only make sure nothing obvious is broken before handing off.
-
-On the board, do not run `./init.sh`: the board's gate runs it after you return. In a standalone implementation, run `gate <id>` last after the final code change. Every scenario of the delta must have a result. If a required check cannot run, record exactly why and what is missing.
-
-Send the output of builds, tests and E2E runs to a log file in the system temporary directory, never into the session, and read only the exit code, the summary and the failures: for example `<command> > "$log" 2>&1; echo "exit $?"; tail -n 30 "$log"`, then `grep` the failing tests with a few lines of context. Prefer quiet or summary reporters where the tool has them (Playwright `--reporter=line`, Gradle `-q --console=plain`). Everything printed stays in the context of every later call.
-
-Use the strongest applicable levels available today:
-
-1. static checks (format, lint, typecheck, build),
-2. tests and runtime/startup checks,
-3. persistent E2E when available and the feature affects an observable user or API flow,
-4. manual user-flow or smoke checks when E2E is not available or cannot cover the case.
-
-If the feature creates or updates `init.sh`, it must execute the non-blocking standard checks for the current repo state and never start long-running servers. An informational-only script is acceptable only while the repo is explicitly pre-bootstrap.
-
-If a check fails because of this feature, fix it or leave the feature `in_progress` / `blocked` with a clear reason. Under `work-standards`, a demonstrated pre-existing unrelated failure may be recorded without blocking `implemented` if all feature scenarios and acceptance criteria remain verified. Consult the user before unrelated repairs. Unknown causes or failures preventing feature verification remain blockers. Do not hide failures.
+Record the verification rows and reproduction details the validators need. If the feature creates or updates `init.sh`, follow the rule in [implementation-rules.md](references/implementation-rules.md).
 
 ### 6. Update State
 
 At the end of every session, finished or not:
 
-- add an entry to `progress.md` with `log <id> --title "<short goal>" --input <file>` (body template in `references/implementation-rules.md`), with what changed, the verification results per scenario, the evidence, deviations, blockers and the exact next step;
+- add an entry to `progress.md` with `log <id> --title "<short goal>" --input <file>` (body template in `references/implementation-rules.md`), with what changed, pending verification and reproduction details, deviations, blockers and the exact next step;
 - update durable docs required by the plan or discovered during implementation;
 - set the status with `status <id> <status> --role implementer`:
-  - `implemented` — every scenario and acceptance criterion self-verified with evidence recorded; ready for independent validation;
-  - `in_progress` — partial or unverified work, including a finished phase with more phases pending (on the feature board, return outcome `phase`, with the next phase as the entry's next step);
+  - `implemented` — implementation and planned test coverage complete; ready for independent validation;
+  - `in_progress` — partial implementation, including a finished phase with more phases pending (on the feature board, return outcome `phase`, with the next phase as the entry's next step);
   - `blocked` — cannot continue; reason in `progress.md`.
 
 After a repair from the visual validator, report whether it changed only presentation (layout, styles, copy, assets) or also behavior code (state, data, validation, navigation): on the feature board, return outcome `logic` for the latter, so the validator rechecks it.
@@ -137,7 +117,7 @@ Report:
 
 - feature id and status set,
 - what was implemented (by requirement ID),
-- verification run and results,
+- verification pending and reproduction details,
 - files changed,
 - delta or plan deviations,
 - whether the feature is ready for independent validation, or the next step if not.

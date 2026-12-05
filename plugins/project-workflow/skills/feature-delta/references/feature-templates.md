@@ -177,18 +177,18 @@ Rules:
 
 - [ ] `[path]` › `[symbol]` — [what changes there].
 - [ ] `[path]` (new) next to `[existing symbol or file it follows]` — [what it adds].
-- Verifies: [verification rows this phase closes, by ID].
-- Done when: [checks that pass at the end of this phase].
+- Verifies: [verification rows the validator checks for this phase, by ID].
+- Done when: [implementation and test coverage present at the end of this phase].
 
 ### Phase 2 — [goal]
 
 - [ ] `[path]` › `[symbol]` — [what changes there].
-- Verifies: [verification rows this phase closes, by ID].
-- Done when: [checks that pass at the end of this phase].
+- Verifies: [verification rows the validator checks for this phase, by ID].
+- Done when: [implementation and test coverage present at the end of this phase].
 
 Anchor every task where research found it, so the implementer reads that range instead of searching the file again: the file and the symbol it changes (type, function, view, test, selector, `data-id`), never a line number, which the earlier phases shift. New code names the existing symbol or file it sits next to or follows. A task that spans several places lists each anchor; keep each task to one line. For a visual task, name the prototype screen it implements.
 
-One phase for a small feature. Each phase runs in its own implementer session, so size it to fit one: one area (for example backend, then web), about two requirements, ten files and six tasks at most. Split anything larger into two to four phases, ordered by dependency, each leaving the repo building and its tests passing. A feature that needs more than four phases is too big: propose a split.
+One phase for a small feature. Each phase runs in its own implementer session, so size it to fit one: one area (for example backend, then web), about two requirements, ten files and six tasks at most. Split anything larger into two to four phases, ordered by dependency, each leaving a coherent implementation for the validator to check after the last phase. A feature that needs more than four phases is too big: propose a split.
 
 ## Verification Plan
 

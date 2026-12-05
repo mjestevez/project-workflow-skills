@@ -44,14 +44,16 @@ If `feature.md` has no delta or acceptance criteria, stop with `block`: validati
 
 ### 1. Standard gate
 
-On the board, use the gate result supplied for the current tree. If you need to inspect it, run `gate <id> --status` and report any missing result or mismatched tree to the board with the digest and error. In standalone validation, run `gate <id>` to obtain or reuse its result. A failing gate is a High finding unless it is a demonstrated unrelated baseline failure under `work-standards`. In that case report its evidence and scope, as long as every feature scenario is still verified.
+Run `gate <id>` on the current tree, including on the board and after every repair. It runs `./init.sh` and reuses a recorded result for the same tree. Run the required verification rows the gate does not cover, leaving visual and layout checks to the visual validator.
+
+For a feature-caused failure, return `revise` with the failing command, test or scenario, the relevant error and the expected result after repair. Return `block` when an environment or access problem prevents required verification and cannot be resolved, or when the cause prevents an actionable repair brief. Record a demonstrated unrelated baseline failure and its evidence. Accept with that failure only if all feature scenarios and acceptance criteria are still verified.
 
 ### 2. Delta and acceptance criteria
 
 - Every added or modified requirement behaves as described and each of its scenarios passes or has convincing evidence; removed requirements are really gone.
 - Acceptance criteria are met and non-goals respected.
 - Expected file changes are present, or `progress.md` justifies the deviation; a behavior change the user did not approve is a `revise` or `block` finding.
-- Run the focused checks of the plan's verification table that the gate does not already cover. Verification hierarchy: static checks → tests and runtime checks → persistent E2E → manual or smoke checks. If an E2E command exists and the feature changes user-visible behavior, auth, routing or API flows, missing focused E2E coverage without a credible justification is normally a `revise` finding. When a check is expensive or needs external services, inspect the recorded evidence and say what was not rerun.
+- Verification hierarchy: static checks → tests and runtime checks → persistent E2E → manual or smoke checks. If an E2E command exists and the feature changes user-visible behavior, auth, routing or API flows, missing focused E2E coverage without a credible justification is normally a `revise` finding. Reuse only evidence for unchanged code that covers the required scenario. Record any check that could not run and why.
 
 ### 3. Regressions
 
@@ -89,7 +91,7 @@ On `accept`, it is part of the validation record.
 
 When the task says it is a revalidation, with the findings of the last validation and the files that changed, do not review the whole feature again:
 
-- use the gate evidence as above and check each earlier finding against the repair, and only those scenarios and acceptance criteria;
+- run the gate as above and rerun the failing focused checks for the earlier findings;
 - check the scenarios whose code the changed files touch, even when no finding named them; when the findings are none, that is the whole check;
 - for user adjustments after the final review, also check that they answer the user's feedback and stay within the delta and its non-goals;
 - widen the review only when the changes touch shared code or the gate fails in an area no finding named;

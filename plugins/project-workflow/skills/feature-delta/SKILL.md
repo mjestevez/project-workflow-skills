@@ -30,7 +30,7 @@ All paths are relative to the repository root.
 
 - Specify exactly one feature per run.
 - Do not implement code or modify application source files.
-- Do not build, run tests, `./init.sh` or the app: research reads the code. The implementer and the standard gate run them.
+- Do not build, run tests, `./init.sh` or the app: research reads the code. The validators run the planned checks.
 - Do not edit `docs/specs/`. Specs change only when a feature is closed; this skill writes the delta that will be applied then.
 - Create or update only:
   - `docs/features/<id>/feature.md` — delta and acceptance criteria.
@@ -136,7 +136,7 @@ Create or update `docs/features/<id>/plan.md` using `references/feature-template
 
 For a visual feature, use the Visual Design Impact section to list the affected screens and states and how to run them for the visual review, and point to the prototype, already built, as the approved layout instead of redesigning it. Name the project's screen dump command from `ENVIRONMENT.md` ([Screen dumps](../feature-flow/references/visual-review.md#screen-dumps)); when the project has none, the first phase that builds a screen has the task of creating it, recording it in `ENVIRONMENT.md` and running it, because the implementer follows the plan and the visual review cannot run without it. Write any visual decision the notes leave indicative only when the implementation must keep it. When revising an open feature at the orchestrator’s explicit request, incorporate the requested changes into the delta, summary and plan.
 
-For web layout changes, put risks the implementer can measure in the verification table. Use the supported widths near layout breakpoints, text enlargement and relevant default or transient states. Where applicable, check the full primary action clears fixed navigation, date and time values stay legible, and loading text meets the contrast target. Give each of these rows its trigger: layout checks for the screens whose layout changes, contrast only when colors, tokens, palette or theme change.
+For web layout changes, put risks the visual validator can measure in the verification table. Use the supported widths near layout breakpoints, text enlargement and relevant default or transient states. Where applicable, check the full primary action clears fixed navigation, date and time values stay legible, and loading text meets the contrast target. Give each of these rows its trigger: layout checks for the screens whose layout changes, contrast only when colors, tokens, palette or theme change.
 
 Keep it operational: about 120 lines, as the template describes. The number is a guide, not a limit.
 
@@ -154,7 +154,7 @@ Before finishing, check:
 - The client summary matches the delta and has no technical terms.
 - A future implementer knows exactly what to build without reading this chat; a future validator can decide pass/fail from the acceptance criteria.
 - The plan names concrete files or directories where possible, and says so when paths are provisional (pre-bootstrap). Every phase task carries the anchor research found for it (file and symbol, never a line number), as the template describes: the implementer goes straight to it.
-- Phases are ordered by dependency and sized for one session as the template describes (one area, at most six tasks), each with executable tasks, the verification rows it closes and a "Done when" check; a small feature has one phase.
+- Phases are ordered by dependency and sized for one session as the template describes (one area, at most six tasks), each with executable tasks, the verification rows it closes and a "Done when" implementation milestone; a small feature has one phase.
 - Verification uses commands or manual checks that exist in the repo today. If a persistent E2E command exists and the feature changes user-visible behavior, auth, routing or API flows, the plan adds or updates focused E2E coverage or justifies why not.
 - For `init.sh`, the plan states what it must do; the default rule is that it runs non-blocking startup/verification checks and never starts long-running servers.
 - Non-goals prevent scope creep, and unknowns are explicit.

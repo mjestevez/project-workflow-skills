@@ -486,8 +486,7 @@
           ]
         },
         {
-          "step": "validate",
-          "check": "gate"
+          "step": "validate"
         }
       ],
       "before": [
@@ -598,19 +597,6 @@
         "implemented": {
           "subject": true,
           "save": "build",
-          "verify": {
-            "run": "gate",
-            "field": "passed",
-            "equals": true,
-            "timeout": 1800,
-            "else": {
-              "next": "repair-gate",
-              "count": "gates",
-              "max": 3,
-              "limit": "El gate estándar sigue fallando tras {max} reparaciones: {details}",
-              "blocks": true
-            }
-          },
           "next": "validate",
           "require": {
             "type": "command",
@@ -657,19 +643,6 @@
         "implemented": {
           "subject": true,
           "save": "build",
-          "verify": {
-            "run": "gate",
-            "field": "passed",
-            "equals": true,
-            "timeout": 1800,
-            "else": {
-              "next": "repair-gate",
-              "count": "gates",
-              "max": 3,
-              "limit": "El gate estándar sigue fallando tras {max} reparaciones: {details}",
-              "blocks": true
-            }
-          },
           "next": "validate",
           "require": {
             "type": "command",
@@ -772,19 +745,6 @@
         "implemented": {
           "subject": true,
           "save": "build",
-          "verify": {
-            "run": "gate",
-            "field": "passed",
-            "equals": true,
-            "timeout": 1800,
-            "else": {
-              "next": "repair-gate",
-              "count": "gates",
-              "max": 3,
-              "limit": "El gate estándar sigue fallando tras {max} reparaciones: {details}",
-              "blocks": true
-            }
-          },
           "next": "validate",
           "require": {
             "type": "command",
@@ -833,19 +793,6 @@
         "implemented": {
           "subject": true,
           "save": "build",
-          "verify": {
-            "run": "gate",
-            "field": "passed",
-            "equals": true,
-            "timeout": 1800,
-            "else": {
-              "next": "repair",
-              "count": "gates",
-              "max": 3,
-              "limit": "El gate estándar sigue fallando tras {max} reparaciones: {details}",
-              "blocks": true
-            }
-          },
           "next": "revalidate",
           "require": {
             "type": "command",
@@ -872,7 +819,7 @@
       "role": "validator",
       "node": "validacion",
       "text": "Valida el código de forma independiente",
-      "task": "Validate the feature against its contract and return your verdict. The board ran the standard gate (`gate <id>`, which runs ./init.sh) on this tree and it passed; `gate <id> --status` returns that recorded result, so do not run ./init.sh again.",
+      "task": "Validate the feature against its contract and return your verdict. Run the standard gate (`gate <id>`) and the applicable plan checks as the skill describes.",
       "on": {
         "accept": {
           "write": "{folder}/validation.md",
@@ -983,7 +930,7 @@
       "node": "validacion",
       "text": "Revalida lo que falló: ronda {repairs}",
       "profile": "light",
-      "task": "Revalidate the feature after a repair instead of reviewing it all again. Findings of the last validation: {code_findings}. Files the repair changed: {changed_code}. The board ran the standard gate (`gate <id>`, which runs ./init.sh) on this tree and it passed; `gate <id> --status` returns that recorded result, so do not run ./init.sh again. Check those findings and the scenarios those files touch, and return the validation record for this round, with the earlier rounds summarized as the skill describes. When the findings are none, the repair answered the visual review: check only the scenarios those files touch.",
+      "task": "Revalidate the feature after a repair instead of reviewing it all again. Findings of the last validation: {code_findings}. Files the repair changed: {changed_code}. Run the standard gate (`gate <id>`) and the applicable plan checks as the skill describes. Check those findings and the scenarios those files touch, and return the validation record for this round, with the earlier rounds summarized as the skill describes. When the findings are none, the repair answered the visual review: check only the scenarios those files touch.",
       "on": {
         "accept": {
           "write": "{folder}/validation.md",
@@ -1041,19 +988,6 @@
         "implemented": {
           "subject": true,
           "save": "build",
-          "verify": {
-            "run": "gate",
-            "field": "passed",
-            "equals": true,
-            "timeout": 1800,
-            "else": {
-              "next": "repair",
-              "count": "gates",
-              "max": 3,
-              "limit": "El gate estándar sigue fallando tras {max} reparaciones: {details}",
-              "blocks": true
-            }
-          },
           "next": "revalidate-adjust",
           "require": {
             "type": "command",
@@ -1081,7 +1015,7 @@
       "node": "validacion",
       "text": "Revalida los ajustes",
       "profile": "light",
-      "task": "The user reviewed the implementation and asked for adjustments; their feedback is at the end of this task, and the implementer applied them. Files changed: {changed_code}. The board ran the standard gate (`gate <id>`, which runs ./init.sh) on this tree and it passed; `gate <id> --status` returns that recorded result, so do not run ./init.sh again. Do not review the whole feature again: check that the adjustments answer the feedback and stay within the delta and its non-goals, and that the scenarios the changed files touch still pass. Return the validation record for this round, with the earlier rounds summarized as the skill describes.",
+      "task": "The user reviewed the implementation and asked for adjustments; their feedback is at the end of this task, and the implementer applied them. Files changed: {changed_code}. Run the standard gate (`gate <id>`) and the applicable plan checks as the skill describes. Do not review the whole feature again: check that the adjustments answer the feedback and stay within the delta and its non-goals, and that the scenarios the changed files touch still pass. Return the validation record for this round, with the earlier rounds summarized as the skill describes.",
       "on": {
         "accept": {
           "write": "{folder}/validation.md",
@@ -1139,19 +1073,6 @@
       "on": {
         "accept": {
           "write": "{folder}/validation.md",
-          "verify": {
-            "run": "gate",
-            "field": "passed",
-            "equals": true,
-            "timeout": 1800,
-            "else": {
-              "next": "repair",
-              "count": "gates",
-              "max": 3,
-              "limit": "El gate estándar sigue fallando tras {max} reparaciones: {details}",
-              "blocks": true
-            }
-          },
           "end": "implementation",
           "summary": [
             "result",
@@ -1253,24 +1174,11 @@
       "text": "Repara: ronda {repairs}",
       "profile": "repair",
       "avatar": "mechanic",
-      "task": "The validators asked for changes. Apply this repair brief. When the repair is complete, set the feature status to implemented again and return outcome implemented, including when the repair changed behavior code. The board runs functional revalidation after the gate passes: {details}",
+      "task": "The validators asked for changes. Apply this repair brief. When the repair is complete, set the feature status to implemented again and return outcome implemented, including when the repair changed behavior code. The board runs functional revalidation after you hand off the repair: {details}",
       "on": {
         "implemented": {
           "subject": true,
           "save": "build",
-          "verify": {
-            "run": "gate",
-            "field": "passed",
-            "equals": true,
-            "timeout": 1800,
-            "else": {
-              "next": "repair",
-              "count": "gates",
-              "max": 3,
-              "limit": "El gate estándar sigue fallando tras {max} reparaciones: {details}",
-              "blocks": true
-            }
-          },
           "next": "revalidate",
           "require": {
             "type": "command",
@@ -1293,52 +1201,6 @@
         }
       }
     },
-    "repair-gate": {
-      "role": "implementer",
-      "node": "reparacion",
-      "text": "Repara las pruebas: ronda {repairs}",
-      "profile": "repair",
-      "avatar": "mechanic",
-      "task": "The standard gate (`gate <id>`, which runs ./init.sh) failed on the implementation before validation. Fix the failure and set the status to implemented again: {details}",
-      "on": {
-        "implemented": {
-          "subject": true,
-          "save": "build",
-          "verify": {
-            "run": "gate",
-            "field": "passed",
-            "equals": true,
-            "timeout": 1800,
-            "else": {
-              "next": "repair-gate",
-              "count": "gates",
-              "max": 3,
-              "limit": "El gate estándar sigue fallando tras {max} reparaciones: {details}",
-              "blocks": true
-            }
-          },
-          "next": "validate",
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          }
-        },
-        "replan": {
-          "next": "replan",
-          "count": "amendments",
-          "max": 3,
-          "limit": "El delta cambió más de {max} veces en una etapa",
-          "blocks": true
-        },
-        "blocked": {
-          "block": true
-        }
-      }
-    },
     "repair-look": {
       "role": "implementer",
       "node": "reparacion",
@@ -1350,20 +1212,7 @@
         "implemented": {
           "subject": true,
           "save": "build",
-          "verify": {
-            "run": "gate",
-            "field": "passed",
-            "equals": true,
-            "timeout": 1800,
-            "else": {
-              "next": "repair",
-              "count": "gates",
-              "max": 3,
-              "limit": "El gate estándar sigue fallando tras {max} reparaciones: {details}",
-              "blocks": true
-            }
-          },
-          "next": "recheck-visual",
+          "next": "revalidate",
           "require": {
             "type": "command",
             "run": "revision",
@@ -1376,19 +1225,6 @@
         "logic": {
           "subject": true,
           "save": "build",
-          "verify": {
-            "run": "gate",
-            "field": "passed",
-            "equals": true,
-            "timeout": 1800,
-            "else": {
-              "next": "repair",
-              "count": "gates",
-              "max": 3,
-              "limit": "El gate estándar sigue fallando tras {max} reparaciones: {details}",
-              "blocks": true
-            }
-          },
           "next": "revalidate",
           "require": {
             "type": "command",

@@ -2,7 +2,7 @@ export const descriptions = {
   'build-brief': 'Guide discovery for a new software project or a substantial product change and capture the agreed scope in a build brief.',
   'feature-delta': 'Specify and plan one draft feature against the living specs. Use when the user wants a feature delta, acceptance criteria or an implementation plan.',
   'feature-flow': 'Run, resume or close features through planning, implementation and independent validation, in session or on the optional feature board.',
-  'feature-implementer': 'Implement one specified feature from its existing delta and plan, and record verification evidence.',
+  'feature-implementer': 'Implement one specified feature from its existing delta and plan, and prepare the handoff for independent validation.',
   'feature-prototyper': 'Build a small interactive HTML prototype of only the screens and states one feature adds or changes, with the app\'s own assets and element ids shared with the implementation, for the user\'s approval before implementation.',
   'feature-propose': 'Register a draft feature, split an existing draft, or derive the initial MVP backlog.',
   'feature-validator': 'Independently review an implemented feature against its delta and existing specs, and return accept, revise or block.',

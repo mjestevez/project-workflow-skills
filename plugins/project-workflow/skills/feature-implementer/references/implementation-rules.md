@@ -22,7 +22,7 @@ Functional behavior never goes into `ARCHITECTURE.md` or `CONSTRAINTS.md`: it re
 
 - `specified` — ready to implement.
 - `in_progress` — implementation underway or incomplete. At most one feature per checkout; the feature board runs each feature in its own worktree.
-- `implemented` — every scenario and acceptance criterion self-verified with evidence in `progress.md`. Ready for independent validation; **not** accepted.
+- `implemented` — implementation and planned test coverage complete; awaiting independent validation.
 - `blocked` — cannot continue with the current contract; reason in `progress.md`.
 - `done` — set only by the orchestrator when closing after validator `accept`. Implementers never set it.
 
@@ -34,9 +34,7 @@ One per session, newest last, under 1,500 characters: every later role reads it 
 ## YYYY-MM-DD — [short goal]
 
 - Done: [what changed, by requirement ID]
-- Verification run: [rows of the plan's verification table this session ran, by ID: `ABC-001`, `ABC-003` pass]; one line per row that failed or did not run, with why
-- Standard gate: `gate <id>` — [result, or "run by the board"]
-- Evidence: [commands and pass/fail counts; no pasted output or test lists]
+- Pending verification: [affected verification rows by ID, commands or setup the validators need]
 - Decisions or deviations: [plan or delta changes and why]
 - Blockers: [none / blocker]
 - Next step: [the exact next action]

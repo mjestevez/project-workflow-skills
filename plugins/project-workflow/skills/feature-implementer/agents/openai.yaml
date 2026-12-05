@@ -1,4 +1,4 @@
 interface:
   display_name: "Feature Implementer"
-  short_description: "Implement one specified feature with evidence."
+  short_description: "Implement one specified feature for independent validation."
   default_prompt: "Use $feature-implementer to implement the next specified feature."

@@ -13,7 +13,7 @@
 | `revision` | `<id> [--confirm DIGEST \| --amend REASON]` | planner; without options it reports the current revision |
 | `log` | `<id> --title TITLE [--input FILE]` | every role that writes `progress.md` |
 | `check-role` | `<id> --role {planner,prototyper,implementer,validator,visual}` | orchestrator |
-| `gate` | `[id] [--status] [--fresh] [--preflight] [--timeout SECONDS]` | orchestrator, validator (`--status`) |
+| `gate` | `[id] [--status] [--fresh] [--preflight] [--timeout SECONDS]` | validator, orchestrator (`--status` / `--preflight`) |
 | `check-index` | `[--candidate FILE] [--folders] [--dependents ID]` | feature-propose |
 | `scaffold` | `{feature,harness} [id] [--input FILE] [--agents FILE] [--summary TEXT] [--language {en,es}] [--init FILE] [--pre-bootstrap]` | harness-starter, feature-propose |
 | `close` | `[id] (--check \| --apply \| --resume \| --finish) [--approved-revision R] [--input FILE]` | orchestrator |
