@@ -37,6 +37,8 @@ On the board, use the `feature-board` skill and pass it the absolute path of thi
 
 In this session, follow the rest of this skill.
 
+The board reads its optional autonomy modes from the manifest and fixes the choice for each task at launch. In the two automatic planning modes, the board records the contract revision, skips the prototype and visual validator, and retains independent functional validation and its repair loop. The most autonomous mode also closes automatically after acceptance. The session flow below uses manual approvals.
+
 ## Hard Rules
 
 - Work on one feature per orchestrator, one role at a time. Independent features can run in separate worktrees on the feature board.

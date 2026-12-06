@@ -1,5 +1,41 @@
 {
   "contract": 6,
+  "autonomy": {
+    "default": "manual",
+    "modes": {
+      "manual": {
+        "label": "Con aprobaciones",
+        "skip_nodes": [],
+        "auto_gates": []
+      },
+      "review": {
+        "label": "Solo revisión final",
+        "skip_visual": true,
+        "skip_nodes": [
+          "prototipo",
+          "aprobacion",
+          "visual"
+        ],
+        "auto_gates": [
+          "design"
+        ]
+      },
+      "automatic": {
+        "label": "Cierre automático",
+        "skip_visual": true,
+        "skip_nodes": [
+          "prototipo",
+          "aprobacion",
+          "visual",
+          "revision"
+        ],
+        "auto_gates": [
+          "design",
+          "implementation"
+        ]
+      }
+    }
+  },
   "ui": {
     "title": "Feature flow",
     "ready": "Lista para empezar. El planner preparará el delta, el prototipista un prototipo si tiene cambios visibles y, después, el planner el plan."
@@ -114,6 +150,7 @@
   "rules": "If a user decision is needed, return outcome blocked with the question in Spanish in details. A user decision is only a choice your skill, the delta and the plan leave open, or something only the user can provide (a tool to install, credentials, access); never block to ask whether to continue, to confirm a step your skill already settles or to finish unverified work.",
   "close": {
     "record": {
+      "automatic": "- Implementation accepted for automatic close ({date}): `{head}`",
       "file": "{folder}/progress.md",
       "line": "- Implementation approved on the board ({date}): `{head}`"
     },

@@ -17,6 +17,10 @@ Use a synchronous dialog for workflow questions that need a user decision: `requ
 
 Resolve project files from the target repository and references from the installed skill. Resolve ../<skill>/ from the packaged sibling skills. Pass absolute project and skill paths when delegating. Clarify an ambiguous target before writing. In generated project instructions, refer to installed skills by name or resolved path.
 
+## Autonomy on the board
+
+Follow the board's recorded autonomy mode. When `PROJECT_WORKFLOW_SKIP_VISUAL=1`, plan, implement and validate applicable acceptance criteria without a prototype, prototype IDs or the visual-review handoff. Keep the feature's actual visual classification. When `PROJECT_WORKFLOW_AUTO_CONFIRM` is set, the board records the current contract revision before implementation and handles any subsequent contract revision using the selected mode. Independent functional validation still applies.
+
 Use this skill after implementation. The validator is independent from the implementer: it does not trust self-reported completion and judges the work against repo artifacts and runtime evidence. Spend the review where the diff is: check each thing once, and do not repeat a check that has a recorded result for the same code.
 
 All paths are relative to the repository root.

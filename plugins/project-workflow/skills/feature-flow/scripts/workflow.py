@@ -54,6 +54,7 @@ PHASES = 4
 # progress.md lines that keep the contract confirmed: the user's approval, or a planner amendment of an
 # approved delta that does not change the agreed behavior.
 APPROVED = "Client summary approved"
+AUTO_APPROVED = "Contract confirmed automatically"
 AMENDED = "Delta amended without changing the agreed behavior"
 STAMP = r"\(\d{4}-\d{2}-\d{2}\): `([a-f0-9]{64})`"
 STATUSES = {"draft", "specified", "in_progress", "implemented", "blocked", "done"}
@@ -429,6 +430,10 @@ def review_delta(ident):
     return reviewed, digest(encoded(snapshot))
 
 
+def visual_workflow(entry):
+    return bool(entry.get("visual")) and os.environ.get("PROJECT_WORKFLOW_SKIP_VISUAL") != "1"
+
+
 def check_delta(args):
     if args.next_id:
         require(re.fullmatch(r"[A-Z][A-Z0-9]*", args.next_id), "Invalid requirement prefix")
@@ -442,10 +447,10 @@ def check_delta(args):
     warnings = phase_warnings(plan)
     entry = load_index().get(args.id) or {}
     dump = re.compile(r"screen dump|volcado de pantallas|comando de volcado", re.I)
-    if entry.get("visual") and plan and not dump.search(plan) and not dump.search(read_text(safe_path(ENVIRONMENT)) or ""):
+    if visual_workflow(entry) and plan and not dump.search(plan) and not dump.search(read_text(safe_path(ENVIRONMENT)) or ""):
         warnings.append("This visual feature's plan names no screen dump command and ENVIRONMENT.md records none: add "
                         "creating it to the first phase that builds a screen (see visual-review.md, Screen dumps)")
-    if entry.get("visual") and plan and not try_targets(read_text(safe_path(ENVIRONMENT))) \
+    if visual_workflow(entry) and plan and not try_targets(read_text(safe_path(ENVIRONMENT))) \
             and not re.search(r"## (?:Try|Probar)\b", plan):
         warnings.append("This visual feature has no way to try it by hand: ENVIRONMENT.md lists nothing under ## Try. "
                         "Add to a phase recording its run command under ## Try (see visual-review.md, Trying the app)")
@@ -585,7 +590,7 @@ def check_dumps(folder, review):
 def check_visual(args):
     entry = load_index().get(args.id)
     require(entry, f"Unknown feature: {args.id}")
-    if not entry.get("visual"):
+    if not visual_workflow(entry):
         return {"visual": False}
     folder = feature_path(args.id)
     if args.stage == "design":
@@ -675,7 +680,7 @@ def next_step(entry):
     if status in {"done", "blocked"}:
         return {"next": [], "reason": status}
     folder = feature_path(ident)
-    visual = entry["visual"]
+    visual = visual_workflow(entry)
     prototyped = (folder / "prototype/prototype.html").is_file()
     if status in {"draft", "specified"}:
         # One role at a time: the delta, then a visual feature's prototype drawn from it, then the plan.
@@ -1176,14 +1181,17 @@ def revision(args):
     current = digest(safe_path(folder / "feature.md").read_bytes())
     progress = safe_path(folder / "progress.md")
     log = read_text(progress) or ""
-    approved = re.findall(rf"^\s*- {APPROVED} {STAMP}[ \t]*$", log, re.M)
-    matches = re.findall(rf"^\s*- (?:{APPROVED}|{AMENDED}) {STAMP}(?:[ \t]+—.*)?[ \t]*$", log, re.M)
+    mode = os.environ.get("PROJECT_WORKFLOW_AUTO_CONFIRM")
+    automatic = f"{AUTO_APPROVED} [{mode}]" if mode else ""
+    approval = f"(?:{APPROVED}|{re.escape(automatic)})" if mode else APPROVED
+    approved = re.findall(rf"^\s*- {approval} {STAMP}[ \t]*$", log, re.M)
+    matches = re.findall(rf"^\s*- (?:{approval}|{AMENDED}) {STAMP}(?:[ \t]+—.*)?[ \t]*$", log, re.M)
     confirmed = bool(matches and matches[-1] == current)
     if args.confirm:
         require(args.confirm == current, "Contract changed since it was presented")
         if not confirmed:
             with progress.open("a", encoding="utf-8") as output:
-                output.write(f"\n- {APPROVED} ({date.today()}): `{current}`\n")
+                output.write(f"\n- {automatic or APPROVED} ({date.today()}): `{current}`\n")
         confirmed = True
     if args.amend:
         reason = " ".join(args.amend.split())
