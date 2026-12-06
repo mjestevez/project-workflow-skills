@@ -2,6 +2,7 @@
 
 import argparse
 import hashlib
+import html
 import json
 import os
 import re
@@ -20,10 +21,12 @@ FEATURES = Path("docs/features")
 INDEX = FEATURES / "feature_list.json"
 ENVIRONMENT = Path("ENVIRONMENT.md")
 ENVIRONMENT_SECTIONS = {"required": {"required", "obligatorio"}, "optional": {"optional", "opcional"},
-                        "services": {"services", "servicios"}}
+                        "services": {"services", "servicios"}, "integration": {"integration", "integración"}}
+# Cheap checks without services (format, lint, typecheck, build) that `gate --static` runs before a validator.
+STATIC_SECTIONS = {"static checks", "comprobaciones estáticas", "static"}
 ENVIRONMENT_SKELETON = ("# Environment\n\nTools the checks need on every host. The preflight (`gate --preflight`) "
                         "resolves them on each host; keep host-specific paths out.\n\n## Required\n\n"
-                        "## Optional\n\n## Services\n\n## Try\n\n## Known Issues\n")
+                        "## Optional\n\n## Services\n\n## Static checks\n\n## Try\n\n## Known Issues\n")
 # How the user tries the app by hand in the final review: `name` — run: `command` — open: `url`.
 TRY_SECTIONS = {"try", "probar"}
 # The project records the skills version it is migrated to; migrations.md lists what each version changes.
@@ -42,6 +45,10 @@ REVIEW_CAPTURES = 8
 FRAME = re.compile(r"""<[a-z][^>]*\bdata-screen=["']([^"']+)["'][^>]*>""", re.I)
 STATE = re.compile(r"""\bdata-state=["']([^"']+)["']""", re.I)
 ELEMENT = re.compile(r"""\bdata-id=["']([^"']+)["']""", re.I)
+# An element whose copy is fixed word for word in its state: `<p data-id="x" data-copy>Texto</p>`. Its text holds
+# no tags; check-visual compares it with the dump's label.
+COPY = re.compile(r"""<([a-z][\w-]*)\b(?=[^>]*\bdata-copy\b)[^>]*\bdata-id=["']([^"']+)["'][^>]*>([^<]*)</\1\s*>""",
+                  re.I)
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 REQUIREMENT = r"[A-Z][A-Z0-9]*-\d{3,}"
 PLAN_LINES = 120
@@ -513,6 +520,22 @@ def check_prototype(folder):
     return result
 
 
+def prototype_copy(folder):
+    """Per frame, `screen/state`, the exact copy of each data-id the prototype marks with data-copy."""
+    text = read_text(folder / "prototype/prototype.html") or ""
+    starts = list(FRAME.finditer(text))
+    copies = {}
+    for index, match in enumerate(starts):
+        state = STATE.search(match[0])
+        end = starts[index + 1].start() if index + 1 < len(starts) else len(text)
+        notes = text.find('id="notes"', match.end(), end)
+        body = text[match.end():notes if notes >= 0 else end]
+        fixed = {ident: html.unescape(" ".join(copy.split())) for _, ident, copy in COPY.findall(body)}
+        if fixed:
+            copies[f"{match[1]}/{state[1] if state else 'main'}"] = fixed
+    return copies
+
+
 def prototype_frames(folder):
     """Each frame of the prototype, `screen/state`, with the data-ids it fixes in page order."""
     text = read_text(folder / "prototype/prototype.html") or ""
@@ -556,6 +579,7 @@ def check_dumps(folder, review):
     """Compare the screen dumps with the prototype: every frame dumped, its data-ids present and in order, a stress
     dump per screen, and nothing overlapping, off screen or truncated."""
     frames = prototype_frames(folder)
+    copies = prototype_copy(folder)
     dumps, findings = {}, []
     for path in sorted(review.glob("*.json")) if review.is_dir() else []:
         try:
@@ -579,6 +603,10 @@ def check_dumps(folder, review):
         order = [ident for ident in present if ident in ids]
         if order != [ident for ident in ids if ident in order]:
             findings.append(f"{name}: order {', '.join(order)} differs from the prototype's")
+        labels = {element.get("id"): " ".join(str(element.get("label") or "").split()) for element in dump["elements"]}
+        for ident, copy in copies.get(frame, {}).items():
+            if ident in labels and labels[ident] != copy:
+                findings.append(f"{name}: copy of {ident} is «{labels[ident]}», the prototype fixes «{copy}»")
     for screen in sorted({frame.split("/")[0] for frame in frames}):
         if not any(frame.split("/")[0] == screen and size == "stress" for frame, size in dumps):
             findings.append(f"{screen}: no stress dump")
@@ -1130,15 +1158,29 @@ def prototype_digest(folder):
             "say what is fixed.\n" + "\n".join(parser.lines).strip())
 
 
+# The records of earlier rounds a role reads again in every round: served with the context instead.
+ROLE_RECORDS = {"validator": ("validation.md",), "visual": ("visual-review.md",)}
+# The subcommands each role runs, so the role does not read the CLI reference to find them.
+ROLE_COMMANDS = {
+    "planner": "`revision <id>`, `check-delta <id>`, `status <id> specified --role planner`, `log <id> --title T`.",
+    "prototyper": "`check-visual <id> --stage design`, `check-role <id> --role prototyper`, `log <id> --title T`.",
+    "implementer": "`gate <id> --static` after each phase and repair, `check-visual <id> --stage implementation` "
+                   "after a visual repair, `status <id> <status> --role implementer`, `log <id> --title T`.",
+    "validator": "`gate <id>` (`--fresh` only after the host changed), `check-delta <id>`, `log <id> --title T`.",
+    "visual": "`check-visual <id> --stage implementation`, `check-role <id> --role visual`, `log <id> --title T`.",
+}
+
+
 def context(args):
     folder = feature_path(args.id)
     skipped = CONTEXT_SKIPPED[args.role]
     require(args.phase is None or args.role == "implementer", "--phase is only for the implementer")
     blocks, notes = [], []
-    for name in ("feature.md", "plan.md", "progress.md"):
+    for name in ("feature.md", "plan.md", "progress.md", *ROLE_RECORDS.get(args.role, ())):
         text = read_text(safe_path(folder / name))
         if text is None:
-            notes.append(f"{name}: missing")
+            if name not in ROLE_RECORDS.get(args.role, ()):
+                notes.append(f"{name}: missing")
             continue
         if name == "progress.md":
             text, reduced = progress_context(text)
@@ -1166,9 +1208,11 @@ def context(args):
         blocks.append((folder / "prototype/prototype.html (outline)", outline))
     if args.role in MAP_ROLES:
         blocks.append((Path("code map"), code_map(folder, read_text(safe_path(folder / "plan.md")), args.phase)))
-    documents = ", ".join(["feature.md", "plan.md", "progress.md"] + (["prototype.html"] if outline else [])) \
+    served = [path.name for path, _ in blocks if path.name in ROLE_RECORDS.get(args.role, ())]
+    documents = ", ".join(["feature.md", "plan.md", "progress.md", *served] + (["prototype.html"] if outline else [])) \
         + " or feature_list.json"
-    header =[f"# Context — {args.id} ({args.role})", ""]
+    header = [f"# Context — {args.id} ({args.role})", "",
+              f"Workflow CLI for this role (no need to read cli.md): {ROLE_COMMANDS[args.role]}", ""]
     if notes:
         header += [f"This is the feature's documentation for your role: do not read {documents} again. It is "
                    "reduced; read only an omitted section, and only when you need it:",
@@ -1535,7 +1579,7 @@ def environment_tools(text):
             if not code:
                 continue
             minimum = re.search(r"(?:>=|≥)\s*v?(\d+(?:\.\d+)*)", item)
-            check = re.search(r"check:\s*`([^`]+)`", item)
+            check = re.search(r"(?:check|health):\s*`([^`]+)`", item)
             start = re.search(r"start:\s*`([^`]+)`", item)
             tools[kind].append({"tool": code[0], "minimum": minimum[1] if minimum else None,
                                 "check": check[1] if check else code[1] if len(code) > 1 else f"{code[0]} --version",
@@ -1600,7 +1644,11 @@ def environment(start=False):
         tools = environment_tools(text)
     host = {"source": str(ENVIRONMENT) if text is not None else "PROJECT_WORKFLOW_REQUIRED_TOOLS",
             "present": [], "missing": [], "outdated": [], "optional_missing": [], "services_down": []}
-    for item in tools.pop("services", []):
+    # A tool is one word; a test command or a shell line under Required can never be found on a host.
+    host["invalid"] = [item["tool"] for item in tools.get("required", []) if not re.fullmatch(r"[\w.+-]+", item["tool"])]
+    tools["required"] = [item for item in tools.get("required", []) if item["tool"] not in host["invalid"]]
+    # The integration backend of `## Integration` is checked and started like a service: its health check must pass.
+    for item in [*tools.pop("services", []), *tools.pop("integration", [])]:
         # A service is a running process the checks need, such as the Docker engine: its check must succeed.
         if service_running(item["check"]):
             continue
@@ -1655,27 +1703,68 @@ def code_tree():
                               creationflags=BACKGROUND_FLAGS).stdout.decode().strip()
 
 
+# Exit codes and output that mean the host could not run a check, not that the code failed it. Such a result
+# is never recorded: the next call on the same tree runs again once the host is fixed.
+ENVIRONMENT_EXITS = {126, 127}
+ENVIRONMENT_OUTPUT = re.compile(r"command not found|: not found$|No such file or directory: '?(?:node|npm|npx|java)\b",
+                                re.M)
+
+
+def static_checks():
+    """The commands of ENVIRONMENT.md's `## Static checks`, one `command` per item, in order."""
+    text = read_text(safe_path(ENVIRONMENT)) or ""
+    for title, _, body, end in sections(text, 2):
+        if title.casefold() in STATIC_SECTIONS:
+            return [code[0] for item in re.findall(r"^[-*]\s+(.+)$", text[body:end], re.M)
+                    if (code := re.findall(r"`([^`]+)`", item))]
+    return []
+
+
+def environment_key():
+    """What the host contributes to a gate result: PATH and where each required tool resolves."""
+    text = read_text(safe_path(ENVIRONMENT))
+    required = [item["tool"].split()[0] for item in environment_tools(text)["required"]] if text else []
+    parts = [os.environ.get("PATH", ""), *(f"{tool}={resolved_tool(tool)}" for tool in required)]
+    return digest("\n".join(parts).encode("utf-8"))[:12]
+
+
+def gate_outcome(code, output):
+    if code is None or code in ENVIRONMENT_EXITS or ENVIRONMENT_OUTPUT.search(output):
+        return "environment"
+    return "pass" if code == 0 else "fail"
+
+
 def gate(args):
-    """Run ./init.sh once per code tree; later calls on the same tree reuse the recorded result."""
+    """Run ./init.sh once per code tree and host; later calls on the same tree reuse the recorded result.
+
+    --static runs ENVIRONMENT.md's `## Static checks` instead, the cheap gate the board runs before a validator."""
     script = Path("init.sh")
     if args.preflight:
         host = environment(start=True)
         missing = [*host["missing"], *(f"{item['tool']} {item['version']} (requiere {item['minimum']})" for item in host["outdated"])]
+        invalid = host.get("invalid", [])
         if script.is_file() and not gate_bash():
             missing.append("Bash (Git Bash o WSL operativo)")
         down = [f"{item['service']} (`{item['check']}` falla)" for item in host["services_down"]]
         details = "; ".join(part for part in (
             "Herramientas requeridas ausentes o antiguas: " + ", ".join(missing) if missing else "",
-            "Servicios parados: " + ", ".join(down) + ". Arráncalos y reintenta" if down else "") if part)
-        return {"passed": not missing and not down, "environment": host, "details": details}
+            "Servicios parados: " + ", ".join(down) + ". Arráncalos y reintenta" if down else "",
+            "ENVIRONMENT.md: entradas no válidas en Required (una herramienta con su versión, no una orden): "
+            + ", ".join(invalid) if invalid else "") if part)
+        return {"passed": not missing and not down and not invalid, "environment": host, "details": details}
     tree = code_tree()
-    store = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) / "workflow-gate" / f"{tree}.json"
+    name = f"{tree}-{environment_key()}{'.static' if args.static else ''}.json"
+    store = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) / "workflow-gate" / name
     if not args.fresh and store.is_file():
         try:
             return {**json.loads(store.read_text(encoding="utf-8")), "cached": True}
         except ValueError:
             pass
-    if not script.is_file():
+    checks = static_checks() if args.static else None
+    if args.static and not checks:
+        return {"tree": tree, "passed": True, "outcome": "missing", "cached": False,
+                "details": "ENVIRONMENT.md has no `## Static checks`: the static gate does not run."}
+    if not args.static and not script.is_file():
         return {"tree": tree, "passed": True, "outcome": "missing", "cached": False,
                 "details": "No init.sh: the repository has no standard gate yet."}
     if args.status:
@@ -1686,15 +1775,29 @@ def gate(args):
         return {"tree": tree, "passed": False, "outcome": "environment", "cached": False,
                 "details": "init.sh requires a working Bash (Git Bash or an initialized WSL distribution on Windows)."}
     started = date.today().isoformat()
-    try:
-        done = subprocess.run([bash, str(script)], capture_output=True, encoding="utf-8", errors="replace",
-                              timeout=args.timeout, creationflags=BACKGROUND_FLAGS)
-        code, output = done.returncode, (done.stdout + done.stderr).strip()
-    except subprocess.TimeoutExpired as error:
-        code, output = None, f"init.sh timed out after {args.timeout} s.\n{error.stdout or ''}"
+    commands = [[bash, "-c", check] for check in checks] if args.static else [[bash, str(script)]]
+    code, output = 0, ""
+    deadline = time.monotonic() + args.timeout
+    for command in commands:
+        try:
+            done = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace",
+                                  timeout=max(1, deadline - time.monotonic()), creationflags=BACKGROUND_FLAGS)
+            code, text = done.returncode, (done.stdout + done.stderr).strip()
+        except subprocess.TimeoutExpired as error:
+            stdout = error.stdout.decode(errors="replace") if isinstance(error.stdout, bytes) else error.stdout or ""
+            code, text = None, f"{command[-1]} timed out after {args.timeout} s.\n{stdout}"
+        output = f"{output}\n$ {command[-1]}\n{text}".strip() if args.static else text
+        if code != 0:
+            break
+    outcome = gate_outcome(code, output)
     lines = output.splitlines()
-    result = {"tree": tree, "passed": code == 0, "outcome": "pass" if code == 0 else "fail", "exit": code,
+    result = {"tree": tree, "passed": outcome == "pass", "outcome": outcome, "exit": code,
               "date": started, "details": "\n".join(lines[-GATE_TAIL:])}
+    if outcome == "environment":
+        # The host failed, not the code: report it without recording it for this tree.
+        result["details"] = "The host could not run the gate (missing tool, PATH or timeout); fix the host and " \
+                            "run it again.\n" + result["details"]
+        return {**result, "cached": False}
     try:
         atomic_write(store, encoded(result))
     except OSError as error:
@@ -1891,6 +1994,7 @@ def cli():
     command.add_argument("--status", action="store_true", help="report the recorded result without running")
     command.add_argument("--timeout", type=int, default=1800)
     command.add_argument("--preflight", action="store_true", help="verify tools required to run the gate")
+    command.add_argument("--static", action="store_true", help="run only ENVIRONMENT.md's static checks")
     command.set_defaults(run=gate)
 
     command = commands.add_parser("check-role")

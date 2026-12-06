@@ -90,6 +90,23 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("- Optional missing: missing-optional-test-tool", context)
         self.assertIn("- Services down: engine", context)
 
+    def test_preflight_rejects_commands_under_required_and_starts_the_integration_backend(self):
+        python = Path(sys.executable).name
+        (self.root / "ENVIRONMENT.md").write_text(
+            "# Environment\n\n## Required\n\n"
+            f"- `{python}` >= 3.0\n- `cd web && npx playwright test --grep \"X\"`\n"
+            "- `powershell -NoProfile -Command x`\n\n## Integration\n\n"
+            f"- `backend` — start: `touch {self.root}/backend.up` — health: `test -f {self.root}/backend.up` — "
+            "stop: `true`\n", encoding="utf-8")
+        env = {**os.environ, "PATH": f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}"}
+        result = self.run_cli("gate", "example", "--preflight", env=env)
+        self.assertFalse(result["passed"])
+        self.assertIn("entradas no válidas en Required", result["details"])
+        self.assertIn("powershell -NoProfile -Command x", result["details"])
+        self.assertEqual(result["environment"]["missing"], [])
+        self.assertEqual(result["environment"]["services_started"], ["backend"])
+        self.assertTrue((self.root / "backend.up").is_file())
+
     def test_gate_reuses_evidence_for_the_same_code_tree(self):
         env = {**os.environ, "PROJECT_WORKFLOW_REQUIRED_TOOLS": ""}
         (self.root / "init.sh").write_bytes(b"#!/usr/bin/env bash\nexit 0\n")
@@ -104,6 +121,41 @@ class WorkflowTest(unittest.TestCase):
         changed = self.run_cli("gate", "example", "--status")
         self.assertEqual(changed["outcome"], "not-run")
         self.assertNotEqual(changed["tree"], first["tree"])
+
+    def test_gate_does_not_record_host_failures(self):
+        env = {**os.environ, "PROJECT_WORKFLOW_REQUIRED_TOOLS": ""}
+        (self.root / "init.sh").write_bytes(b"#!/usr/bin/env bash\nmissing-workflow-test-node --version\n")
+        if not self.run_cli("gate", "example", "--preflight", env=env)["passed"]:
+            self.skipTest("No working Bash")
+        failed = self.run_cli("gate", "example")
+        self.assertEqual((failed["outcome"], failed["passed"]), ("environment", False))
+        # Nothing was recorded: once the host is fixed the same tree runs again instead of reusing the failure.
+        self.assertEqual(self.run_cli("gate", "example", "--status")["outcome"], "not-run")
+        (self.root / "init.sh").write_bytes(b"#!/usr/bin/env bash\nexit 3\n")
+        self.assertEqual(self.run_cli("gate", "example", "--fresh")["outcome"], "fail")
+        self.assertEqual(self.run_cli("gate", "example", "--status")["outcome"], "fail")
+        # A different PATH is a different host: its result is not reused.
+        moved = {**os.environ, "PATH": f"{self.root}{os.pathsep}{os.environ['PATH']}"}
+        self.assertEqual(self.run_cli("gate", "example", "--status", env=moved)["outcome"], "not-run")
+
+    def test_static_gate_runs_the_static_checks_only(self):
+        env = {**os.environ, "PROJECT_WORKFLOW_REQUIRED_TOOLS": ""}
+        if not self.run_cli("gate", "example", "--preflight", env=env)["passed"]:
+            self.skipTest("No working Bash")
+        self.assertEqual(self.run_cli("gate", "example", "--static")["outcome"], "missing")
+        (self.root / "init.sh").write_bytes(b"#!/usr/bin/env bash\ntouch full.ran\n")
+        (self.root / "ENVIRONMENT.md").write_text(
+            "# Environment\n\n## Required\n\n## Static checks\n\n- `echo lint-ran`\n- `exit 2` — typecheck\n"
+            "- `echo never-ran`\n", encoding="utf-8")
+        result = self.run_cli("gate", "example", "--static")
+        self.assertEqual((result["outcome"], result["exit"]), ("fail", 2))
+        self.assertIn("$ exit 2", result["details"])
+        self.assertIn("lint-ran", result["details"])
+        self.assertNotIn("never-ran", result["details"])
+        self.assertFalse((self.root / "full.ran").exists())
+        # The static result is recorded apart from the full gate's.
+        self.assertTrue(self.run_cli("gate", "example", "--static", "--status")["cached"])
+        self.assertEqual(self.run_cli("gate", "example", "--status")["outcome"], "not-run")
 
     def plan(self):
         (self.folder / "feature.md").write_text(DELTA, encoding="utf-8")
@@ -281,6 +333,24 @@ class WorkflowTest(unittest.TestCase):
         dump("02-inicio-lleno", "lleno", [items])
         self.assertIn("02-inicio-lleno.json: missing inicio.titulo",
                       self.run_cli("check-visual", "example", "--stage", "implementation")["findings"])
+        # Copy the prototype fixes word for word with data-copy is compared with the dump's label, per state.
+        (self.folder / "prototype/prototype.html").write_text(PROTOTYPE.replace(
+            '<h1 data-id="inicio.titulo">Hola</h1></section>',
+            '<h1 data-copy data-id="inicio.titulo">Hola  &amp; bienvenida</h1></section>', 1), encoding="utf-8")
+        (self.folder / "screenshots/01-inicio-vacio.json").write_text(json.dumps(
+            {"screen": "inicio", "state": "vacio", "viewport": {"width": 390, "height": 844},
+             "elements": [{"id": "inicio.titulo", "label": "Adiós", "frame": [16, 60, 358, 40]}]}), encoding="utf-8")
+        findings = self.run_cli("check-visual", "example", "--stage", "implementation")["findings"]
+        self.assertIn("01-inicio-vacio.json: copy of inicio.titulo is «Adiós», the prototype fixes «Hola & bienvenida»",
+                      findings)
+        self.assertFalse([item for item in findings if "02-inicio-lleno.json: copy" in item])
+        (self.folder / "screenshots/01-inicio-vacio.json").write_text(json.dumps(
+            {"screen": "inicio", "state": "vacio", "viewport": {"width": 390, "height": 844},
+             "elements": [{"id": "inicio.titulo", "label": "Hola & bienvenida", "frame": [16, 60, 358, 40]}]}),
+            encoding="utf-8")
+        self.assertFalse([item for item in self.run_cli("check-visual", "example", "--stage", "implementation")["findings"]
+                          if "copy of" in item])
+        (self.folder / "prototype/prototype.html").write_text(PROTOTYPE, encoding="utf-8")
         for number in range(2, 10):
             (self.folder / f"screenshots/{number:02d}-inicio-vacio.png").write_bytes(b"png")
         self.assertIn("9 captures", self.run_cli("check-visual", "example", "--stage", "implementation")["warnings"][0])

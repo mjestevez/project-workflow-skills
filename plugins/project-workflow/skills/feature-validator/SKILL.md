@@ -33,7 +33,7 @@ All paths are relative to the repository root.
 
 ## Inputs
 
-Run the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root using the Python command supplied by the board or an available Python 3 interpreter. It returns compact JSON, and `context` prints Markdown. Its commands and arguments are in [cli.md](../feature-flow/references/cli.md): do not run `--help`.
+Run the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root using the Python command supplied by the board or an available Python 3 interpreter. It returns compact JSON, and `context` prints Markdown. Its commands and arguments are in [cli.md](../feature-flow/references/cli.md), but the context already lists this role's commands: open cli.md only for an argument the context does not show, and do not run `--help`.
 
 1. `select validator [id]`. Require an explicit request for interim review or revalidation of a done feature.
 2. `context <id> --role validator`: the client summary, delta, acceptance criteria, non-goals, expected files, verification plan, the last `progress.md` entry, the touched specs, `ENVIRONMENT.md` with what this host has of it, and the code map: the files the feature changed, with each declaration's line range. It leaves out the technical approach on purpose: judge the result against the contract. It is the feature's documentation for this session: do not read `feature.md`, `plan.md`, `progress.md` or `feature_list.json` again, and read an omitted section only when you need it.

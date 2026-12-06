@@ -126,6 +126,11 @@
       "try": [
         "try",
         "{id}"
+      ],
+      "gate-static": [
+        "gate",
+        "{id}",
+        "--static"
       ]
     }
   },
@@ -384,7 +389,7 @@
       "label": "Validador visual",
       "avatar": "photographer",
       "node": "visual",
-      "fresh": true,
+      "fresh": false,
       "deny_read": [
         "*/feature_list.json",
         "*/prototype/prototype.html"
@@ -642,6 +647,19 @@
               "confirmed": true
             },
             "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          },
+          "verify": {
+            "run": "gate-static",
+            "field": "passed",
+            "equals": true,
+            "timeout": 900,
+            "else": {
+              "next": "fix-static",
+              "count": "static",
+              "max": 2,
+              "blocks": true,
+              "limit": "La puerta estática sigue fallando tras {max} arreglos: {details}"
+            }
           }
         },
         "phase": {
@@ -688,6 +706,19 @@
               "confirmed": true
             },
             "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          },
+          "verify": {
+            "run": "gate-static",
+            "field": "passed",
+            "equals": true,
+            "timeout": 900,
+            "else": {
+              "next": "fix-static",
+              "count": "static",
+              "max": 2,
+              "blocks": true,
+              "limit": "La puerta estática sigue fallando tras {max} arreglos: {details}"
+            }
           }
         },
         "phase": {
@@ -790,6 +821,19 @@
               "confirmed": true
             },
             "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          },
+          "verify": {
+            "run": "gate-static",
+            "field": "passed",
+            "equals": true,
+            "timeout": 900,
+            "else": {
+              "next": "fix-static",
+              "count": "static",
+              "max": 2,
+              "blocks": true,
+              "limit": "La puerta estática sigue fallando tras {max} arreglos: {details}"
+            }
           }
         },
         "phase": {
@@ -838,6 +882,19 @@
               "confirmed": true
             },
             "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          },
+          "verify": {
+            "run": "gate-static",
+            "field": "passed",
+            "equals": true,
+            "timeout": 900,
+            "else": {
+              "next": "fix-static-repair",
+              "count": "static",
+              "max": 2,
+              "blocks": true,
+              "limit": "La puerta estática sigue fallando tras {max} arreglos: {details}"
+            }
           }
         },
         "replan": {
@@ -960,7 +1017,8 @@
         "block": {
           "block": true
         }
-      }
+      },
+      "fresh": true
     },
     "revalidate": {
       "role": "validator",
@@ -1033,6 +1091,19 @@
               "confirmed": true
             },
             "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          },
+          "verify": {
+            "run": "gate-static",
+            "field": "passed",
+            "equals": true,
+            "timeout": 900,
+            "else": {
+              "next": "fix-static-adjust",
+              "count": "static",
+              "max": 2,
+              "blocks": true,
+              "limit": "La puerta estática sigue fallando tras {max} arreglos: {details}"
+            }
           }
         },
         "replan": {
@@ -1224,6 +1295,19 @@
               "confirmed": true
             },
             "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          },
+          "verify": {
+            "run": "gate-static",
+            "field": "passed",
+            "equals": true,
+            "timeout": 900,
+            "else": {
+              "next": "fix-static-repair",
+              "count": "static",
+              "max": 2,
+              "blocks": true,
+              "limit": "La puerta estática sigue fallando tras {max} arreglos: {details}"
+            }
           }
         },
         "replan": {
@@ -1244,12 +1328,12 @@
       "text": "Pule las pantallas: ronda {polish}",
       "profile": "repair",
       "avatar": "mechanic",
-      "task": "The visual validator asked for changes. Apply this repair brief and set the status to implemented again. Return implemented when you changed only presentation (layout, styles, copy, assets) and logic when you also had to change behavior code (state, data, validation, navigation): {details}",
+      "task": "The visual validator asked for changes. Apply this repair brief, run the screen dump for its frames and `check-visual <id> --stage implementation` until none of the brief's data-ids has a finding, and set the status to implemented again. Return implemented when you changed only presentation (layout, styles, copy, assets): the visual validator checks it next. Return logic when you also had to change behavior code (state, data, validation, navigation): the functional validator revalidates it: {details}",
       "on": {
         "implemented": {
           "subject": true,
           "save": "build",
-          "next": "revalidate",
+          "next": "recheck-visual",
           "require": {
             "type": "command",
             "run": "revision",
@@ -1257,6 +1341,19 @@
               "confirmed": true
             },
             "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          },
+          "verify": {
+            "run": "gate-static",
+            "field": "passed",
+            "equals": true,
+            "timeout": 900,
+            "else": {
+              "next": "fix-static-look",
+              "count": "static",
+              "max": 2,
+              "blocks": true,
+              "limit": "La puerta estática sigue fallando tras {max} arreglos: {details}"
+            }
           }
         },
         "logic": {
@@ -1270,6 +1367,199 @@
               "confirmed": true
             },
             "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          },
+          "verify": {
+            "run": "gate-static",
+            "field": "passed",
+            "equals": true,
+            "timeout": 900,
+            "else": {
+              "next": "fix-static-repair",
+              "count": "static",
+              "max": 2,
+              "blocks": true,
+              "limit": "La puerta estática sigue fallando tras {max} arreglos: {details}"
+            }
+          }
+        },
+        "replan": {
+          "next": "replan-repair",
+          "count": "amendments",
+          "max": 3,
+          "limit": "El delta cambió más de {max} veces en una etapa",
+          "blocks": true
+        },
+        "blocked": {
+          "block": true
+        }
+      }
+    },
+    "fix-static": {
+      "role": "implementer",
+      "profile": "repair",
+      "avatar": "mechanic",
+      "node": "reparacion",
+      "text": "Arregla la puerta estática: intento {static}",
+      "task": "The static gate (`gate <id> --static`) failed before the validator could start. Fix what it reports without changing the agreed behavior, run `gate <id> --static` again until it passes, and set the status to implemented again: {details}",
+      "on": {
+        "implemented": {
+          "save": "build",
+          "next": "validate",
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          },
+          "verify": {
+            "run": "gate-static",
+            "field": "passed",
+            "equals": true,
+            "timeout": 900,
+            "else": {
+              "next": "fix-static",
+              "count": "static",
+              "max": 2,
+              "blocks": true,
+              "limit": "La puerta estática sigue fallando tras {max} arreglos: {details}"
+            }
+          }
+        },
+        "replan": {
+          "next": "replan-repair",
+          "count": "amendments",
+          "max": 3,
+          "limit": "El delta cambió más de {max} veces en una etapa",
+          "blocks": true
+        },
+        "blocked": {
+          "block": true
+        }
+      }
+    },
+    "fix-static-repair": {
+      "role": "implementer",
+      "profile": "repair",
+      "avatar": "mechanic",
+      "node": "reparacion",
+      "text": "Arregla la puerta estática: intento {static}",
+      "task": "The static gate (`gate <id> --static`) failed before the validator could start. Fix what it reports without changing the agreed behavior, run `gate <id> --static` again until it passes, and set the status to implemented again: {details}",
+      "on": {
+        "implemented": {
+          "save": "build",
+          "next": "revalidate",
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          },
+          "verify": {
+            "run": "gate-static",
+            "field": "passed",
+            "equals": true,
+            "timeout": 900,
+            "else": {
+              "next": "fix-static-repair",
+              "count": "static",
+              "max": 2,
+              "blocks": true,
+              "limit": "La puerta estática sigue fallando tras {max} arreglos: {details}"
+            }
+          }
+        },
+        "replan": {
+          "next": "replan-repair",
+          "count": "amendments",
+          "max": 3,
+          "limit": "El delta cambió más de {max} veces en una etapa",
+          "blocks": true
+        },
+        "blocked": {
+          "block": true
+        }
+      }
+    },
+    "fix-static-adjust": {
+      "role": "implementer",
+      "profile": "repair",
+      "avatar": "mechanic",
+      "node": "reparacion",
+      "text": "Arregla la puerta estática: intento {static}",
+      "task": "The static gate (`gate <id> --static`) failed before the validator could start. Fix what it reports without changing the agreed behavior, run `gate <id> --static` again until it passes, and set the status to implemented again: {details}",
+      "on": {
+        "implemented": {
+          "save": "build",
+          "next": "revalidate-adjust",
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          },
+          "verify": {
+            "run": "gate-static",
+            "field": "passed",
+            "equals": true,
+            "timeout": 900,
+            "else": {
+              "next": "fix-static-adjust",
+              "count": "static",
+              "max": 2,
+              "blocks": true,
+              "limit": "La puerta estática sigue fallando tras {max} arreglos: {details}"
+            }
+          }
+        },
+        "replan": {
+          "next": "replan-repair",
+          "count": "amendments",
+          "max": 3,
+          "limit": "El delta cambió más de {max} veces en una etapa",
+          "blocks": true
+        },
+        "blocked": {
+          "block": true
+        }
+      }
+    },
+    "fix-static-look": {
+      "role": "implementer",
+      "profile": "repair",
+      "avatar": "mechanic",
+      "node": "reparacion",
+      "text": "Arregla la puerta estática: intento {static}",
+      "task": "The static gate (`gate <id> --static`) failed before the validator could start. Fix what it reports without changing the agreed behavior, run `gate <id> --static` again until it passes, and set the status to implemented again: {details}",
+      "on": {
+        "implemented": {
+          "save": "build",
+          "next": "recheck-visual",
+          "require": {
+            "type": "command",
+            "run": "revision",
+            "expect": {
+              "confirmed": true
+            },
+            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
+          },
+          "verify": {
+            "run": "gate-static",
+            "field": "passed",
+            "equals": true,
+            "timeout": 900,
+            "else": {
+              "next": "fix-static-look",
+              "count": "static",
+              "max": 2,
+              "blocks": true,
+              "limit": "La puerta estática sigue fallando tras {max} arreglos: {details}"
+            }
           }
         },
         "replan": {
