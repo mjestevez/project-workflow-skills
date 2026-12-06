@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.19.0
+
+- Released: 2026-12-06
+- Changes: the implementer runs the static gate (`gate <id> --static`, from `ENVIRONMENT.md`'s new `## Static checks`) and the tests of the files it touched before every handoff, and the board runs it again before any validator. `ENVIRONMENT.md` gains `## Integration` (the per-worktree backend for the live suite), which `gate --preflight` starts and checks, and `## Required` lists only tools with a version check. `gate` no longer caches environment failures. A presentation-only repair goes back to the visual review without a functional revalidation, up to five repair rounds; on close the validator reviews again only after a conflict, an update that touches the feature's files or a failing static gate. Every autonomy mode keeps the prototype and the visual review.
+- Automatic: none
+- Steps: project: add `## Static checks` to `ENVIRONMENT.md` after `## Services`, one `` `command` `` per item, in order (format, lint, typecheck, build), none needing a service (done when the section lists the commands and `workflow.py gate <id> --static` runs them). Project with a backend: add `## Integration` with `` `start: command` ``, `` `health: command` `` that proves the migration applied, the seed or test user, `` `stop: command` `` and the variable with the URL the live suite reads (done when `gate <id> --preflight` starts it and the health check passes). Remove from `## Required` any item that is not `` `tool` >= version — check: `tool --version` `` for the platforms that run the checks, such as test commands or `powershell` on Linux (done when every item has that form).
+- Ask: how to start an isolated backend per worktree, when the repository does not show it.
+
 ## 0.18.0
 
 - Released: 2026-12-03
