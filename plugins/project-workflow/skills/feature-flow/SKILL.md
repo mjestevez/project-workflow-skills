@@ -37,7 +37,7 @@ On the board, use the `feature-board` skill and pass it the absolute path of thi
 
 In this session, follow the rest of this skill.
 
-The board reads its optional autonomy modes from the manifest and fixes the choice for each task at launch. In the two automatic planning modes, the board records the contract revision, skips the prototype and visual validator, and retains independent functional validation and its repair loop. The most autonomous mode also closes automatically after acceptance. The session flow below uses manual approvals.
+The board reads its optional autonomy modes from the manifest and fixes the choice for each task at launch. Every mode keeps the prototype, the visual validator and the functional validation with their repair loops. In the review mode the board records the contract revision instead of asking for the proposal approval, and the user only approves the final review and the close. The automatic mode also skips the final review and closes automatically after acceptance. The session flow below uses manual approvals.
 
 ## Hard Rules
 

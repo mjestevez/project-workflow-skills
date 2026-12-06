@@ -10,11 +10,8 @@
       },
       "review": {
         "label": "Solo revisión final",
-        "skip_visual": true,
         "skip_nodes": [
-          "prototipo",
-          "aprobacion",
-          "visual"
+          "aprobacion"
         ],
         "auto_gates": [
           "design"
@@ -22,11 +19,8 @@
       },
       "automatic": {
         "label": "Cierre automático",
-        "skip_visual": true,
         "skip_nodes": [
-          "prototipo",
           "aprobacion",
-          "visual",
           "revision"
         ],
         "auto_gates": [
