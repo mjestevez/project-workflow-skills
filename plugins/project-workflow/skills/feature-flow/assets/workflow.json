@@ -939,7 +939,7 @@
           "mark": "code",
           "next": "repair",
           "count": "repairs",
-          "max": 3,
+          "max": 5,
           "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
           "blocks": true,
           "require": {
@@ -988,7 +988,7 @@
           ],
           "next": "repair-look",
           "count": "polish",
-          "max": 3,
+          "max": 5,
           "over": {
             "write": "{folder}/visual-review.md",
             "end": "implementation",
@@ -997,7 +997,7 @@
               "plan",
               "build"
             ],
-            "reason": "La revisión visual sigue con hallazgos bloqueantes tras 3 arreglos"
+            "reason": "La revisión visual sigue con hallazgos bloqueantes tras 5 arreglos"
           },
           "require": {
             "type": "command",
@@ -1051,7 +1051,7 @@
           "mark": "code",
           "next": "repair",
           "count": "repairs",
-          "max": 3,
+          "max": 5,
           "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
           "blocks": true,
           "require": {
@@ -1149,7 +1149,7 @@
           "mark": "code",
           "next": "repair",
           "count": "repairs",
-          "max": 3,
+          "max": 5,
           "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
           "blocks": true,
           "require": {
@@ -1195,7 +1195,7 @@
           "mark": "code",
           "next": "repair",
           "count": "repairs",
-          "max": 3,
+          "max": 5,
           "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
           "blocks": true,
           "require": {
@@ -1245,7 +1245,7 @@
           ],
           "next": "repair-look",
           "count": "polish",
-          "max": 3,
+          "max": 5,
           "over": {
             "write": "{folder}/visual-review.md",
             "end": "implementation",
@@ -1254,7 +1254,7 @@
               "plan",
               "build"
             ],
-            "reason": "La revisión visual sigue con hallazgos bloqueantes tras 3 arreglos"
+            "reason": "La revisión visual sigue con hallazgos bloqueantes tras 5 arreglos"
           },
           "require": {
             "type": "command",
