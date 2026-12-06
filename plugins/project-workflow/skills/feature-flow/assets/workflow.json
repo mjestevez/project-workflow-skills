@@ -121,6 +121,9 @@
         "try",
         "{id}"
       ],
+      "migrate": [
+        "migrate"
+      ],
       "gate-static": [
         "gate",
         "{id}",
