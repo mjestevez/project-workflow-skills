@@ -14,6 +14,7 @@
 | `log` | `<id> --title TITLE [--input FILE]` | every role that writes `progress.md` |
 | `check-role` | `<id> --role {planner,prototyper,implementer,validator,visual}` | orchestrator |
 | `gate` | `[id] [--status] [--fresh] [--preflight] [--static] [--timeout SECONDS]` | validator, implementer and board (`--static`), orchestrator (`--status` / `--preflight`) |
+| `integration-stop` | — | board, from a worktree it removes: runs the `stop:` command of each `## Integration` item |
 | `check-index` | `[--candidate FILE] [--folders] [--dependents ID]` | feature-propose |
 | `scaffold` | `{feature,harness} [id] [--input FILE] [--agents FILE] [--summary TEXT] [--language {en,es}] [--init FILE] [--pre-bootstrap]` | harness-starter, feature-propose |
 | `close` | `[id] (--check \| --apply \| --resume \| --finish) [--approved-revision R] [--input FILE]` | orchestrator |

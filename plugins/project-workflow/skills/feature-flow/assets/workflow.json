@@ -121,6 +121,9 @@
         "try",
         "{id}"
       ],
+      "integration-stop": [
+        "integration-stop"
+      ],
       "migrate": [
         "migrate"
       ],

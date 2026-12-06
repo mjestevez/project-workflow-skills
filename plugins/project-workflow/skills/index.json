@@ -23,7 +23,7 @@
     },
     {
       "name": "feature-flow",
-      "version": "a4b45f37d68c1becc597704be68ce56ca637829b9cba1df203b5b21b7afba075",
+      "version": "255bf7828d96d53d234685ab5ef183c4961473839c85d9568f2dd0c50ce7cd8a",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -102,7 +102,7 @@
     },
     {
       "name": "workflow-migrate",
-      "version": "fde3c92765a5ddffaa6e52bab5fbf31e129895ff48559380b88e5479ff47197a",
+      "version": "74c2c47b3bcee267d9cd4761a31b7423c90e709ec18c483125edba809050bbf2",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",

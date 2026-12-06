@@ -157,6 +157,19 @@ class WorkflowTest(unittest.TestCase):
         self.assertTrue(self.run_cli("gate", "example", "--static", "--status")["cached"])
         self.assertEqual(self.run_cli("gate", "example", "--status")["outcome"], "not-run")
 
+    def test_integration_stop_runs_each_stop_command(self):
+        (self.root / "ENVIRONMENT.md").write_text(
+            "# Environment\n\n## Integration\n\n- `backend` — start: `true` — health: `true` — stop: `touch stopped`\n"
+            "- `cache` — start: `true` — health: `true`\n", encoding="utf-8")
+        result = self.run_cli("integration-stop")
+        self.assertEqual((result["stopped"], result["failed"], result["passed"]), (["backend"], [], True))
+        self.assertTrue((self.root / "stopped").exists())
+        (self.root / "ENVIRONMENT.md").write_text(
+            "# Environment\n\n## Integration\n\n- `backend` — health: `true` — stop: `false`\n", encoding="utf-8")
+        result = self.run_cli("integration-stop")
+        self.assertFalse(result["passed"])
+        self.assertEqual(result["failed"][0]["item"], "backend")
+
     def plan(self):
         (self.folder / "feature.md").write_text(DELTA, encoding="utf-8")
         (self.folder / "plan.md").write_text("# Plan\n\n- Screen dump: `scripts/dump.sh`\n- Try: `## Try` web entry\n", encoding="utf-8")

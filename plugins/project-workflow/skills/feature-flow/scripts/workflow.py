@@ -1581,9 +1581,10 @@ def environment_tools(text):
             minimum = re.search(r"(?:>=|≥)\s*v?(\d+(?:\.\d+)*)", item)
             check = re.search(r"(?:check|health):\s*`([^`]+)`", item)
             start = re.search(r"start:\s*`([^`]+)`", item)
+            stop = re.search(r"stop:\s*`([^`]+)`", item)
             tools[kind].append({"tool": code[0], "minimum": minimum[1] if minimum else None,
                                 "check": check[1] if check else code[1] if len(code) > 1 else f"{code[0]} --version",
-                                "start": start[1] if start else None})
+                                "start": start[1] if start else None, "stop": stop[1] if stop else None})
     return tools
 
 
@@ -1631,6 +1632,36 @@ def service_running(check):
                               creationflags=BACKGROUND_FLAGS).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
+
+
+INTEGRATION_STOP_WAIT = 300
+
+
+def integration_stop(args):
+    """Stop this worktree's integration backend with the `stop:` command of each `## Integration` item, so a removed
+    worktree leaves no containers or networks behind. Run it from the worktree being removed."""
+    text = read_text(safe_path(ENVIRONMENT))
+    items = [item for item in environment_tools(text).get("integration", []) if item["stop"]] if text else []
+    result = {"stopped": [], "failed": []}
+    for item in items:
+        command = item["stop"].split()
+        path = resolved_tool(command[0])
+        if not path:
+            result["failed"].append({"item": item["tool"], "details": f"{command[0]} not found"})
+            continue
+        try:
+            done = subprocess.run([path, *command[1:]], capture_output=True, encoding="utf-8", errors="replace",
+                                  timeout=INTEGRATION_STOP_WAIT, creationflags=BACKGROUND_FLAGS)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            result["failed"].append({"item": item["tool"], "details": str(error)})
+            continue
+        if done.returncode == 0:
+            result["stopped"].append(item["tool"])
+        else:
+            result["failed"].append({"item": item["tool"],
+                                     "details": "\n".join((done.stdout + done.stderr).strip().splitlines()[-GATE_TAIL:])})
+    result["passed"] = not result["failed"]
+    return result
 
 
 def environment(start=False):
@@ -1996,6 +2027,9 @@ def cli():
     command.add_argument("--preflight", action="store_true", help="verify tools required to run the gate")
     command.add_argument("--static", action="store_true", help="run only ENVIRONMENT.md's static checks")
     command.set_defaults(run=gate)
+
+    command = commands.add_parser("integration-stop", help="stop this worktree's integration backend")
+    command.set_defaults(run=integration_stop)
 
     command = commands.add_parser("check-role")
     command.add_argument("id")
