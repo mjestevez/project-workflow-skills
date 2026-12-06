@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.19.1
+
+- Released: 2026-12-06
+- Changes: `workflow.py integration-stop` runs the `stop:` command of each `## Integration` item; the board runs it before removing a worktree and removes the networks of Docker Compose projects left without containers, so finished features no longer exhaust Docker's address pools.
+- Automatic: none
+- Steps: project with `## Integration`: give each item a `` stop: `command` `` that removes its containers and networks (done when every item has one and `workflow.py integration-stop` reports it under `stopped` from a worktree whose backend runs).
+- Ask: none
+
 ## 0.19.0
 
 - Released: 2026-12-06
