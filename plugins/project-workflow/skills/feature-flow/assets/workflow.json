@@ -1168,7 +1168,7 @@
     },
     "rebase-check": {
       "role": "validator",
-      "node": "validacion",
+      "node": "cierre",
       "text": "Revalida tras actualizar con la rama principal",
       "profile": "light",
       "task": "The principal branch moved and was merged into the feature branch after your last accept. Do not review the feature again: run `check-delta <id>` and `gate <id>`, look only at the files the merge brought that the feature also touches, and return the validation record for this round, with the earlier rounds summarized as the skill describes, or revise when the merge broke a scenario or the gate.",
