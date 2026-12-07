@@ -50,3 +50,8 @@ Update the manifest whenever a role's skill changes its outcomes, the result it 
 - `checks`: what the board verifies before showing each gate: `command` (runs a cli command, can `expect` output fields and `record` them for the close), `only-paths`, `status` and `accepted` (a validation record with one accept verdict).
 - `artifacts`: the documents the page shows as tabs, each with an `id`, its tab `label`, the `stages` it serves, and the first existing of its `files` (HTML in a sandboxed frame, otherwise Markdown) and/or a `folder` of images.
 - `try`: optional, how the user tries the app by hand at a gate: the `stages` it shows in and `run`, the `cli` command that returns `{"targets": [{"name", "run", "open"}]}`. The board shows a *Probar* button per target, runs `run` in the item's worktree, opens `open` when it answers and stops it on any decision or when the board closes.
+
+
+Contract 7 adds optional `handoffs`. Its `role`, `admission` and `evidence` values name CLI commands. Admission returns the same migrations and interrupted closures as session selection. The role command receives `{role}` and `{outcome}` and validates the handoff after its report has been written. The evidence command returns the tree, contract revision and independent acceptance references for the final candidate. `functional_limit` and `visual_limit` are the number of repairs allowed in each category for the whole task. `close.resume` names the command that completes the interrupted archive from its journal.
+
+`autonomy.version` identifies the policy fixed at task start. The three Project Workflow modes all retain visual stages. Only approval gates differ.

@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.20.0
+
+- Released: 2026-12-07
+- Changes: workflow contract 7 pins autonomy, checks role handoffs against the candidate and requires independent functional and visual evidence before closure.
+- Automatic: `environment-tool-fields`
+- Steps: run `migrate --apply` and resolve `environment_diagnostics`. Keep individual executables under Required and Optional. Move full test or build commands into Static checks or the feature verification plan, and add `platform: windows`, `platform: linux` or `platform: macos` where appropriate. Ensure executable projects have a working `init.sh`. For open features preserve the selected mode and prior review records. Add `verification-plan.json` and explicit prototype states for work still in progress. Run the new handoffs and renew final approval for an old candidate without current evidence.
+- Ask: when a legacy command could belong to more than one check, or changing the approved delta or design needs a planner decision.
+
 ## 0.19.1
 
 - Released: 2026-12-06

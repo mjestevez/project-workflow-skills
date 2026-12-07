@@ -104,3 +104,7 @@ When the task says it is a revalidation, with the findings of the last validatio
 ## Output Summary
 
 Report the verdict, feature id, scenarios checked by requirement ID, regressions, mergeability, the gate and checks run, findings by severity with the repair brief when `revise` or `block`, the security assessment (or the line saying there is no security surface), the client summary with its differences, and the validation record when `accept`.
+
+## Candidate evidence
+
+Run `verify-handoff <id> --actor validator` in the independent session. For each required scenario report its observed result as `- Criterion: ID | evidence` in the validation record. Return `revise` for actionable defects, recording each as `- Finding: ID | evidence`. On acceptance include `- Verified: ID | evidence` for each previously open finding you rechecked. Use `block` only when external evidence identifies an impediment. Include lines headed `Impediment:`, `Owner:` and `Resume when:` in the handoff details.

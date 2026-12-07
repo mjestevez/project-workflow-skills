@@ -2,10 +2,11 @@
 
 import argparse
 import hashlib
-import html
 import json
+import math
 import os
 import re
+import shlex
 import shutil
 import stat
 import subprocess
@@ -20,6 +21,7 @@ BACKGROUND_FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 FEATURES = Path("docs/features")
 INDEX = FEATURES / "feature_list.json"
 ENVIRONMENT = Path("ENVIRONMENT.md")
+WORKFLOW_MANIFEST = Path(__file__).resolve().parents[1] / "assets" / "workflow.json"
 ENVIRONMENT_SECTIONS = {"required": {"required", "obligatorio"}, "optional": {"optional", "opcional"},
                         "services": {"services", "servicios"}, "integration": {"integration", "integración"}}
 # Cheap checks without services (format, lint, typecheck, build) that `gate --static` runs before a validator.
@@ -42,13 +44,6 @@ PROTOTYPE_SCREENS = 6
 PROTOTYPE_BYTES = 60_000
 # The visual validator measures from element dumps and looks at a few captures only for contrast.
 REVIEW_CAPTURES = 8
-FRAME = re.compile(r"""<[a-z][^>]*\bdata-screen=["']([^"']+)["'][^>]*>""", re.I)
-STATE = re.compile(r"""\bdata-state=["']([^"']+)["']""", re.I)
-ELEMENT = re.compile(r"""\bdata-id=["']([^"']+)["']""", re.I)
-# An element whose copy is fixed word for word in its state: `<p data-id="x" data-copy>Texto</p>`. Its text holds
-# no tags; check-visual compares it with the dump's label.
-COPY = re.compile(r"""<([a-z][\w-]*)\b(?=[^>]*\bdata-copy\b)[^>]*\bdata-id=["']([^"']+)["'][^>]*>([^<]*)</\1\s*>""",
-                  re.I)
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 REQUIREMENT = r"[A-Z][A-Z0-9]*-\d{3,}"
 PLAN_LINES = 120
@@ -438,7 +433,7 @@ def review_delta(ident):
 
 
 def visual_workflow(entry):
-    return bool(entry.get("visual")) and os.environ.get("PROJECT_WORKFLOW_SKIP_VISUAL") != "1"
+    return bool(entry.get("visual"))
 
 
 def check_delta(args):
@@ -497,8 +492,8 @@ def check_prototype(folder):
     page = folder / "prototype/prototype.html"
     require(page.is_file(), f"A visual feature needs its prototype: {page}")
     text = read_text(page)
-    frames = [f"{match[1]}/{state[1] if (state := STATE.search(match[0])) else 'main'}" for match in FRAME.finditer(text)]
-    ids = sorted(set(ELEMENT.findall(text)))
+    frames, copies = prototype_inventory(folder)
+    ids = {ident for frame in frames.values() for ident in frame}
     require(frames, f"{page} has no frames: give each screen and state a <section data-screen=... data-state=...>")
     require(ids, f"{page} has no element ids: give every fixed element a data-id")
     warnings = []
@@ -514,41 +509,78 @@ def check_prototype(folder):
                         f"{PROTOTYPE_BYTES // 1000} KB of plain HTML and CSS")
     if "data:image" in text or "data:font" in text:
         warnings.append("prototype.html inlines data: URIs; reference the files in prototype/assets/ instead")
-    result = {"visual": True, "frames": frames, "ids": len(ids)}
+    declared = visual_states(folder)
+    expected = declared or []
+    require(not expected or len(expected) == len(set(expected)) and set(expected) == frames.keys(),
+            f"{page}: prototype states differ from feature.md; missing {sorted(set(expected) - frames.keys())}, "
+            f"unexpected {sorted(frames.keys() - set(expected))}")
+    result = {"visual": True, "frames": list(frames), "ids": len(ids),
+              "inventory": {key: [{"id": ident, **({"text": copies[key][ident]} if ident in copies.get(key, {}) else {})}
+                                  for ident in frame] for key, frame in frames.items()}}
     if warnings:
         result["warnings"] = warnings
     return result
 
 
-def prototype_copy(folder):
-    """Per frame, `screen/state`, the exact copy of each data-id the prototype marks with data-copy."""
-    text = read_text(folder / "prototype/prototype.html") or ""
-    starts = list(FRAME.finditer(text))
-    copies = {}
-    for index, match in enumerate(starts):
-        state = STATE.search(match[0])
-        end = starts[index + 1].start() if index + 1 < len(starts) else len(text)
-        notes = text.find('id="notes"', match.end(), end)
-        body = text[match.end():notes if notes >= 0 else end]
-        fixed = {ident: html.unescape(" ".join(copy.split())) for _, ident, copy in COPY.findall(body)}
-        if fixed:
-            copies[f"{match[1]}/{state[1] if state else 'main'}"] = fixed
-    return copies
+def visual_states(folder):
+    text = read_text(folder / "feature.md") or ""
+    for title, _, start, end in sections(text, 2):
+        if title.casefold() in {"visual states", "estados visuales"}:
+            return re.findall(r"^\s*[-*]\s+`([^/`]+/[^/`]+)`", text[start:end], re.M)
+    return None
 
 
-def prototype_frames(folder):
-    """Each frame of the prototype, `screen/state`, with the data-ids it fixes in page order."""
-    text = read_text(folder / "prototype/prototype.html") or ""
-    starts = list(FRAME.finditer(text))
-    frames = {}
-    for index, match in enumerate(starts):
-        state = STATE.search(match[0])
-        end = starts[index + 1].start() if index + 1 < len(starts) else len(text)
-        notes = text.find('id="notes"', match.end(), end)
-        body = text[match.end():notes if notes >= 0 else end]
-        ids = list(dict.fromkeys(ELEMENT.findall(match[0] + body)))
-        frames[f"{match[1]}/{state[1] if state else 'main'}"] = ids
-    return frames
+class PrototypeInventory(HTMLParser):
+    def __init__(self):
+        super().__init__()
+        self.frames, self.copies, self.stack = {}, {}, []
+
+    def handle_starttag(self, tag, attrs):
+        values = dict(attrs)
+        frame = self.stack[-1][1] if self.stack else None
+        excluded = (self.stack and self.stack[-1][3]) or tag in PrototypeDigest.SKIPPED
+        line = self.getpos()[0]
+        copy = None
+        if not excluded and ("data-screen" in values or "data-state" in values):
+            screen, state = (values.get(key) or "" for key in ("data-screen", "data-state"))
+            require(not frame and tag not in PrototypeDigest.VOID
+                    and all(re.fullmatch(r"[\w.-]+", key) for key in (screen, state)),
+                    f"prototype.html:{line}: expected explicit data-screen and data-state on a frame")
+            frame = f"{screen}/{state}"
+            require(frame not in self.frames, f"prototype.html:{line}: duplicate frame {frame}")
+            self.frames[frame], self.copies[frame] = [], {}
+        if not excluded and ("data-id" in values or "data-copy" in values):
+            ident = values.get("data-id")
+            require(frame and ident and re.fullmatch(r"[\w.:-]+", ident) and ident not in self.frames[frame],
+                    f"prototype.html:{line}: missing or duplicate data-id {ident!r} in {frame}")
+            self.frames[frame].append(ident)
+            if "data-copy" in values:
+                copy = self.copies[frame][ident] = [values.get("alt") or values.get("value") or ""]
+        if tag not in PrototypeDigest.VOID:
+            self.stack.append((tag, frame, copy, excluded))
+
+    def handle_endtag(self, tag):
+        for index in range(len(self.stack) - 1, -1, -1):
+            if self.stack[index][0] == tag:
+                del self.stack[index:]
+                break
+
+    def handle_data(self, data):
+        if self.stack and not self.stack[-1][3]:
+            for _, _, copy, _ in self.stack:
+                if copy is not None:
+                    copy.append(data)
+
+
+def prototype_inventory(folder):
+    page = folder / "prototype/prototype.html"
+    parser = PrototypeInventory()
+    parser.feed(read_text(page) or "")
+    parser.close()
+    require(parser.frames, f"{page} has no frames: use data-screen and data-state")
+    require(all(parser.frames.values()), f"{page} has frames without fixed data-id elements")
+    return parser.frames, {frame: {ident: " ".join("".join(parts).split()) for ident, parts in copies.items()}
+                           for frame, copies in parser.copies.items()}
 
 
 def dump_findings(dump, name):
@@ -576,26 +608,34 @@ def dump_findings(dump, name):
 
 
 def check_dumps(folder, review):
-    """Compare the screen dumps with the prototype: every frame dumped, its data-ids present and in order, a stress
-    dump per screen, and nothing overlapping, off screen or truncated."""
-    frames = prototype_frames(folder)
-    copies = prototype_copy(folder)
+    """Compare every frame and size with its prototype inventory."""
+    frames, copies = prototype_inventory(folder)
     dumps, findings = {}, []
+    number = lambda value: type(value) in (int, float) and math.isfinite(value)
     for path in sorted(review.glob("*.json")) if review.is_dir() else []:
         try:
             dump = json.loads(read_text(path))
-            key = (f"{dump['screen']}/{dump['state']}", dump.get("size", "default"))
-            require(isinstance(dump["viewport"]["width"], (int, float)) and isinstance(dump["elements"], list)
-                    and all(len(element["frame"]) == 4 for element in dump["elements"]), "bad shape")
+            key = (f"{dump['screen']}/{dump['state']}", dump["size"])
+            require(key[0] in frames and key[1] in ("default", "stress"), f"unexpected frame or size {key}")
+            require(key not in dumps, f"duplicate dump {key}")
+            require(all(number(dump["viewport"][axis]) and dump["viewport"][axis] > 0 for axis in ("width", "height")),
+                    "invalid viewport geometry")
+            require(isinstance(dump["elements"], list) and dump["elements"], "elements is empty or invalid")
+            ids = [element.get("id") for element in dump["elements"] if element.get("id")]
+            require(all(isinstance(ident, str) for ident in ids) and len(ids) == len(set(ids)), "duplicate or invalid id")
+            require(all(isinstance(element["frame"], list) and len(element["frame"]) == 4
+                        and all(map(number, element["frame"])) and min(element["frame"][2:]) > 0
+                        for element in dump["elements"]), "invalid element geometry")
         except (ValueError, KeyError, TypeError, AttributeError) as error:
             findings.append(f"{path.name}: not a screen dump ({error}); see visual-review.md")
             continue
         dumps[key] = (path.name, dump)
-    for frame, ids in frames.items():
-        if (frame, "default") not in dumps:
-            findings.append(f"{frame}: no dump")
-            continue
-        name, dump = dumps[(frame, "default")]
+    for frame in frames:
+        for size in ("default", "stress"):
+            if (frame, size) not in dumps:
+                findings.append(f"{frame}: no {size} dump")
+    for (frame, _), (name, dump) in dumps.items():
+        ids = frames[frame]
         present = [element.get("id") for element in dump["elements"] if element.get("id")]
         missing = [ident for ident in ids if ident not in present]
         if missing:
@@ -607,10 +647,6 @@ def check_dumps(folder, review):
         for ident, copy in copies.get(frame, {}).items():
             if ident in labels and labels[ident] != copy:
                 findings.append(f"{name}: copy of {ident} is «{labels[ident]}», the prototype fixes «{copy}»")
-    for screen in sorted({frame.split("/")[0] for frame in frames}):
-        if not any(frame.split("/")[0] == screen and size == "stress" for frame, size in dumps):
-            findings.append(f"{screen}: no stress dump")
-    for name, dump in dumps.values():
         findings += dump_findings(dump, name)
     return sorted(name for name, _ in dumps.values()), findings
 
@@ -626,7 +662,6 @@ def check_visual(args):
     review = safe_path(folder / "screenshots")
     shots = images(review)
     dumps, findings = check_dumps(safe_path(folder), review)
-    require(shots or dumps, f"A visual feature needs the screen dumps of its dump command in {review}/")
     result = {"visual": True, "verdict": verdict(folder / "visual-review.md"), "screenshots": shots, "dumps": dumps,
               "findings": findings}
     if len(shots) > REVIEW_CAPTURES:
@@ -728,8 +763,29 @@ def next_step(entry):
         return {"next": ["implementer"], "reason": "the proposal is approved"}
     if status == "in_progress":
         return {"next": ["implementer"], "reason": "implementation in progress"}
+    policy_text = read_text(folder / "workflow-policy.json")
+    policy = json.loads(policy_text) if policy_text else {}
+    handoffs = policy.get("handoffs", [])
+    requires_repair = (handoffs[-1]["outcome"] in ("revise", "polish") if handoffs else
+                       verdict(folder / "validation.md") == "revise"
+                       or (visual and verdict(folder / "visual-review.md") == "polish"))
+    if requires_repair:
+        if handoffs and handoffs[-1].get("escalated"):
+            return {"next": [], "reason": "repair limit reached with open findings"}
+        return {"next": ["implementer"], "reason": "the recorded verdict calls for repairs"}
     accepted = verdict(folder / "validation.md") == "accept"
-    looked = not visual or verdict(folder / "visual-review.md") in {"accept", "polish"}
+    looked = not visual or verdict(folder / "visual-review.md") == "accept"
+    if policy:
+        if accepted:
+            try:
+                verify_record(ident, "validator")
+            except (OSError, ValueError, subprocess.SubprocessError):
+                accepted = False
+        if visual and accepted and looked:
+            try:
+                verify_record(ident, "visual")
+            except (OSError, ValueError, subprocess.SubprocessError):
+                looked = False
     if accepted and looked:
         return {"next": ["review"], "reason": "verdicts recorded; reuse them only if they still match the implementation"}
     if not accepted:
@@ -742,6 +798,13 @@ def changed(*paths):
 
 
 def check_role(args):
+    result = checked_role(args)
+    if getattr(args, "outcome", None) and (feature_path(args.id) / "workflow-policy.json").is_file():
+        record_session_handoff(args, result)
+    return result
+
+
+def checked_role(args):
     index = load_index()
     entry = index.get(args.id)
     require(entry, f"Unknown feature: {args.id}")
@@ -761,13 +824,23 @@ def check_role(args):
             problems.append(str(error))
 
     check(not changed(SPECS), f"{SPECS}/ changed; only the close may edit it")
+    outcome = getattr(args, "outcome", None)
+    if outcome in {"block", "blocked", "replan"}:
+        require(not problems, "; ".join(problems))
+        return result
     if args.role == "planner":
-        check(status == "specified", f"status is {status}, expected specified")
+        allowed = ("draft", "specified") if outcome == "drafted" else ("specified",)
+        check(outcome == "amended" or status in allowed, f"status is {status}, expected {' or '.join(allowed)}")
         if attempt(lambda: review_delta(args.id)):
             areas = delta_areas(args.id)
-            check(sorted(entry["areas"]) == sorted(areas), f"areas are {entry['areas']}, the delta touches {areas}")
+            check(outcome == "drafted" or sorted(entry["areas"]) == sorted(areas),
+                  f"areas are {entry['areas']}, the delta touches {areas}")
         check(has_section(folder / "feature.md", *CLIENT_SUMMARY), "feature.md has no client summary")
-        check((folder / "plan.md").is_file(), "plan.md is missing")
+        check(outcome == "drafted" or (folder / "plan.md").is_file(), "plan.md is missing")
+        if outcome == "drafted" and visual_workflow(entry):
+            check(visual_states(folder), "feature.md needs a Visual states section with the explicit screen/state pairs")
+        if outcome == "design":
+            attempt(lambda: verification_plan(folder, entry))
     elif args.role == "prototyper":
         found = attempt(lambda: check_visual(argparse.Namespace(id=args.id, stage="design")))
         if found:
@@ -775,18 +848,76 @@ def check_role(args):
     elif args.role == "implementer":
         check(status in ROLE_STATUS["implementer"][0], f"status is {status}, expected in_progress, implemented or blocked")
         check(changed(folder / "progress.md"), "progress.md has no new entry")
+        if outcome in {"implemented", "logic", "phase"}:
+            expected = "in_progress" if outcome == "phase" else "implemented"
+            check(status == expected, f"status is {status}, expected {expected}")
+            check(revision(argparse.Namespace(id=args.id, confirm=None, amend=None))["confirmed"],
+                  "feature.md changed after the user approved it")
+            attempt(lambda: verify_record(args.id, "implementer", outcome == "phase"))
     else:
         check(status == "implemented", f"status is {status}, expected implemented")
         if args.role == "validator":
-            check(verdict(folder / "validation.md") == "accept", "validation.md needs exactly one `- Verdict: accept` line")
+            if outcome in (None, "accept"):
+                check(verdict(folder / "validation.md") == "accept",
+                      "validation.md needs exactly one `- Verdict: accept` line")
+            if outcome == "accept":
+                verified = attempt(lambda: verify_record(args.id, "validator"))
+                if verified:
+                    text = read_text(folder / "validation.md") or ""
+                    criteria = re.findall(r"^- Criterion: ([\w.-]+) \| (\S.*)$", text, re.M)
+                    reported = {ident for ident, _ in criteria}
+                    missing = set(verified["results"]) - reported
+                    check(not missing, f"validation.md needs the observed result by criterion: {sorted(missing)}")
         else:
             found = attempt(lambda: check_visual(argparse.Namespace(id=args.id, stage="implementation")))
             if found:
                 result.update(found)
             check(verdict(folder / "visual-review.md") in {"accept", "polish"},
                   "visual-review.md needs exactly one `- Verdict: accept` or `- Verdict: polish` line")
+            if outcome in (None, "accept") and verdict(folder / "visual-review.md") == "accept":
+                check(found and not found["findings"], f"Open visual findings: {(found or {}).get('findings')}")
+            if outcome == "accept":
+                attempt(lambda: verify_record(args.id, "visual"))
     require(not problems, "; ".join(problems))
     return result
+
+
+def record_session_handoff(args, result):
+    folder = feature_path(args.id)
+    path = safe_path(folder / "workflow-policy.json")
+    policy = json.loads(path.read_bytes())
+    policy.pop("approved", None)
+    outcome = args.outcome
+    category = {"validator": "functional", "visual": "visual"}.get(args.role)
+    findings = policy.setdefault("findings", {})
+    record_path = {"validator": folder / "validation.md", "visual": folder / "visual-review.md"}.get(args.role)
+    text = read_text(args.input or record_path) if args.input or record_path else ""
+    text = text or ""
+    event = {"role": args.role, "outcome": outcome, "at": time.time(),
+             "tree": code_tree(), "result": result}
+    if outcome in ("block", "blocked"):
+        blocker = dict(re.findall(r"^(Impediment|Owner|Resume when):\s*(\S.*)$", text, re.M))
+        require(len(blocker) == 3, "A blocker needs an impediment, owner and observable resumption condition")
+        event["blocker"] = blocker
+    if category and outcome in ("revise", "polish"):
+        defects = re.findall(r"^- Finding: ([\w.-]+) \| (\S.*)$", text, re.M)
+        require(defects and len({ident for ident, _ in defects}) == len(defects), "Record each finding's ID and evidence")
+        for ident, evidence in defects:
+            findings[f"{category}:{ident}"] = {"id": ident, "category": category, "evidence": evidence,
+                                                "state": "open", "tree": event["tree"]}
+        counts = policy.setdefault("repair_counts", {})
+        counts[category] = counts.get(category, 0) + 1
+        limits = json.loads(WORKFLOW_MANIFEST.read_bytes())["handoffs"]
+        event["escalated"] = counts[category] > limits[f"{category}_limit"]
+        result["escalated"] = event["escalated"]
+    if category and outcome == "accept":
+        open_findings = [item for item in findings.values() if item["category"] == category and item["state"] == "open"]
+        for finding in open_findings:
+            closed = re.search(rf"^- Verified: {re.escape(finding['id'])} \| (\S.*)$", text, re.M)
+            require(closed, f"Report the verified closure of finding {finding['id']}")
+            finding.update(state="closed", verified_tree=event["tree"], closure=closed[1])
+    policy.setdefault("handoffs", []).append(event)
+    atomic_write(path, encoded(policy))
 
 
 def log(args):
@@ -904,7 +1035,8 @@ def environment_context():
              f"- Present: {', '.join(map(describe, host['present'])) or 'none'}",
              f"- Required but missing or old: {', '.join([*host['missing'], *(describe(item) for item in host['outdated'])]) or 'none'}",
              f"- Optional missing: {', '.join(host['optional_missing']) or 'none'}",
-             f"- Services down: {', '.join(item['service'] for item in host['services_down']) or 'none'}"]
+             f"- Services down: {', '.join(item['service'] for item in host['services_down']) or 'none'}",
+             *[f"- Invalid entry: {entry}" for entry in host["invalid"]]]
     return "\n".join(lines).strip()
 
 
@@ -1164,10 +1296,10 @@ ROLE_RECORDS = {"validator": ("validation.md",), "visual": ("visual-review.md",)
 ROLE_COMMANDS = {
     "planner": "`revision <id>`, `check-delta <id>`, `status <id> specified --role planner`, `log <id> --title T`.",
     "prototyper": "`check-visual <id> --stage design`, `check-role <id> --role prototyper`, `log <id> --title T`.",
-    "implementer": "`gate <id> --static` after each phase and repair, `check-visual <id> --stage implementation` "
-                   "after a visual repair, `status <id> <status> --role implementer`, `log <id> --title T`.",
-    "validator": "`gate <id>` (`--fresh` only after the host changed), `check-delta <id>`, `log <id> --title T`.",
-    "visual": "`check-visual <id> --stage implementation`, `check-role <id> --role visual`, `log <id> --title T`.",
+    "implementer": "`verify-handoff <id> --actor implementer` (add `--partial` for interim phases), "
+                   "`status <id> <status> --role implementer`, `log <id> --title T`.",
+    "validator": "`verify-handoff <id> --actor validator`, `check-delta <id>`, `log <id> --title T`.",
+    "visual": "`verify-handoff <id> --actor visual`, `check-visual <id> --stage implementation`, `log <id> --title T`.",
 }
 
 
@@ -1446,6 +1578,13 @@ def prepare_close(args):
     require(not prerequisites(entry, index), "Feature dependencies are not done")
     reviewed, fingerprint = review_delta(args.id)
     require(args.approved_revision == fingerprint, "Delta or specs changed since independent acceptance")
+    policy_path = safe_path(source / "workflow-policy.json")
+    if policy_path.is_file():
+        policy = json.loads(policy_path.read_bytes())
+        require(not any(item["state"] == "open" for item in policy.get("findings", {}).values()),
+                "Open findings prevent close")
+        require(policy.get("approved") == review_candidate(args.id, entry),
+                "The candidate or its evidence changed after final approval")
     extra = json.loads(args.input.read_bytes()) if args.input else {}
     require(isinstance(extra, dict), "Expected a JSON object for close")
     record = extra.get("validation")
@@ -1531,6 +1670,10 @@ def apply_close(plan):
 def close(args):
     journal = journal_path()
     if args.resume or args.finish:
+        if args.finish and args.id and not journal.is_file():
+            entry = load_index().get(args.id)
+            if entry and entry["status"] == "done" and feature_path(args.id, archived=True).is_dir():
+                return {"finished": args.id}
         require(journal.is_file(), "No interrupted close")
         plan = json.loads(journal.read_bytes())
         require(args.id is None or args.id == plan["id"], f"Pending close is for {plan['id']}")
@@ -1568,36 +1711,64 @@ def resolved_tool(name):
 
 
 def environment_tools(text):
-    """Tools listed in ENVIRONMENT.md: `tool`, an optional `>= version` and an optional `check command`."""
+    """Parse the host requirements and retain the source of each diagnostic."""
     tools = {kind: [] for kind in ENVIRONMENT_SECTIONS}
     for title, _, body, end in sections(text, 2):
         kind = next((kind for kind, names in ENVIRONMENT_SECTIONS.items() if title.casefold() in names), None)
         if not kind:
             continue
-        for item in re.findall(r"^[-*]\s+(.+)$", text[body:end], re.M):
-            code = re.findall(r"`([^`]+)`", item)
-            if not code:
-                continue
-            minimum = re.search(r"(?:>=|≥)\s*v?(\d+(?:\.\d+)*)", item)
+        for match in re.finditer(r"^[-*]\s+(.+)$", text[body:end], re.M):
+            item = match[1]
+            where = f"{ENVIRONMENT}:{text.count(chr(10), 0, body + match.start()) + 1}"
+            name = re.match(r"`([^`]+)`", item)
+            tool = name[1] if name else item
+            qualifiers = item[name.end():].split(" — ", 1)[0].strip() if name else ""
+            version = re.fullmatch(r"(?:>=|≥)\s*v?(\d+(?:\.\d+)*)", qualifiers)
+            platform = re.search(r"\bplatform:\s*(windows|linux|macos)(?=\s*(?:—|$))", item, re.I)
             check = re.search(r"(?:check|health):\s*`([^`]+)`", item)
             start = re.search(r"start:\s*`([^`]+)`", item)
             stop = re.search(r"stop:\s*`([^`]+)`", item)
-            tools[kind].append({"tool": code[0], "minimum": minimum[1] if minimum else None,
-                                "check": check[1] if check else code[1] if len(code) > 1 else f"{code[0]} --version",
-                                "start": start[1] if start else None, "stop": stop[1] if stop else None})
+            try:
+                valid_commands = all(field and shlex.split(field[1]) for keyword, field in
+                                     (("check", check), ("health", check), ("start", start), ("stop", stop))
+                                     if re.search(rf"\b{keyword}:", item))
+            except ValueError:
+                valid_commands = False
+            valid = (name and re.fullmatch(r"[\w.+-]+", tool) and ("platform:" not in item.lower() or platform)
+                     and (not re.search(r"(?:>=|≥)", qualifiers) or version) and valid_commands
+                     and (kind in ("required", "optional") or check))
+            tools[kind].append({"tool": tool, "minimum": version[1] if version else None,
+                                "platform": platform[1].lower() if platform else None,
+                                "check": check[1] if check else f"{tool} --version",
+                                "start": start[1] if start else None, "stop": stop[1] if stop else None,
+                                "error": None if valid else f"{where}: {item}"})
     return tools
 
 
+def applicable(item):
+    platform = {"win32": "windows", "darwin": "macos"}.get(sys.platform, sys.platform)
+    return item.get("platform") in (None, platform)
+
+
+def command_arguments(check):
+    parts = shlex.split(check, posix=os.name != "nt")
+    if os.name != "nt":
+        return parts
+    return [part[1:-1] if part[:1] == part[-1:] and part[:1] in ("'", '"') else part for part in parts]
+
+
 def tool_version(check):
-    command = check.split()
+    command = command_arguments(check)
     path = resolved_tool(command[0])
+    if not path:
+        return None
     try:
         result = subprocess.run([path, *command[1:]], capture_output=True, encoding="utf-8", errors="replace",
                                 timeout=15, creationflags=BACKGROUND_FLAGS)
     except (OSError, subprocess.TimeoutExpired):
         return None
     found = re.search(r"\d+(?:\.\d+)*", result.stdout + result.stderr)
-    return found[0] if found else None
+    return found[0] if result.returncode == 0 and found else None
 
 
 SERVICE_WAIT = 120
@@ -1605,7 +1776,7 @@ SERVICE_WAIT = 120
 
 def start_service(item):
     """Start a stopped service with its `start:` command and wait until its check passes."""
-    command = item["start"].split()
+    command = command_arguments(item["start"])
     path = resolved_tool(command[0])
     if not path:
         return False
@@ -1623,7 +1794,7 @@ def start_service(item):
 
 def service_running(check):
     """Whether a service's check command (`docker info`) exits with 0 on this host."""
-    command = check.split()
+    command = command_arguments(check)
     path = resolved_tool(command[0])
     if not path:
         return False
@@ -1641,10 +1812,11 @@ def integration_stop(args):
     """Stop this worktree's integration backend with the `stop:` command of each `## Integration` item, so a removed
     worktree leaves no containers or networks behind. Run it from the worktree being removed."""
     text = read_text(safe_path(ENVIRONMENT))
-    items = [item for item in environment_tools(text).get("integration", []) if item["stop"]] if text else []
+    items = [item for item in environment_tools(text)["integration"]
+             if not item["error"] and item["stop"] and applicable(item)] if text else []
     result = {"stopped": [], "failed": []}
     for item in items:
-        command = item["stop"].split()
+        command = command_arguments(item["stop"])
         path = resolved_tool(command[0])
         if not path:
             result["failed"].append({"item": item["tool"], "details": f"{command[0]} not found"})
@@ -1675,11 +1847,13 @@ def environment(start=False):
         tools = environment_tools(text)
     host = {"source": str(ENVIRONMENT) if text is not None else "PROJECT_WORKFLOW_REQUIRED_TOOLS",
             "present": [], "missing": [], "outdated": [], "optional_missing": [], "services_down": []}
-    # A tool is one word; a test command or a shell line under Required can never be found on a host.
-    host["invalid"] = [item["tool"] for item in tools.get("required", []) if not re.fullmatch(r"[\w.+-]+", item["tool"])]
-    tools["required"] = [item for item in tools.get("required", []) if item["tool"] not in host["invalid"]]
+    host["invalid"] = [item["error"] for items in tools.values() for item in items if item.get("error")]
+    tools = {kind: [item for item in items if not item.get("error") and applicable(item)]
+             for kind, items in tools.items()}
     # The integration backend of `## Integration` is checked and started like a service: its health check must pass.
-    for item in [*tools.pop("services", []), *tools.pop("integration", [])]:
+    services = [*tools.pop("services", []), *tools.pop("integration", [])]
+    host["services"] = [item["tool"] for item in services]
+    for item in services:
         # A service is a running process the checks need, such as the Docker engine: its check must succeed.
         if service_running(item["check"]):
             continue
@@ -1693,10 +1867,10 @@ def environment(start=False):
             if not path:
                 host["missing" if kind == "required" else "optional_missing"].append(item["tool"])
                 continue
-            found = {"tool": item["tool"], "path": path}
+            found = {"tool": item["tool"], "path": path,
+                     "version": tool_version(item["check"] or f"{item['tool']} --version")}
             if item["minimum"]:
-                version = tool_version(item["check"])
-                found["version"] = version
+                version = found["version"]
                 as_tuple = lambda value: tuple(int(part) for part in value.split("."))
                 if kind == "required" and (not version or as_tuple(version) < as_tuple(item["minimum"])):
                     host["outdated"].append({**found, "version": version or "desconocida", "minimum": item["minimum"]})
@@ -1751,12 +1925,15 @@ def static_checks():
     return []
 
 
-def environment_key():
-    """What the host contributes to a gate result: PATH and where each required tool resolves."""
-    text = read_text(safe_path(ENVIRONMENT))
-    required = [item["tool"].split()[0] for item in environment_tools(text)["required"]] if text else []
-    parts = [os.environ.get("PATH", ""), *(f"{tool}={resolved_tool(tool)}" for tool in required)]
-    return digest("\n".join(parts).encode("utf-8"))[:12]
+def executable_identity(path):
+    info = Path(path).stat()
+    return [str(Path(path).resolve()), info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+
+
+def environment_key(host, bash):
+    tools = [(item["tool"], executable_identity(item["path"]), item["version"]) for item in host["present"]]
+    return digest(encoded([sys.platform, os.environ.get("PATH", ""), os.environ.get("SHELL", ""),
+                           os.environ.get("BASH_ENV", ""), executable_identity(bash), tools]))
 
 
 def gate_outcome(code, output):
@@ -1784,27 +1961,32 @@ def gate(args):
             + ", ".join(invalid) if invalid else "") if part)
         return {"passed": not missing and not down and not invalid, "environment": host, "details": details}
     tree = code_tree()
-    name = f"{tree}-{environment_key()}{'.static' if args.static else ''}.json"
-    store = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) / "workflow-gate" / name
-    if not args.fresh and store.is_file():
-        try:
-            return {**json.loads(store.read_text(encoding="utf-8")), "cached": True}
-        except ValueError:
-            pass
     checks = static_checks() if args.static else None
     if args.static and not checks:
         return {"tree": tree, "passed": True, "outcome": "missing", "cached": False,
                 "details": "ENVIRONMENT.md has no `## Static checks`: the static gate does not run."}
     if not args.static and not script.is_file():
-        return {"tree": tree, "passed": True, "outcome": "missing", "cached": False,
-                "details": "No init.sh: the repository has no standard gate yet."}
+        return {"tree": tree, "passed": False, "outcome": "missing", "cached": False,
+                "details": "No init.sh: the repository has no executable standard gate."}
+    bash = gate_bash()
+    host = environment()
+    if not bash or any(host[key] for key in ("invalid", "missing", "outdated", "services_down")):
+        return {"tree": tree, "passed": False, "outcome": "environment", "cached": False,
+                "environment": host, "details": "The gate environment is unavailable. Run gate --preflight."}
+    key = environment_key(host, bash)
+    name = f"{tree}-{key}{'.static' if args.static else ''}.json"
+    store = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) / "workflow-gate" / name
+    if not args.fresh and (args.status or not host["services"]) and store.is_file():
+        try:
+            previous = json.loads(store.read_text(encoding="utf-8"))
+            if previous.get("passed") is True:
+                return {**previous, "cached": True}
+        except ValueError:
+            pass
     if args.status:
         return {"tree": tree, "passed": False, "outcome": "not-run", "cached": False,
-                "details": "The standard gate has not run on this tree."}
-    bash = gate_bash()
-    if not bash:
-        return {"tree": tree, "passed": False, "outcome": "environment", "cached": False,
-                "details": "init.sh requires a working Bash (Git Bash or an initialized WSL distribution on Windows)."}
+                "details": "The standard gate has no successful result for this tree and environment."}
+    store.unlink(missing_ok=True)
     started = date.today().isoformat()
     commands = [[bash, "-c", check] for check in checks] if args.static else [[bash, str(script)]]
     code, output = 0, ""
@@ -1822,18 +2004,184 @@ def gate(args):
             break
     outcome = gate_outcome(code, output)
     lines = output.splitlines()
-    result = {"tree": tree, "passed": outcome == "pass", "outcome": outcome, "exit": code,
+    result = {"tree": tree, "environment_key": key, "passed": outcome == "pass", "outcome": outcome, "exit": code,
               "date": started, "details": "\n".join(lines[-GATE_TAIL:])}
     if outcome == "environment":
         # The host failed, not the code: report it without recording it for this tree.
         result["details"] = "The host could not run the gate (missing tool, PATH or timeout); fix the host and " \
                             "run it again.\n" + result["details"]
         return {**result, "cached": False}
-    try:
-        atomic_write(store, encoded(result))
-    except OSError as error:
-        result["record_error"] = str(error)
+    if result["passed"]:
+        try:
+            atomic_write(store, encoded(result))
+        except OSError as error:
+            result["record_error"] = str(error)
     return {**result, "cached": False}
+
+
+def verification_plan(folder, entry):
+    source = folder / "verification-plan.json"
+    text = read_text(safe_path(source))
+    require(text, f"Missing {source}")
+    plan = json.loads(text)
+    require(isinstance(plan, dict) and isinstance(plan.get("scenarios"), list) and plan["scenarios"],
+            f"{source}: provide the executable risk scenarios")
+    seen = set()
+    for row in plan["scenarios"]:
+        require(isinstance(row, dict) and all(isinstance(row.get(key), str) and row[key].strip()
+                for key in ("id", "entry", "data", "expected", "command", "environment")),
+                f"{source}: each scenario needs id, entry, data, expected, command and environment")
+        require(row["id"] not in seen, f"{source}: duplicate scenario {row['id']}")
+        seen.add(row["id"])
+    delta = read_text(safe_path(folder / "feature.md")) or ""
+    for title, _, start, end in sections(delta, 2):
+        if title.casefold() in ("verification risks", "riesgos de verificación"):
+            expected = set(re.findall(r"^\s*[-*]\s+`([\w.-]+)`", delta[start:end], re.M))
+            require(expected and expected <= seen, f"{source}: missing required risk scenarios {sorted(expected - seen)}")
+    if visual_workflow(entry):
+        require(isinstance(plan.get("dump"), str) and plan["dump"].strip(),
+                f"{source}: supply an executable screen dump command")
+    return plan
+
+
+def verification_input(ident, actor, partial):
+    folder = feature_path(ident)
+    entry = load_index().get(ident)
+    require(entry, f"Unknown feature: {ident}")
+    plan = verification_plan(folder, entry)
+    executable = gate_bash()
+    require(executable, "The verification commands require a working Bash")
+    host = environment()
+    require(not any(host[key] for key in ("invalid", "missing", "outdated", "services_down")),
+            "The verification environment is unavailable. Run gate --preflight.")
+    inputs = {"tree": code_tree(), "environment_key": environment_key(host, executable),
+              "revision": review_delta(ident)[1], "plan": digest(encoded(plan)), "partial": partial,
+              "prototype": path_hash(folder / "prototype/prototype.html")}
+    commands = [] if partial or actor == "visual" else [(row["id"], row["command"]) for row in plan["scenarios"]]
+    dumping = not partial and visual_workflow(entry) and actor != "validator"
+    if dumping:
+        commands.append(("screen dump", plan["dump"]))
+    return folder, inputs, executable, commands, dumping
+
+
+def verification_record_path(folder, actor):
+    return safe_path(folder / f"verification-{actor}.json")
+
+
+def dump_inventory(folder):
+    return {path.name: path_hash(path) for path in sorted((folder / "screenshots").glob("*.json"))}
+
+
+def verify_handoff(args):
+    history = safe_path(feature_path(args.id) / "verification-attempts.json")
+    prior = json.loads(read_text(history) or "[]")
+    event = {"actor": args.actor, "started": time.time(), "partial": args.partial}
+    try:
+        result = run_verification(args)
+        event.update(passed=True, tree=result["tree"])
+        return result
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        event.update(passed=False, error=type(error).__name__)
+        raise
+    finally:
+        atomic_write(history, encoded([*prior, event]))
+
+
+def run_verification(args):
+    folder, inputs, executable, commands, dumping = verification_input(args.id, args.actor, args.partial)
+    evidence = verification_record_path(folder, args.actor)
+    evidence.unlink(missing_ok=True)
+    if args.actor != "visual":
+        result = gate(argparse.Namespace(preflight=False, static=False, fresh=True, status=False, timeout=args.timeout))
+        require(result["passed"] and not result.get("record_error"), result["details"] or "Standard gate failed")
+        if static_checks():
+            result = gate(argparse.Namespace(preflight=False, static=True, fresh=True, status=False, timeout=args.timeout))
+            require(result["passed"] and not result.get("record_error"), result["details"] or "Static gate failed")
+    results = {}
+    for name, command in commands:
+        if name == "screen dump":
+            for path in (folder / "screenshots").glob("*.json"):
+                safe_path(path).unlink()
+        done = subprocess.run([executable, "-c", command], capture_output=True, encoding="utf-8", errors="replace",
+                              timeout=args.timeout, creationflags=BACKGROUND_FLAGS)
+        require(done.returncode == 0, f"{name} exited with {done.returncode}\n"
+                + "\n".join((done.stdout + done.stderr).splitlines()[-GATE_TAIL:]))
+        results[name] = done.returncode
+    if dumping:
+        visual = check_visual(argparse.Namespace(id=args.id, stage="implementation"))
+        require(not visual["findings"], "\n".join(visual["findings"]))
+    require(verification_input(args.id, args.actor, args.partial)[1] == inputs,
+            "The candidate or environment changed during verification")
+    record = {**inputs, "actor": args.actor, "results": results, "dumps": dump_inventory(folder) if dumping else {},
+              "gate": args.actor != "visual", "passed": True, "at": time.time()}
+    atomic_write(evidence, encoded(record))
+    return record
+
+
+def verify_record(ident, actor, partial=False):
+    folder, inputs, _, commands, dumping = verification_input(ident, actor, partial)
+    text = read_text(verification_record_path(folder, actor))
+    require(text, f"Run verify-handoff {ident} --actor {actor} before handing off")
+    record = json.loads(text)
+    expected = {**inputs, "actor": actor, "passed": True, "gate": actor != "visual",
+                "results": {name: 0 for name, _ in commands}, "dumps": dump_inventory(folder) if dumping else {}}
+    stale = [key for key, value in expected.items() if record.get(key) != value]
+    require(not stale, f"Missing or stale {actor} verification ({', '.join(stale)})")
+    return record
+
+
+def review_candidate(ident, entry):
+    folder = feature_path(ident)
+    require(entry["status"] == "implemented", "Final review requires an implemented feature")
+    require(verdict(folder / "validation.md") == "accept", "Final review requires functional acceptance")
+    actors = ["validator"]
+    if visual_workflow(entry):
+        require(verdict(folder / "visual-review.md") == "accept", "Final review requires visual acceptance")
+        actors.append("visual")
+    records = {actor: digest(encoded(verify_record(ident, actor))) for actor in actors}
+    branch = os.environ.get("PROJECT_WORKFLOW_BASE")
+    if not branch:
+        branch = next((name for name in ("develop", "main", "master") if subprocess.run(
+            ["git", "show-ref", "--verify", "--quiet", f"refs/heads/{name}"],
+            creationflags=BACKGROUND_FLAGS).returncode == 0), "HEAD")
+    return {"base": git("rev-parse", branch), "tree": code_tree(), "revision": review_delta(ident)[1],
+            "evidence": records, "validation": path_hash(folder / "validation.md"),
+            "visual_review": path_hash(folder / "visual-review.md")}
+
+
+def check_evidence(args):
+    entry = load_index().get(args.id)
+    require(entry, f"Unknown feature: {args.id}")
+    return review_candidate(args.id, entry)
+
+
+def policy(args):
+    manifest = json.loads(WORKFLOW_MANIFEST.read_bytes())
+    autonomy = manifest["autonomy"]
+    entry = load_index().get(args.id)
+    require(entry, f"Unknown feature: {args.id}")
+    path = safe_path(feature_path(args.id) / "workflow-policy.json")
+    known = read_text(path)
+    if known:
+        record = json.loads(known)
+        require(not args.mode or args.mode == record["mode"], "The feature's autonomy mode is already fixed")
+    else:
+        mode = args.mode or autonomy["default"]
+        require(mode in autonomy["modes"], f"Unknown autonomy mode {mode}")
+        record = {"mode": mode, "policy_version": autonomy["version"], "contract": manifest["contract"],
+                  "auto_gates": autonomy["modes"][mode]["auto_gates"], "visual": visual_workflow(entry)}
+        atomic_write(path, encoded(record))
+    if args.review or args.approve:
+        require(not any(item["state"] == "open" for item in record.get("findings", {}).values()),
+                "Open findings prevent final review")
+        candidate = review_candidate(args.id, entry)
+        token = digest(encoded(candidate))
+        if args.approve:
+            require(args.approve == token, "Candidate changed since final review")
+            record["approved"] = candidate
+            atomic_write(path, encoded(record))
+        return {**record, "candidate": candidate, "token": token}
+    return record
 
 
 def version_key(value):
@@ -1935,18 +2283,36 @@ def migrate_agents_bullet(text):
     return text
 
 
+def migrate_environment(text):
+    edits = []
+    for title, _, start, end in sections(text, 2):
+        if title.casefold() not in ENVIRONMENT_SECTIONS["required"] | ENVIRONMENT_SECTIONS["optional"]:
+            continue
+        pattern = r"^([-*]\s+`[\w.+-]+`(?:\s*(?:>=|≥)\s*v?\d+(?:\.\d+)*)?\s*(?:—\s*)?)(`[^`]+`)(\s*)$"
+        section = text[start:end]
+        edits.append((start, end, re.sub(pattern, r"\1check: \2\3", section, flags=re.M)))
+    for start, end, updated in reversed(edits):
+        text = text[:start] + updated + text[end:]
+    return text
+
+
 AUTOMATIC = {
     "environment-skeleton": lambda: None if ENVIRONMENT.exists() else make_file(ENVIRONMENT, ENVIRONMENT_SKELETON),
     "init-start-command": lambda: rewrite("init.sh", lambda text: re.sub(
         r'^if \[ "\$\{RUN_START_COMMAND:-0\}" = "1" \]; then\r?\n[ \t]*exec \$START_CMD\r?\nfi\r?\n?', "", text, flags=re.M)),
     "agents-one-feature-per-checkout": lambda: rewrite("AGENTS.md", migrate_agents_bullet),
     "validation-verdict-line": lambda: [rewrite(path, single_verdict) for path in open_feature_files("validation.md")],
+    "environment-tool-fields": lambda: rewrite(ENVIRONMENT, migrate_environment),
 }
 
 
 def migrate(args):
     installed, recorded, pending = pending_migrations(args.start)
     if args.record:
+        environment_text = read_text(safe_path(ENVIRONMENT)) or ""
+        invalid = [item["error"] for rows in environment_tools(environment_text).values()
+                   for item in rows if item["error"]]
+        require(not invalid, "\n".join(invalid))
         record_version(installed)
         return {"recorded": installed}
     applied = []
@@ -1960,6 +2326,9 @@ def migrate(args):
     result = {"installed": installed, "recorded": recorded, "pending": [entry["version"] for entry in pending]}
     if args.apply:
         result["applied"] = applied
+        result["environment_diagnostics"] = [item["error"] for rows in
+                                             environment_tools(read_text(safe_path(ENVIRONMENT)) or "").values()
+                                             for item in rows if item["error"]]
     elif pending:
         result["entries"] = [entry["text"] for entry in pending]
         result["features"] = open_features()
@@ -1968,6 +2337,8 @@ def migrate(args):
 
 def select_flow(args):
     result = select(args)
+    if "resume_close" in result:
+        return result
     installed, recorded, pending = pending_migrations()
     if args.role == "flow" and pending and recorded != installed:
         result["migration"] = {"installed": installed, "recorded": recorded,
@@ -2034,7 +2405,27 @@ def cli():
     command = commands.add_parser("check-role")
     command.add_argument("id")
     command.add_argument("--role", choices=("planner", "prototyper", "implementer", "validator", "visual"), required=True)
+    command.add_argument("--outcome")
+    command.add_argument("--input", type=Path, help="role report for recording findings or blockers in session")
     command.set_defaults(run=check_role)
+
+    command = commands.add_parser("verify-handoff")
+    command.add_argument("id")
+    command.add_argument("--actor", choices=("implementer", "validator", "visual"), required=True)
+    command.add_argument("--partial", action="store_true", help="verify an implementer's interim phase")
+    command.add_argument("--timeout", type=int, default=1800)
+    command.set_defaults(run=verify_handoff)
+
+    command = commands.add_parser("check-evidence")
+    command.add_argument("id")
+    command.set_defaults(run=check_evidence)
+
+    command = commands.add_parser("policy")
+    command.add_argument("id")
+    command.add_argument("--mode", choices=("manual", "review", "automatic"))
+    command.add_argument("--review", action="store_true")
+    command.add_argument("--approve", metavar="TOKEN")
+    command.set_defaults(run=policy)
 
     command = commands.add_parser("log")
     command.add_argument("id")
@@ -2086,7 +2477,7 @@ def cli():
     except subprocess.CalledProcessError as error:
         print(json.dumps({"error": error.stderr.decode().strip() or str(error)}, ensure_ascii=False), file=sys.stderr)
         return 1
-    except (OSError, ValueError) as error:
+    except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         print(json.dumps({"error": str(error)}, ensure_ascii=False), file=sys.stderr)
         return 1
     print(result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, separators=(",", ":")))

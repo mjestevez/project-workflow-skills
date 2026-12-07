@@ -1,5 +1,5 @@
 {
-  "contract": 6,
+  "contract": 7,
   "autonomy": {
     "default": "manual",
     "modes": {
@@ -28,7 +28,8 @@
           "implementation"
         ]
       }
-    }
+    },
+    "version": 1
   },
   "ui": {
     "title": "Feature flow",
@@ -131,6 +132,28 @@
         "gate",
         "{id}",
         "--static"
+      ],
+      "check-role": [
+        "check-role",
+        "{id}",
+        "--role",
+        "{role}",
+        "--outcome",
+        "{outcome}"
+      ],
+      "select-flow": [
+        "select",
+        "flow",
+        "{id}"
+      ],
+      "check-evidence": [
+        "check-evidence",
+        "{id}"
+      ],
+      "close-resume": [
+        "close",
+        "{id}",
+        "--resume"
       ]
     }
   },
@@ -152,7 +175,7 @@
       "docs/"
     ]
   },
-  "rules": "If a user decision is needed, return outcome blocked with the question in Spanish in details. A user decision is only a choice your skill, the delta and the plan leave open, or something only the user can provide (a tool to install, credentials, access); never block to ask whether to continue, to confirm a step your skill already settles or to finish unverified work.",
+  "rules": "If a user decision is needed, return outcome blocked with the question in Spanish in details. A user decision is only a choice your skill, the delta and the plan leave open, or something only the user can provide (a tool to install, credentials, access); never block to ask whether to continue, to confirm a step your skill already settles or to finish unverified work. Use block or blocked only for an externally verifiable impediment. In details include three lines: Impediment: evidence, Owner: accountable person or service, Resume when: observable condition. Give each actionable defect a stable ID on a line beginning '- Finding: ID | evidence'.",
   "close": {
     "record": {
       "automatic": "- Implementation accepted for automatic close ({date}): `{head}`",
@@ -182,7 +205,8 @@
     "removes": "{folder}",
     "finish": [
       "close-finish"
-    ]
+    ],
+    "resume": "close-resume"
   },
   "nodes": [
     {
@@ -575,7 +599,7 @@
       "role": "planner",
       "node": "delta",
       "text": "Prepara el delta",
-      "task": "Write only the delta part of the feature in feature.md: the delta, the client summary and the acceptance criteria. Do not write plan.md yet: a visual feature's prototype is drawn from your delta next, and the plan comes after it in a new session.",
+      "task": "Write only the delta part of the feature in feature.md: the delta, the client summary and the acceptance criteria. Do not write plan.md yet: a visual feature's prototype is drawn from your delta next, and the plan comes after it in a new session. For a visual feature list the required screen/state pairs under ## Visual states.",
       "on": {
         "drafted": {
           "save": "delta",
@@ -597,7 +621,7 @@
       "role": "prototyper",
       "node": "prototipo",
       "text": "Prepara el prototipo",
-      "task": "Build the prototype of the feature's visible change from its agreed scope and the delta in feature.md, in docs/features/<id>/prototype/: build prototype.html, an interactive page with only the screens and states the feature adds or changes, the app's own assets and a data-id on every fixed element; do not render or capture images. The planner writes the plan after you, from the delta and this prototype.",
+      "task": "Build the prototype of the feature's visible change from its agreed scope and the delta in feature.md, in docs/features/<id>/prototype/: build prototype.html, an interactive page with only the screens and states the feature adds or changes, the app's own assets and a data-id on every fixed element; do not render or capture images. The planner writes the plan after you, from the delta and this prototype. Every frame declares data-screen and data-state explicitly and covers the delta states.",
       "on": {
         "done": {
           "save": "prototype",
@@ -614,7 +638,7 @@
       "text": "Prepara el plan",
       "profile": "strong",
       "fresh": true,
-      "task": "Write only the plan part of the feature: plan.md from the delta in feature.md and, for a visual feature, the prototype in docs/features/<id>/prototype/. Then set the status to specified and stop at the proposal gate, recording the pending review in progress.md.",
+      "task": "Write only the plan part of the feature: plan.md from the delta in feature.md and, for a visual feature, the prototype in docs/features/<id>/prototype/. Then set the status to specified and stop at the proposal gate, recording the pending review in progress.md. Create verification-plan.json with the runnable risk scenarios and visual dump command.",
       "on": {
         "design": {
           "subject": true,
@@ -634,7 +658,7 @@
       "role": "implementer",
       "node": "implementacion",
       "text": "Implementa la feature",
-      "task": "Implement the feature following plan.md and, for a visual feature, the approved prototype, giving each element its data-id as accessibility identifier. Record in progress.md how to run every screen and state. Implement only the next pending phase of plan.md and return phase while more phases remain; after the last one, set the status to implemented.",
+      "task": "Implement the feature following plan.md and, for a visual feature, the approved prototype, giving each element its data-id as accessibility identifier. Record in progress.md how to run every screen and state. Implement only the next pending phase of plan.md and return phase while more phases remain; after the last one, set the status to implemented. Before returning implemented or logic, run verify-handoff <id> --actor implementer. For phase use --partial. Correct failures and record the successful evidence.",
       "on": {
         "implemented": {
           "subject": true,
@@ -693,7 +717,7 @@
       "role": "implementer",
       "node": "implementacion",
       "text": "Implementa: siguiente fase ({phases} hechas)",
-      "task": "Continue the implementation from the last progress.md entry. Implement only the next pending phase of plan.md and return phase while more phases remain; after the last one, set the status to implemented.",
+      "task": "Continue the implementation from the last progress.md entry. Implement only the next pending phase of plan.md and return phase while more phases remain; after the last one, set the status to implemented. Before returning implemented or logic, run verify-handoff <id> --actor implementer. For phase use --partial. Correct failures and record the successful evidence.",
       "on": {
         "implemented": {
           "subject": true,
@@ -808,7 +832,7 @@
       "role": "implementer",
       "node": "implementacion",
       "text": "Implementa la feature",
-      "task": "The planner amended the delta without changing the agreed behavior: {summary} Continue the implementation. Implement only the next pending phase of plan.md and return phase while more phases remain; after the last one, set the status to implemented.",
+      "task": "The planner amended the delta without changing the agreed behavior: {summary} Continue the implementation. Implement only the next pending phase of plan.md and return phase while more phases remain; after the last one, set the status to implemented. Before returning implemented or logic, run verify-handoff <id> --actor implementer. For phase use --partial. Correct failures and record the successful evidence.",
       "on": {
         "implemented": {
           "subject": true,
@@ -869,7 +893,7 @@
       "text": "Repara: ronda {repairs}",
       "profile": "repair",
       "avatar": "mechanic",
-      "task": "The planner amended the delta without changing the agreed behavior: {summary} Finish the repair you were doing against the amended delta and set the status to implemented again.",
+      "task": "The planner amended the delta without changing the agreed behavior: {summary} Finish the repair you were doing against the amended delta and set the status to implemented again. Before returning implemented or logic, run verify-handoff <id> --actor implementer. For phase use --partial. Correct failures and record the successful evidence.",
       "on": {
         "implemented": {
           "subject": true,
@@ -913,7 +937,7 @@
       "role": "validator",
       "node": "validacion",
       "text": "Valida el código de forma independiente",
-      "task": "Validate the feature against its contract and return your verdict. Run the standard gate (`gate <id>`) and the applicable plan checks as the skill describes.",
+      "task": "Validate the feature against its contract and return your verdict. Run the standard gate (`gate <id>`) and the applicable plan checks as the skill describes. Before accepting, run verify-handoff <id> --actor validator in your own session.",
       "on": {
         "accept": {
           "write": "{folder}/validation.md",
@@ -945,8 +969,8 @@
           "mark": "code",
           "next": "repair",
           "count": "repairs",
-          "max": 5,
-          "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+          "max": 3,
+          "limit": "Se agotaron las {max} rondas de reparación. Hallazgos pendientes: {details}",
           "blocks": true,
           "require": {
             "type": "command",
@@ -966,7 +990,7 @@
       "role": "visual",
       "node": "visual",
       "text": "Revisa las pantallas",
-      "task": "Dump the implemented screens' element trees, compare them with the prototype's data-ids, measure them, look at a few captures only for contrast, check that they keep the approved prototype's structure and read well, and return your verdict.",
+      "task": "Dump the implemented screens' element trees, compare them with the prototype's data-ids, measure them, look at a few captures only for contrast, check that they keep the approved prototype's structure and read well, and return your verdict. Before accepting, run verify-handoff <id> --actor visual in your own session.",
       "on": {
         "accept": {
           "write": "{folder}/visual-review.md",
@@ -994,17 +1018,7 @@
           ],
           "next": "repair-look",
           "count": "polish",
-          "max": 5,
-          "over": {
-            "write": "{folder}/visual-review.md",
-            "end": "implementation",
-            "summary": [
-              "result",
-              "plan",
-              "build"
-            ],
-            "reason": "La revisión visual sigue con hallazgos bloqueantes tras 5 arreglos"
-          },
+          "max": 3,
           "require": {
             "type": "command",
             "run": "revision",
@@ -1012,7 +1026,9 @@
               "confirmed": true
             },
             "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          }
+          },
+          "blocks": true,
+          "limit": "Se agotaron las {max} rondas de reparación. Hallazgos pendientes: {details}"
         },
         "block": {
           "block": true
@@ -1025,7 +1041,7 @@
       "node": "validacion",
       "text": "Revalida lo que falló: ronda {repairs}",
       "profile": "light",
-      "task": "Revalidate the feature after a repair instead of reviewing it all again. Findings of the last validation: {code_findings}. Files the repair changed: {changed_code}. Run the standard gate (`gate <id>`) and the applicable plan checks as the skill describes. Check those findings and the scenarios those files touch, and return the validation record for this round, with the earlier rounds summarized as the skill describes. When the findings are none, the repair answered the visual review: check only the scenarios those files touch.",
+      "task": "Revalidate the feature after a repair instead of reviewing it all again. Findings of the last validation: {code_findings}. Files the repair changed: {changed_code}. Run the standard gate (`gate <id>`) and the applicable plan checks as the skill describes. Check those findings and the scenarios those files touch, and return the validation record for this round, with the earlier rounds summarized as the skill describes. When the findings are none, the repair answered the visual review: check only the scenarios those files touch. Before accepting, run verify-handoff <id> --actor validator in your own session.",
       "on": {
         "accept": {
           "write": "{folder}/validation.md",
@@ -1057,8 +1073,8 @@
           "mark": "code",
           "next": "repair",
           "count": "repairs",
-          "max": 5,
-          "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+          "max": 3,
+          "limit": "Se agotaron las {max} rondas de reparación. Hallazgos pendientes: {details}",
           "blocks": true,
           "require": {
             "type": "command",
@@ -1078,7 +1094,7 @@
       "role": "implementer",
       "node": "implementacion",
       "text": "Aplica los ajustes pedidos",
-      "task": "The user reviewed the implementation and asked for changes; their feedback is at the end of this task. Apply the in-scope adjustments and set the status to implemented again. Their feedback is their decision: apply it even when it departs from the approved prototype or the plan (an image, a color, copy, spacing, a visual detail), and record the deviation and its reason in progress.md. Return replan only when it changes a requirement in feature.md.",
+      "task": "The user reviewed the implementation and asked for changes; their feedback is at the end of this task. Apply the in-scope adjustments and set the status to implemented again. Their feedback is their decision: apply it even when it departs from the approved prototype or the plan (an image, a color, copy, spacing, a visual detail), and record the deviation and its reason in progress.md. Return replan only when it changes a requirement in feature.md. Before returning implemented or logic, run verify-handoff <id> --actor implementer. For phase use --partial. Correct failures and record the successful evidence.",
       "on": {
         "implemented": {
           "subject": true,
@@ -1123,7 +1139,7 @@
       "node": "validacion",
       "text": "Revalida los ajustes",
       "profile": "light",
-      "task": "The user reviewed the implementation and asked for adjustments; their feedback is at the end of this task, and the implementer applied them. Files changed: {changed_code}. Run the standard gate (`gate <id>`) and the applicable plan checks as the skill describes. Do not review the whole feature again: check that the adjustments answer the feedback and stay within the delta and its non-goals, and that the scenarios the changed files touch still pass. Return the validation record for this round, with the earlier rounds summarized as the skill describes.",
+      "task": "The user reviewed the implementation and asked for adjustments; their feedback is at the end of this task, and the implementer applied them. Files changed: {changed_code}. Run the standard gate (`gate <id>`) and the applicable plan checks as the skill describes. Do not review the whole feature again: check that the adjustments answer the feedback and stay within the delta and its non-goals, and that the scenarios the changed files touch still pass. Return the validation record for this round, with the earlier rounds summarized as the skill describes. Before accepting, run verify-handoff <id> --actor validator in your own session.",
       "on": {
         "accept": {
           "write": "{folder}/validation.md",
@@ -1155,8 +1171,8 @@
           "mark": "code",
           "next": "repair",
           "count": "repairs",
-          "max": 5,
-          "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+          "max": 3,
+          "limit": "Se agotaron las {max} rondas de reparación. Hallazgos pendientes: {details}",
           "blocks": true,
           "require": {
             "type": "command",
@@ -1177,16 +1193,24 @@
       "node": "cierre",
       "text": "Revalida tras actualizar con la rama principal",
       "profile": "light",
-      "task": "The principal branch moved and was merged into the feature branch after your last accept. Do not review the feature again: run `check-delta <id>` and `gate <id>`, look only at the files the merge brought that the feature also touches, and return the validation record for this round, with the earlier rounds summarized as the skill describes, or revise when the merge broke a scenario or the gate.",
+      "task": "The base moved. Validate the new candidate independently, including its applicable focal checks and gate. Run verify-handoff <id> --actor validator before accepting. A visual feature proceeds to a new visual review.",
       "on": {
         "accept": {
           "write": "{folder}/validation.md",
-          "end": "implementation",
-          "summary": [
-            "result",
-            "plan",
-            "build"
-          ],
+          "mark": "code",
+          "next": "review-visual",
+          "when": {
+            "field": "visual",
+            "is": true
+          },
+          "else": {
+            "end": "implementation",
+            "summary": [
+              "result",
+              "plan",
+              "build"
+            ]
+          },
           "require": {
             "type": "command",
             "run": "revision",
@@ -1201,8 +1225,8 @@
           "mark": "code",
           "next": "repair",
           "count": "repairs",
-          "max": 5,
-          "limit": "Los validadores siguen pidiendo cambios tras {max} reparaciones: {details}",
+          "max": 3,
+          "limit": "Se agotaron las {max} rondas de reparación. Hallazgos pendientes: {details}",
           "blocks": true,
           "require": {
             "type": "command",
@@ -1223,7 +1247,7 @@
       "node": "visual",
       "text": "Revisa de nuevo las pantallas",
       "profile": "visual-light",
-      "task": "Review the screens again after a repair. Findings of the last visual review: {look_findings}. Files the repair changed: {changed_look}. Capture again only the screens and states with findings, those the changed files affect and those any user feedback at the end of this task names, keep the results of the rest from visual-review.md, check them as the skill describes and return your verdict with the whole record for this round, earlier rounds summarized as the skill describes. When the findings are none and there is no user feedback, the visual review has not run in this stage yet: do the full review.",
+      "task": "Review the screens again after a repair. Findings of the last visual review: {look_findings}. Files the repair changed: {changed_look}. Capture again only the screens and states with findings, those the changed files affect and those any user feedback at the end of this task names, keep the results of the rest from visual-review.md, check them as the skill describes and return your verdict with the whole record for this round, earlier rounds summarized as the skill describes. When the findings are none and there is no user feedback, the visual review has not run in this stage yet: do the full review. Before accepting, run verify-handoff <id> --actor visual in your own session.",
       "on": {
         "accept": {
           "write": "{folder}/visual-review.md",
@@ -1251,17 +1275,7 @@
           ],
           "next": "repair-look",
           "count": "polish",
-          "max": 5,
-          "over": {
-            "write": "{folder}/visual-review.md",
-            "end": "implementation",
-            "summary": [
-              "result",
-              "plan",
-              "build"
-            ],
-            "reason": "La revisión visual sigue con hallazgos bloqueantes tras 5 arreglos"
-          },
+          "max": 3,
           "require": {
             "type": "command",
             "run": "revision",
@@ -1269,7 +1283,9 @@
               "confirmed": true
             },
             "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          }
+          },
+          "blocks": true,
+          "limit": "Se agotaron las {max} rondas de reparación. Hallazgos pendientes: {details}"
         },
         "block": {
           "block": true
@@ -1282,7 +1298,7 @@
       "text": "Repara: ronda {repairs}",
       "profile": "repair",
       "avatar": "mechanic",
-      "task": "The validators asked for changes. Apply this repair brief. When the repair is complete, set the feature status to implemented again and return outcome implemented, including when the repair changed behavior code. The board runs functional revalidation after you hand off the repair: {details}",
+      "task": "The validators asked for changes. Apply this repair brief. When the repair is complete, set the feature status to implemented again and return outcome implemented, including when the repair changed behavior code. The board runs functional revalidation after you hand off the repair: {details} Before returning implemented or logic, run verify-handoff <id> --actor implementer. For phase use --partial. Correct failures and record the successful evidence.",
       "on": {
         "implemented": {
           "subject": true,
@@ -1328,12 +1344,12 @@
       "text": "Pule las pantallas: ronda {polish}",
       "profile": "repair",
       "avatar": "mechanic",
-      "task": "The visual validator asked for changes. Apply this repair brief, run the screen dump for its frames and `check-visual <id> --stage implementation` until none of the brief's data-ids has a finding, and set the status to implemented again. Return implemented when you changed only presentation (layout, styles, copy, assets): the visual validator checks it next. Return logic when you also had to change behavior code (state, data, validation, navigation): the functional validator revalidates it: {details}",
+      "task": "The visual validator asked for changes. Apply this repair brief, run the screen dump for its frames and `check-visual <id> --stage implementation` until none of the brief's data-ids has a finding, and set the status to implemented again. Return implemented when you changed only presentation (layout, styles, copy, assets): both independent validators check the new candidate. Return logic when you also had to change behavior code (state, data, validation, navigation): the functional validator revalidates it: {details} Before returning implemented or logic, run verify-handoff <id> --actor implementer. For phase use --partial. Correct failures and record the successful evidence.",
       "on": {
         "implemented": {
           "subject": true,
           "save": "build",
-          "next": "recheck-visual",
+          "next": "revalidate",
           "require": {
             "type": "command",
             "run": "revision",
@@ -1400,7 +1416,7 @@
       "avatar": "mechanic",
       "node": "reparacion",
       "text": "Arregla la puerta estática: intento {static}",
-      "task": "The static gate (`gate <id> --static`) failed before the validator could start. Fix what it reports without changing the agreed behavior, run `gate <id> --static` again until it passes, and set the status to implemented again: {details}",
+      "task": "The static gate (`gate <id> --static`) failed before the validator could start. Fix what it reports without changing the agreed behavior, run `gate <id> --static` again until it passes, and set the status to implemented again: {details} Before returning implemented or logic, run verify-handoff <id> --actor implementer. For phase use --partial. Correct failures and record the successful evidence.",
       "on": {
         "implemented": {
           "save": "build",
@@ -1445,7 +1461,7 @@
       "avatar": "mechanic",
       "node": "reparacion",
       "text": "Arregla la puerta estática: intento {static}",
-      "task": "The static gate (`gate <id> --static`) failed before the validator could start. Fix what it reports without changing the agreed behavior, run `gate <id> --static` again until it passes, and set the status to implemented again: {details}",
+      "task": "The static gate (`gate <id> --static`) failed before the validator could start. Fix what it reports without changing the agreed behavior, run `gate <id> --static` again until it passes, and set the status to implemented again: {details} Before returning implemented or logic, run verify-handoff <id> --actor implementer. For phase use --partial. Correct failures and record the successful evidence.",
       "on": {
         "implemented": {
           "save": "build",
@@ -1490,7 +1506,7 @@
       "avatar": "mechanic",
       "node": "reparacion",
       "text": "Arregla la puerta estática: intento {static}",
-      "task": "The static gate (`gate <id> --static`) failed before the validator could start. Fix what it reports without changing the agreed behavior, run `gate <id> --static` again until it passes, and set the status to implemented again: {details}",
+      "task": "The static gate (`gate <id> --static`) failed before the validator could start. Fix what it reports without changing the agreed behavior, run `gate <id> --static` again until it passes, and set the status to implemented again: {details} Before returning implemented or logic, run verify-handoff <id> --actor implementer. For phase use --partial. Correct failures and record the successful evidence.",
       "on": {
         "implemented": {
           "save": "build",
@@ -1535,11 +1551,11 @@
       "avatar": "mechanic",
       "node": "reparacion",
       "text": "Arregla la puerta estática: intento {static}",
-      "task": "The static gate (`gate <id> --static`) failed before the validator could start. Fix what it reports without changing the agreed behavior, run `gate <id> --static` again until it passes, and set the status to implemented again: {details}",
+      "task": "The static gate (`gate <id> --static`) failed before the validator could start. Fix what it reports without changing the agreed behavior, run `gate <id> --static` again until it passes, and set the status to implemented again: {details} Before returning implemented or logic, run verify-handoff <id> --actor implementer. For phase use --partial. Correct failures and record the successful evidence.",
       "on": {
         "implemented": {
           "save": "build",
-          "next": "recheck-visual",
+          "next": "revalidate",
           "require": {
             "type": "command",
             "run": "revision",
@@ -1622,6 +1638,14 @@
           "confirmed": true
         },
         "message": "The implementation contract has no current approval"
+      },
+      {
+        "type": "command",
+        "run": "check-evidence",
+        "record": {
+          "candidate_tree": "tree",
+          "evidence": "evidence"
+        }
       }
     ]
   },
@@ -1644,5 +1668,12 @@
       "implementation"
     ],
     "run": "try"
+  },
+  "handoffs": {
+    "role": "check-role",
+    "admission": "select-flow",
+    "functional_limit": 3,
+    "visual_limit": 3,
+    "evidence": "check-evidence"
   }
 }

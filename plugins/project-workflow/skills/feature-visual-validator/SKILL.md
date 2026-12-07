@@ -79,3 +79,9 @@ Return:
 - `summary`: Spanish Markdown in a `### Revisión visual` section: the verdict, each check with its result, the blocking findings, the suggestions, and the dumps and screenshots taken.
 - `subject`: empty.
 - `details`: on `accept` or `polish`, the record for `visual-review.md`: a title, exactly one `- Verdict: accept` or `- Verdict: polish` line, the checks with their results, the blocking findings with their fixes, which are also the implementer's repair brief (each names its screen, state and the `data-id` of the element, which the repair finds in the code with one search, and ends with `Verification after fix:` naming the dump filter and `check-visual <id> --stage implementation` with no finding for that `data-id`, or the copy to compare for a text finding), and the suggestions. On `block`, the reason.
+
+## Candidate evidence
+
+Run `verify-handoff <id> --actor visual` in the independent session. Report actual results for each criterion you reviewed. Return `polish` for actionable defects, recording each as `- Finding: ID | evidence`. On acceptance include `- Verified: ID | evidence` for each previously open finding you rechecked. Use `block` only when external evidence identifies an impediment. Include lines headed `Impediment:`, `Owner:` and `Resume when:` in the handoff details.
+
+Regenerate JSON dumps in your own session for each declared screen and state at default and stress sizes. Check geometry, nonempty elements, unique dump keys and IDs, presence, order and fixed copy. Use captures for contrast. Reuse an individual measurement only if you can prove its source and candidate and that the changed files cannot affect it. The acceptance command regenerates the entire required matrix.

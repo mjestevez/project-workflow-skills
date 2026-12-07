@@ -108,3 +108,5 @@ New project: `build-brief → harness-starter (spec-baseline skeletons + feature
 Existing project: `harness-starter (spec-baseline as-built) → feature-propose → feature-delta → implementation → close`.
 
 The specs grow only as features close, so at any moment they describe the app as it really is.
+
+Keep Required and Optional entries to one executable per bullet, with optional `>= version`, a named `check: command` and `platform: windows`, `platform: linux` or `platform: macos` when the requirement is specific to a platform. Keep complete build and test commands in Static checks, `init.sh` or verification plans. Declare runtime availability probes in Services or Integration. Check preflight and the gate from the executor's actual environment.

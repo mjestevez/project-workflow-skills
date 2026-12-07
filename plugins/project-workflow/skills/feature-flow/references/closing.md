@@ -1,6 +1,6 @@
 # Close and deliver
 
-Require a current validator `accept` with its `check-delta` revision. Use `gate <id> --status` to confirm that the gate evidence still applies to the tree being closed. If the code changed, return it to the validator. For a visual feature, require its visual review and the user's approval of that implementation as described in `references/visual-review.md`.
+Run `policy <id> --review` to obtain the candidate and approval token. It requires current independent acceptance and evidence for the implementation and, for visual features, for the visual review. Obtain final human approval in manual and review modes, or record the automatic decision in automatic mode, then run `policy <id> --approve TOKEN`. If the candidate, base or evidence changed, repeat the affected validation and obtain approval of the new token.
 
 Prepare a temporary JSON input with `validation` containing the accepted record in Markdown. Optionally include `tests` mapping changed requirement IDs to one-line evidence, and `fixed_defects` mapping spec paths to exact Markdown list lines verified as fixed.
 

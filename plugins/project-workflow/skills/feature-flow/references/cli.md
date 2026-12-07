@@ -12,7 +12,10 @@
 | `status` | `<id> <status> --role {planner,implementer}` | planner (`specified`), implementer (`in_progress`, `implemented`, `blocked`) |
 | `revision` | `<id> [--confirm DIGEST \| --amend REASON]` | planner; without options it reports the current revision |
 | `log` | `<id> --title TITLE [--input FILE]` | every role that writes `progress.md` |
-| `check-role` | `<id> --role {planner,prototyper,implementer,validator,visual}` | orchestrator |
+| `check-role` | `<id> --role {planner,prototyper,implementer,validator,visual} [--outcome OUTCOME] [--input FILE]` | orchestrator |
+| `check-evidence` | `<id>` | orchestrator |
+| `verify-handoff` | `<id> --actor {implementer,validator,visual} [--partial] [--timeout SECONDS]` | implementer and validators |
+| `policy` | `<id> [--mode MODE] [--review] [--approve TOKEN]` | session orchestrator |
 | `gate` | `[id] [--status] [--fresh] [--preflight] [--static] [--timeout SECONDS]` | validator, implementer and board (`--static`), orchestrator (`--status` / `--preflight`) |
 | `integration-stop` | — | board, from a worktree it removes: runs the `stop:` command of each `## Integration` item |
 | `check-index` | `[--candidate FILE] [--folders] [--dependents ID]` | feature-propose |
@@ -22,3 +25,5 @@
 
 - `log --input` takes a file path, not the text. Omit it and pass the body on stdin with a heredoc: `workflow.py log <id> --title "..." <<'EOF'`.
 - `status` checks the transition: the planner may set `specified` from `draft`, `specified`, `in_progress`, `implemented` or `blocked`.
+
+`verify-handoff <id> --actor implementer|validator|visual` records the current code tree, delta and plan digests, executor identity and successful exit statuses. Use `--partial` for an interim implementation phase. Independent roles run the command in their own session. `check-role <id> --role <role> --outcome <outcome>` checks the corresponding artifacts and evidence.

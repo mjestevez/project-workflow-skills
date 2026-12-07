@@ -74,3 +74,5 @@ Return:
 - `outcome`: `done`, or `blocked` with the question in `details`.
 - `summary`: Spanish Markdown in a `### Prototipo` section: the screens and states shown and how to move between them, what is fixed and what is indicative, the assets reused or created, and what was rebuilt from code.
 - `subject`: empty. `details`: empty unless blocked.
+
+Give every frame explicit `data-screen` and `data-state` attributes, covering exactly the states listed in the delta. IDs are unique within each frame and appear in reading order. Mark literal fixed copy with `data-copy`. Run `check-visual <id> --stage design` before handing off to planning and verify the resulting inventory.

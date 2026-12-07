@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import shlex
 import shutil
 from pathlib import Path
 import subprocess
@@ -65,7 +66,7 @@ class WorkflowTest(unittest.TestCase):
             f"- `{python}` >= 3.0 — check: `{python} --version`\n- `{python}` >= 99 — too new\n"
             "- `missing-workflow-test-tool`\n\n## Optional\n\n- `missing-optional-test-tool` — E2E in WebKit\n\n"
             "## Services\n\n- `engine` — check: `false`\n- `database` — check: `true`\n"
-            f"- `queue` — check: `test -f {self.root}/queue.up` — start: `touch {self.root}/queue.up`\n\n"
+            "- `queue` — check: `test -f queue.up` — start: `touch queue.up`\n\n"
             "## Known Issues\n\n- `init.sh` needs LF endings.\n", encoding="utf-8")
         env = {**os.environ, "PATH": f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}",
                "PROJECT_WORKFLOW_REQUIRED_TOOLS": "ignored-when-environment-exists"}
@@ -96,7 +97,7 @@ class WorkflowTest(unittest.TestCase):
             "# Environment\n\n## Required\n\n"
             f"- `{python}` >= 3.0\n- `cd web && npx playwright test --grep \"X\"`\n"
             "- `powershell -NoProfile -Command x`\n\n## Integration\n\n"
-            f"- `backend` — start: `touch {self.root}/backend.up` — health: `test -f {self.root}/backend.up` — "
+            "- `backend` — start: `touch backend.up` — health: `test -f backend.up` — "
             "stop: `true`\n", encoding="utf-8")
         env = {**os.environ, "PATH": f"{Path(sys.executable).parent}{os.pathsep}{os.environ['PATH']}"}
         result = self.run_cli("gate", "example", "--preflight", env=env)
@@ -133,7 +134,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(self.run_cli("gate", "example", "--status")["outcome"], "not-run")
         (self.root / "init.sh").write_bytes(b"#!/usr/bin/env bash\nexit 3\n")
         self.assertEqual(self.run_cli("gate", "example", "--fresh")["outcome"], "fail")
-        self.assertEqual(self.run_cli("gate", "example", "--status")["outcome"], "fail")
+        self.assertEqual(self.run_cli("gate", "example", "--status")["outcome"], "not-run")
         # A different PATH is a different host: its result is not reused.
         moved = {**os.environ, "PATH": f"{self.root}{os.pathsep}{os.environ['PATH']}"}
         self.assertEqual(self.run_cli("gate", "example", "--status", env=moved)["outcome"], "not-run")
@@ -154,8 +155,133 @@ class WorkflowTest(unittest.TestCase):
         self.assertNotIn("never-ran", result["details"])
         self.assertFalse((self.root / "full.ran").exists())
         # The static result is recorded apart from the full gate's.
-        self.assertTrue(self.run_cli("gate", "example", "--static", "--status")["cached"])
+        self.assertFalse(self.run_cli("gate", "example", "--static", "--status")["cached"])
         self.assertEqual(self.run_cli("gate", "example", "--status")["outcome"], "not-run")
+
+    def test_candidate_delivery_rejects_build_failure_focal_failure_and_stale_evidence(self):
+        self.plan()
+        entries = self.index()
+        entries[0]["visual"] = False
+        self.index(entries)
+        (self.root / "init.sh").write_bytes(b"#!/bin/bash\nexit 0\n")
+        if not self.run_cli("gate", "example", "--preflight")["passed"]:
+            self.skipTest("No working Bash")
+        cli_python = shlex.quote(Path(sys.executable).as_posix())
+        (self.root / "stats.py").write_text(
+            "from datetime import datetime, timedelta, timezone\n"
+            "def render(instant):\n"
+            "    date = instant.astimezone(timezone(timedelta(hours=1))).date()\n"
+            "    return f'<main><time>{date}</time><p>7 comidas</p></main>'\n", encoding="utf-8")
+        expected = "2026-12-07"
+        (self.root / "stats_check.py").write_text(
+            "from datetime import datetime\nfrom stats import render\n"
+            "body = render(datetime.fromisoformat('2026-12-06T23:15:00+00:00'))\n"
+            f"assert '<time>{expected}</time>' in body and '<p>7 comidas</p>' in body, body\n", encoding="utf-8")
+        (self.folder / "verification-plan.json").write_text(json.dumps({"scenarios": [
+            {"id": "stats-instant", "entry": "stats.render", "data": "2026-12-06T23:15:00Z",
+             "expected": f"{expected} and visible meal count", "environment": "Python with UTC+1",
+             "command": f"{cli_python} -B stats_check.py"}]}), encoding="utf-8")
+        self.run_cli("status", "example", "specified", "--role", "planner")
+        self.run_cli("status", "example", "implemented", "--role", "implementer")
+        revision = self.run_cli("revision", "example")["revision"]
+        self.run_cli("revision", "example", "--confirm", revision)
+        check = ("check-role", "example", "--role", "implementer", "--outcome", "implemented")
+        verify = ("verify-handoff", "example", "--actor", "implementer")
+        self.assertIn("verify-handoff", self.run_cli(*check, fails=True))
+        environment = self.root / "ENVIRONMENT.md"
+        environment.write_text("# Environment\n\n## Static checks\n\n- `echo typecheck failed; exit 2`\n",
+                               encoding="utf-8")
+        self.assertIn("typecheck failed", self.run_cli(*verify, fails=True))
+        environment.unlink()
+        source = self.root / "stats.py"
+        good = source.read_text(encoding="utf-8")
+        source.write_text("def render(instant): return '<main></main>'\n", encoding="utf-8")
+        self.assertIn("stats-instant exited", self.run_cli(*verify, fails=True))
+        source.write_text(good, encoding="utf-8")
+        self.assertTrue(self.run_cli(*verify)["passed"])
+        self.run_cli(*check)
+        source.write_text(good + "\n# A later edit\n", encoding="utf-8")
+        self.assertIn("stale implementer verification (tree)", self.run_cli(*check, fails=True))
+        (self.root / "init.sh").unlink()
+        self.assertFalse(self.run_cli("gate", "example")["passed"])
+
+    def test_environment_reports_line_and_ignores_platform_specific_tools(self):
+        if not sys.platform.startswith("linux"):
+            self.skipTest("Linux executor regression")
+        (self.root / "ENVIRONMENT.md").write_text(
+            "# Environment\n\n## Required\n\n- `powershell.exe` >= 7 — platform: windows\n"
+            "- `cd web && npx playwright test`\n", encoding="utf-8")
+        host = self.run_cli("gate", "example", "--preflight")["environment"]
+        self.assertEqual(host["missing"], [])
+        self.assertIn("ENVIRONMENT.md:6", host["invalid"][0])
+        self.assertIn("ENVIRONMENT.md:6", self.run_cli("migrate", "--record", fails=True))
+
+    def test_visual_rejects_empty_matrix_duplicate_keys_and_invalid_geometry(self):
+        self.plan()
+        prototype = self.folder / "prototype"
+        prototype.mkdir()
+        page = prototype / "prototype.html"
+        base = (self.folder / "feature.md").read_text(encoding="utf-8")
+        (self.folder / "feature.md").write_text(base + "\n## Visual states\n\n"
+            + "".join(f"- `statistics/state{i}`\n" for i in range(27)), encoding="utf-8")
+        page.write_text('<section data-screen="statistics"><h1 data-id="title">Report</h1></section>',
+                        encoding="utf-8")
+        design = ("check-visual", "example", "--stage", "design")
+        self.assertIn("explicit data-screen and data-state", self.run_cli(*design, fails=True))
+        page.write_text('<section data-screen="statistics" data-state="state0">'
+                        '<h1 data-id="title">Report</h1></section>', encoding="utf-8")
+        self.assertIn("state26", self.run_cli(*design, fails=True))
+        frames = "".join(f'<section data-screen="statistics" data-state="state{i}">'
+                         '<h1 data-id="title">Report</h1></section>' for i in range(27))
+        page.write_text(frames, encoding="utf-8")
+        self.assertEqual(len(self.run_cli(*design)["inventory"]), 27)
+        shots = self.folder / "screenshots"
+        shots.mkdir()
+        for i in range(27):
+            for size in ("default", "stress"):
+                item = {"screen": "statistics", "state": f"state{i}", "size": size,
+                        "viewport": {"width": 390, "height": 844}, "elements": []}
+                (shots / f"{i}-{size}.json").write_text(json.dumps(item), encoding="utf-8")
+        review = ("check-visual", "example", "--stage", "implementation")
+        results = self.run_cli(*review)
+        self.assertEqual(sum("elements is empty" in finding for finding in results["findings"]), 54)
+        self.assertIn("statistics/state0: no stress dump", results["findings"])
+        good = dict(item, state="state0", size="default",
+                    elements=[{"id": "title", "frame": [10, 10, 100, 30]}])
+        (shots / "0-default.json").write_text(json.dumps(good), encoding="utf-8")
+        (shots / "duplicate.json").write_text(json.dumps(good), encoding="utf-8")
+        good["elements"][0]["frame"][2] = -1
+        (shots / "invalid.json").write_text(json.dumps(dict(good, size="stress")), encoding="utf-8")
+        results = self.run_cli(*review)
+        self.assertTrue(any("duplicate dump" in finding for finding in results["findings"]))
+        self.assertTrue(any("invalid element geometry" in finding for finding in results["findings"]))
+        page.write_text(frames.replace("</section>", '<p data-id="title">Duplicate</p></section>', 1), encoding="utf-8")
+        self.assertIn("duplicate data-id", self.run_cli(*design, fails=True))
+
+    def test_successful_gate_rechecks_tool_replacement_and_service_health(self):
+        if os.name == "nt":
+            self.skipTest("Exercise executable replacement on the Linux deployment host")
+        (self.root / "init.sh").write_bytes(b"#!/bin/bash\nfixture-tool --version\n")
+        directory = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, directory)
+        tool = directory / "fixture-tool"
+        tool.write_bytes(b"#!/bin/sh\necho 1.0\n")
+        tool.chmod(0o755)
+        env = {**os.environ, "PATH": f"{directory}{os.pathsep}{os.environ['PATH']}"}
+        config = self.root / "ENVIRONMENT.md"
+        config.write_text("# Environment\n\n## Required\n\n- `fixture-tool` >= 1.0\n", encoding="utf-8")
+        self.assertTrue(self.run_cli("gate", "example", env=env)["passed"])
+        self.assertTrue(self.run_cli("gate", "example", env=env)["cached"])
+        tool.write_bytes(b"#!/bin/sh\necho 2.0\n")
+        self.assertEqual(self.run_cli("gate", "example", "--status", env=env)["outcome"], "not-run")
+        health = directory / "up"
+        health.touch()
+        with config.open("a", encoding="utf-8") as file:
+            file.write(f"\n## Services\n\n- `engine` — check: `test -f {health}`\n")
+        self.assertTrue(self.run_cli("gate", "example", env=env)["passed"])
+        self.assertFalse(self.run_cli("gate", "example", env=env)["cached"])
+        health.unlink()
+        self.assertEqual(self.run_cli("gate", "example", env=env)["outcome"], "environment")
 
     def test_integration_stop_runs_each_stop_command(self):
         (self.root / "ENVIRONMENT.md").write_text(
@@ -266,7 +392,7 @@ class WorkflowTest(unittest.TestCase):
         (self.folder / "validation.md").write_text("# V\n\n- Verdict: accept\n", encoding="utf-8")
         self.assertEqual(next_roles(), ["visual"])
         (self.folder / "visual-review.md").write_text("- Verdict: polish\n", encoding="utf-8")
-        self.assertEqual(next_roles(), ["review"])
+        self.assertEqual(next_roles(), ["implementer"])
         items = self.index()
         del items[0]["visual"]
         self.index(items)
@@ -285,7 +411,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("no frames", self.run_cli("check-role", "example", "--role", "prototyper", fails=True))
         (self.folder / "prototype/prototype.html").write_text('<section data-screen="inicio">Hi</section>',
                                                              encoding="utf-8")
-        self.assertIn("no element ids", self.run_cli("check-role", "example", "--role", "prototyper", fails=True))
+        self.assertIn("explicit data-screen and data-state", self.run_cli("check-role", "example", "--role", "prototyper", fails=True))
         (self.folder / "prototype/prototype.html").unlink()
         self.prototype()
         result = self.run_cli("check-role", "example", "--role", "prototyper")
@@ -296,7 +422,7 @@ class WorkflowTest(unittest.TestCase):
         (self.folder / "prototype/assets/portada.png").write_bytes(b"png")
         self.assertNotIn("warnings", self.run_cli("check-visual", "example", "--stage", "design"))
         (self.folder / "prototype/01-inicio-movil.png").write_bytes(b"png")
-        screens = "".join(f'<section data-screen="s{number}" data-id="s{number}.titulo"></section>' for number in range(7))
+        screens = "".join(f'<section data-screen="s{number}" data-state="main" data-id="s{number}.titulo"></section>' for number in range(7))
         (self.folder / "prototype/prototype.html").write_text(
             PROTOTYPE + screens + '<img src="data:image/png;base64,AAAA">' + " " * 60_000, encoding="utf-8")
         warnings = " ".join(self.run_cli("check-visual", "example", "--stage", "design")["warnings"])
@@ -318,7 +444,7 @@ class WorkflowTest(unittest.TestCase):
         self.run_cli("check-role", "example", "--role", "validator")
         (self.folder / "screenshots").mkdir()
         (self.folder / "visual-review.md").write_text("- Verdict: accept\n", encoding="utf-8")
-        self.assertIn("screen dumps", self.run_cli("check-role", "example", "--role", "visual", fails=True))
+        self.assertIn("no default dump", self.run_cli("check-role", "example", "--role", "visual", fails=True))
 
         def dump(name, state, elements, size="default"):
             (self.folder / f"screenshots/{name}.json").write_text(json.dumps(
@@ -328,11 +454,12 @@ class WorkflowTest(unittest.TestCase):
         title, items = ("inicio.titulo", [16, 60, 358, 40]), ("inicio.lista", [16, 120, 358, 300])
         dump("01-inicio-vacio", "vacio", [title])
         (self.folder / "screenshots/01-inicio-vacio.png").write_bytes(b"png")
+        (self.folder / "visual-review.md").write_text("- Verdict: polish\n", encoding="utf-8")
         result = self.run_cli("check-role", "example", "--role", "visual")
         self.assertEqual((result["verdict"], result["dumps"], result.get("warnings")),
-                         ("accept", ["01-inicio-vacio.json"], None))
-        # Findings never fail the role check: the visual validator turns them into its verdict.
-        self.assertEqual(result["findings"], ["inicio/lleno: no dump", "inicio: no stress dump"])
+                         ("polish", ["01-inicio-vacio.json"], None))
+        # A polish verdict can carry findings, including each omitted size.
+        self.assertEqual(result["findings"], ["inicio/vacio: no stress dump", "inicio/lleno: no default dump", "inicio/lleno: no stress dump"])
         dump("02-inicio-lleno", "lleno", [items, title])
         dump("03-inicio-lleno-stress", "lleno", [("inicio.titulo", [16, 60, 358, 90]), ("inicio.lista", [16, 120, 420, 300]),
                                                   ("inicio.icono", [20, 380, 24, 24])], size="stress")
@@ -351,14 +478,14 @@ class WorkflowTest(unittest.TestCase):
             '<h1 data-id="inicio.titulo">Hola</h1></section>',
             '<h1 data-copy data-id="inicio.titulo">Hola  &amp; bienvenida</h1></section>', 1), encoding="utf-8")
         (self.folder / "screenshots/01-inicio-vacio.json").write_text(json.dumps(
-            {"screen": "inicio", "state": "vacio", "viewport": {"width": 390, "height": 844},
+            {"screen": "inicio", "state": "vacio", "size": "default", "viewport": {"width": 390, "height": 844},
              "elements": [{"id": "inicio.titulo", "label": "Adiós", "frame": [16, 60, 358, 40]}]}), encoding="utf-8")
         findings = self.run_cli("check-visual", "example", "--stage", "implementation")["findings"]
         self.assertIn("01-inicio-vacio.json: copy of inicio.titulo is «Adiós», the prototype fixes «Hola & bienvenida»",
                       findings)
         self.assertFalse([item for item in findings if "02-inicio-lleno.json: copy" in item])
         (self.folder / "screenshots/01-inicio-vacio.json").write_text(json.dumps(
-            {"screen": "inicio", "state": "vacio", "viewport": {"width": 390, "height": 844},
+            {"screen": "inicio", "state": "vacio", "size": "default", "viewport": {"width": 390, "height": 844},
              "elements": [{"id": "inicio.titulo", "label": "Hola & bienvenida", "frame": [16, 60, 358, 40]}]}),
             encoding="utf-8")
         self.assertFalse([item for item in self.run_cli("check-visual", "example", "--stage", "implementation")["findings"]
@@ -369,7 +496,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("9 captures", self.run_cli("check-visual", "example", "--stage", "implementation")["warnings"][0])
         # A record from before the scores were dropped still checks.
         (self.folder / "visual-review.md").write_text("- Score: 9/10\n- Verdict: accept\n", encoding="utf-8")
-        self.assertEqual(self.run_cli("check-role", "example", "--role", "visual")["verdict"], "accept")
+        self.assertEqual(self.run_cli("check-visual", "example", "--stage", "implementation")["verdict"], "accept")
 
     def test_scaffold_writes_the_agreed_scope(self):
         data = {"title": "Pagos", "summary": "Pagar con tarjeta.", "motivation": "MVP.", "impact": "New area.",
@@ -499,7 +626,7 @@ class WorkflowTest(unittest.TestCase):
                                                    encoding="utf-8")
         applied = self.run_cli("migrate", "--apply", "--from", "0.2.0")["applied"]
         self.assertEqual(applied, ["init-start-command", "validation-verdict-line",
-                                   "agents-one-feature-per-checkout", "environment-skeleton"])
+                                   "agents-one-feature-per-checkout", "environment-skeleton", "environment-tool-fields"])
         self.assertEqual((self.root / "init.sh").read_text(encoding="utf-8"),
                          '#!/usr/bin/env bash\nset -euo pipefail\necho "Startup command: $START_CMD"\n')
         self.assertIn("a la vez en cada checkout; el tablero", (self.root / "AGENTS.md").read_text(encoding="utf-8"))
