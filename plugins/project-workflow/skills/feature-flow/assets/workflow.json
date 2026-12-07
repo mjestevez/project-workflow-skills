@@ -1190,7 +1190,7 @@
     },
     "rebase-check": {
       "role": "validator",
-      "node": "cierre",
+      "node": "validacion",
       "text": "Revalida tras actualizar con la rama principal",
       "profile": "light",
       "task": "The base moved. Validate the new candidate independently, including its applicable focal checks and gate. Run verify-handoff <id> --actor validator before accepting. A visual feature proceeds to a new visual review.",
