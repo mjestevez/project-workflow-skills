@@ -62,7 +62,7 @@ Anchor every step to the file and symbol (type, function, view, test) where you 
 
 On `accept`, return this record for the orchestrator to save as `docs/features/<id>/validation.md` (it is archived with the feature):
 
-The feature board reads the verdict line. Write it exactly as `- Verdict: accept`, once, with no bold, code or trailing notes. After a repair, add an `## Earlier Rounds` section with one plain line per earlier round (`Round N — revise: <findings>`), never as another `- Verdict:` line. Fill in the bracketed placeholders; keep the rest of the structure.
+The feature board reads the verdict line. Write it exactly as `- Verdict: accept`, once, with no bold, code or trailing notes. After a repair, add an `## Earlier Rounds` section with one plain line per earlier round (`Round N — revise: <findings>`), never as another `- Verdict:` line. Under `## Scenarios` write one `- Criterion: ID | result` line for every scenario ID that `verify-handoff` ran, one ID per line (never `ABC-003-R1/R2` or a table): the board rejects the record otherwise. Fill in the bracketed placeholders; keep the rest of the structure.
 
 ```md
 # Validation — [feature title]
@@ -77,9 +77,7 @@ The feature board reads the verdict line. Write it exactly as `- Verdict: accept
 
 ## Scenarios
 
-| Requirement / scenario | Check | Result |
-|---|---|---|
-| `ABC-003` — [scenario] | [rerun / evidence inspected] | pass |
+- Criterion: ABC-003 | pass — [scenario; rerun or evidence inspected]
 
 ## Regressions
 

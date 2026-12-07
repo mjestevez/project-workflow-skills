@@ -272,6 +272,16 @@ class WorkflowTest(unittest.TestCase):
         results = self.run_cli(*review)
         self.assertTrue(any("duplicate dump" in finding for finding in results["findings"]))
         self.assertTrue(any("invalid element geometry" in finding for finding in results["findings"]))
+        for name in ("duplicate.json", "invalid.json"):
+            (shots / name).unlink()
+        hidden = dict(good, elements=[{"id": "title", "frame": [10, 10, 100, 30]}, {"id": "nav", "frame": [0, 0, 0, 0]}])
+        (shots / "0-default.json").write_text(json.dumps(hidden), encoding="utf-8")
+        (shots / "0-desktop.json").write_text(json.dumps(dict(hidden, size="desktop")), encoding="utf-8")
+        (shots / "0-Wide.json").write_text(json.dumps(dict(good, size="Wide")), encoding="utf-8")
+        findings = self.run_cli(*review)["findings"]
+        self.assertFalse(any(finding.startswith(("0-default.json", "0-desktop.json")) for finding in findings), findings)
+        self.assertTrue(any(finding.startswith("0-Wide.json") and "unexpected frame or size" in finding
+                            for finding in findings))
         page.write_text(frames.replace("</section>", '<p data-id="title">Duplicate</p></section>', 1), encoding="utf-8")
         self.assertIn("duplicate data-id", self.run_cli(*design, fails=True))
 

@@ -616,7 +616,14 @@ def check_dumps(folder, review):
         try:
             dump = json.loads(read_text(path))
             key = (f"{dump['screen']}/{dump['state']}", dump["size"])
-            require(key[0] in frames and key[1] in ("default", "stress"), f"unexpected frame or size {key}")
+            require(key[0] in frames and isinstance(key[1], str) and re.fullmatch(r"[a-z][a-z0-9-]*", key[1]),
+                    f"unexpected frame or size {key}")
+            # Elements the layout hides at this size have no box: they are not on screen.
+            require(isinstance(dump["elements"], list), "elements is empty or invalid")
+            hidden = lambda element: (isinstance(element, dict) and isinstance(element.get("frame"), list)
+                                      and len(element["frame"]) == 4 and all(map(number, element["frame"]))
+                                      and min(element["frame"][2:]) == 0)
+            dump["elements"] = [element for element in dump["elements"] if not hidden(element)]
             require(key not in dumps, f"duplicate dump {key}")
             require(all(number(dump["viewport"][axis]) and dump["viewport"][axis] > 0 for axis in ("width", "height")),
                     "invalid viewport geometry")
@@ -634,14 +641,15 @@ def check_dumps(folder, review):
         for size in ("default", "stress"):
             if (frame, size) not in dumps:
                 findings.append(f"{frame}: no {size} dump")
-    for (frame, _), (name, dump) in dumps.items():
+    for (frame, size), (name, dump) in dumps.items():
         ids = frames[frame]
         present = [element.get("id") for element in dump["elements"] if element.get("id")]
         missing = [ident for ident in ids if ident not in present]
         if missing:
             findings.append(f"{name}: missing {', '.join(missing)}")
         order = [ident for ident in present if ident in ids]
-        if order != [ident for ident in ids if ident in order]:
+        # Extra viewports (e.g. desktop) may lay the same controls out in another order.
+        if size in ("default", "stress") and order != [ident for ident in ids if ident in order]:
             findings.append(f"{name}: order {', '.join(order)} differs from the prototype's")
         labels = {element.get("id"): " ".join(str(element.get("label") or "").split()) for element in dump["elements"]}
         for ident, copy in copies.get(frame, {}).items():
@@ -867,7 +875,7 @@ def checked_role(args):
                     criteria = re.findall(r"^- Criterion: ([\w.-]+) \| (\S.*)$", text, re.M)
                     reported = {ident for ident, _ in criteria}
                     missing = set(verified["results"]) - reported
-                    check(not missing, f"validation.md needs the observed result by criterion: {sorted(missing)}")
+                    check(not missing, f"validation.md needs one `- Criterion: ID | result` line per criterion: {sorted(missing)}")
         else:
             found = attempt(lambda: check_visual(argparse.Namespace(id=args.id, stage="implementation")))
             if found:

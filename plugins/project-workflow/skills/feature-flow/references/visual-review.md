@@ -21,9 +21,9 @@ The validator (`feature-validator`) reviews the implementation first; only after
 
 ## Screen dumps
 
-A visual project has one screen dump command, written by the implementer the first time a visual feature needs it and kept working afterwards. In one run it reaches every frame of the current prototype (each `data-screen` and `data-state`) through launch arguments or fixtures, at the default size and at the stress size (the largest text size on native, the narrowest supported width on web), and writes into `docs/features/<id>/screenshots/`, per screen, state and size:
+A visual project has one screen dump command, written by the implementer the first time a visual feature needs it and kept working afterwards. In one run it reaches every frame of the current prototype (each `data-screen` and `data-state`) through launch arguments or fixtures, at the default size and at the stress size (the largest text size on native, the narrowest supported width on web), plus any extra size the plan requires (for example `desktop` on web), and writes into `docs/features/<id>/screenshots/`, per screen, state and size:
 
-- `NN-<screen>-<state>[-stress].json`, the dump;
+- `NN-<screen>-<state>[-<size>].json` (no suffix for `default`), the dump;
 - the same name with `.png`, the capture, which only the visual validator opens, and only for contrast.
 
 The dump lists the leaf elements on screen (texts, images, controls; no containers) in reading order:
@@ -34,7 +34,7 @@ The dump lists the leaf elements on screen (texts, images, controls; no containe
  "elements": [{"id": "captura.pie.anadir", "label": "Añadir", "frame": [16, 780, 358, 48], "truncated": false}]}
 ```
 
-`id` is the accessibility identifier (`data-testid` on web), `frame` is `[x, y, width, height]` in points on screen, `size` is `default` or `stress`, and `truncated` is true when the platform reports clipped text. Build it with the platform's UI test tooling: an XCUITest that walks the states and writes `XCUIElement` identifiers, labels and frames on iOS, an instrumented test with UI Automator or Compose testing on Android, Playwright on web. Record the command and its filter for a subset of frames, if any, in `ENVIRONMENT.md` under the words "screen dump". The planner of a visual feature in a project without one plans its creation in the first phase that builds a screen; `check-delta` warns when neither `ENVIRONMENT.md` nor the plan mentions it.
+`id` is the accessibility identifier (`data-testid` on web), `frame` is `[x, y, width, height]` in points on screen, `size` is `default`, `stress` or the plan's extra size name (lowercase, such as `desktop`; every frame needs `default` and `stress`, an extra size is checked the same way except for element order), elements the layout hides at that size are left out or given a zero width or height (they count as absent), and `truncated` is true when the platform reports clipped text. Build it with the platform's UI test tooling: an XCUITest that walks the states and writes `XCUIElement` identifiers, labels and frames on iOS, an instrumented test with UI Automator or Compose testing on Android, Playwright on web. Record the command and its filter for a subset of frames, if any, in `ENVIRONMENT.md` under the words "screen dump". The planner of a visual feature in a project without one plans its creation in the first phase that builds a screen; `check-delta` warns when neither `ENVIRONMENT.md` nor the plan mentions it.
 
 `check-visual <id> --stage implementation` compares the dumps with the prototype and returns `findings`: frames without a dump, missing or reordered `data-id`s, screens without a stress dump, and overlapping, off-screen or truncated elements. The visual validator sends blocking findings back to the implementer for repair and checks the repaired screens again.
 
