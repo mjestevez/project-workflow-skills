@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.20.1
+
+- Released: 2026-12-07
+- Changes: gate and handoff evidence stays valid across auxiliary `PATH` entries that leave Bash and the project's tools unchanged.
+- Automatic: none
+- Steps: rerun verification before handing off any candidate whose evidence was generated with the previous fingerprint format. No project files need adapting.
+- Ask: none
+
 ## 0.20.0
 
 - Released: 2026-12-07

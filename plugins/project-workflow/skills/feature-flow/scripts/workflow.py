@@ -1932,7 +1932,7 @@ def executable_identity(path):
 
 def environment_key(host, bash):
     tools = [(item["tool"], executable_identity(item["path"]), item["version"]) for item in host["present"]]
-    return digest(encoded([sys.platform, os.environ.get("PATH", ""), os.environ.get("SHELL", ""),
+    return digest(encoded([sys.platform, os.environ.get("SHELL", ""),
                            os.environ.get("BASH_ENV", ""), executable_identity(bash), tools]))
 
 

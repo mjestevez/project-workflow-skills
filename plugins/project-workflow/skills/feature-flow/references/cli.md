@@ -27,3 +27,5 @@
 - `status` checks the transition: the planner may set `specified` from `draft`, `specified`, `in_progress`, `implemented` or `blocked`.
 
 `verify-handoff <id> --actor implementer|validator|visual` records the current code tree, delta and plan digests, executor identity and successful exit statuses. Use `--partial` for an interim implementation phase. Independent roles run the command in their own session. `check-role <id> --role <role> --outcome <outcome>` checks the corresponding artifacts and evidence.
+
+Gate and handoff evidence identify the Bash executable and the project tools resolved from `PATH`, plus the platform and shell settings. A `PATH` entry that leaves those executables unchanged preserves the evidence. Rerun verification for records produced with the previous fingerprint format.

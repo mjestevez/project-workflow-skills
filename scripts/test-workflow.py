@@ -135,9 +135,24 @@ class WorkflowTest(unittest.TestCase):
         (self.root / "init.sh").write_bytes(b"#!/usr/bin/env bash\nexit 3\n")
         self.assertEqual(self.run_cli("gate", "example", "--fresh")["outcome"], "fail")
         self.assertEqual(self.run_cli("gate", "example", "--status")["outcome"], "not-run")
-        # A different PATH is a different host: its result is not reused.
-        moved = {**os.environ, "PATH": f"{self.root}{os.pathsep}{os.environ['PATH']}"}
-        self.assertEqual(self.run_cli("gate", "example", "--status", env=moved)["outcome"], "not-run")
+
+    @unittest.skipUnless(os.name == "posix", "Requires executable shell fixtures")
+    def test_gate_requires_fresh_evidence_when_path_resolves_a_different_tool(self):
+        tool = "workflow-environment-probe"
+        environments = []
+        with tempfile.TemporaryDirectory() as temporary:
+            for name in ("original", "replacement"):
+                directory = Path(temporary) / name
+                directory.mkdir()
+                executable = directory / tool
+                executable.write_bytes(b"#!/bin/sh\necho 1.0\n")
+                executable.chmod(0o755)
+                environments.append({**os.environ, "PROJECT_WORKFLOW_REQUIRED_TOOLS": tool,
+                                     "PATH": f"{directory}{os.pathsep}{os.environ['PATH']}"})
+            (self.root / "init.sh").write_bytes(b"#!/bin/bash\nexit 0\n")
+            original, replacement = environments
+            self.assertTrue(self.run_cli("gate", "example", env=original)["passed"])
+            self.assertEqual(self.run_cli("gate", "example", "--status", env=replacement)["outcome"], "not-run")
 
     def test_static_gate_runs_the_static_checks_only(self):
         env = {**os.environ, "PROJECT_WORKFLOW_REQUIRED_TOOLS": ""}
@@ -199,7 +214,9 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("stats-instant exited", self.run_cli(*verify, fails=True))
         source.write_text(good, encoding="utf-8")
         self.assertTrue(self.run_cli(*verify)["passed"])
-        self.run_cli(*check)
+        with tempfile.TemporaryDirectory() as auxiliary:
+            env = {**os.environ, "PATH": f"{auxiliary}{os.pathsep}{os.environ['PATH']}"}
+            self.run_cli(*check, env=env)
         source.write_text(good + "\n# A later edit\n", encoding="utf-8")
         self.assertIn("stale implementer verification (tree)", self.run_cli(*check, fails=True))
         (self.root / "init.sh").unlink()
