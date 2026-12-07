@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.20.2
+
+- Released: 2026-12-07
+- Changes: the revalidation after the base moves during closing runs on the validation node instead of the close node.
+- Automatic: none
+- Steps: none
+- Ask: none
+
 ## 0.20.1
 
 - Released: 2026-12-07
