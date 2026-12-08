@@ -9,6 +9,7 @@ import re
 import shlex
 import shutil
 import signal
+import socket
 import stat
 import subprocess
 import sys
@@ -2009,10 +2010,17 @@ def environment_tools(text):
             check = re.search(r"(?:check|health):\s*`([^`]+)`", item)
             start = re.search(r"start:\s*`([^`]+)`", item)
             stop = re.search(r"stop:\s*`([^`]+)`", item)
+            logs = re.search(r"logs:\s*`([^`]+)`", item)
+            project = re.search(r"project:\s*`?([\w.{}-]+)`?", item)
+            numbers = {key: re.search(rf"\b{key}:\s*(\d+)\b", item) for key in INTEGRATION_DEFAULTS}
             try:
                 valid_commands = all(field and shlex.split(field[1]) for keyword, field in
-                                     (("check", check), ("health", check), ("start", start), ("stop", stop))
+                                     (("check", check), ("health", check), ("start", start), ("stop", stop),
+                                      ("logs", logs))
                                      if re.search(rf"\b{keyword}:", item))
+                valid_commands = valid_commands and all(
+                    numbers[key] and int(numbers[key][1]) > 0 for key in INTEGRATION_DEFAULTS
+                    if re.search(rf"\b{key}:", item))
             except ValueError:
                 valid_commands = False
             valid = (name and re.fullmatch(r"[\w.+-]+", tool) and ("platform:" not in item.lower() or platform)
@@ -2022,6 +2030,9 @@ def environment_tools(text):
                                 "platform": platform[1].lower() if platform else None,
                                 "check": check[1] if check else f"{tool} --version",
                                 "start": start[1] if start else None, "stop": stop[1] if stop else None,
+                                "logs": logs[1] if logs else None, "project": project[1] if project else None,
+                                **{key: int(numbers[key][1]) if numbers[key] else default
+                                   for key, default in INTEGRATION_DEFAULTS.items()},
                                 "error": None if valid else f"{where}: {item}"})
     return tools
 
@@ -2053,6 +2064,12 @@ def tool_version(check):
 
 
 SERVICE_WAIT = 120
+# `## Integration` v2 fields and their defaults for an ENVIRONMENT.md that predates them.
+INTEGRATION_DEFAULTS = {"start_timeout": 600, "health_interval": 5, "health_failures": 2}
+INTEGRATION_STOP_WAIT = 300
+LOG_TAIL = 30
+# Only the board owns the integration backend: `integration-stop` refuses to run without this variable.
+ENV_OWNER = "WORKFLOW_BOARD_ENV_OWNER"
 
 
 def start_service(item):
@@ -2073,43 +2090,229 @@ def start_service(item):
     return False
 
 
-def service_running(check):
+def service_running(check, env=None):
     """Whether a service's check command (`docker info`) exits with 0 on this host."""
     command = command_arguments(check)
     path = resolved_tool(command[0])
     if not path:
         return False
     try:
-        return subprocess.run([path, *command[1:]], capture_output=True, timeout=20,
+        return subprocess.run([path, *command[1:]], capture_output=True, timeout=20, env=env,
                               creationflags=BACKGROUND_FLAGS).returncode == 0
     except (OSError, subprocess.TimeoutExpired):
         return False
 
 
-INTEGRATION_STOP_WAIT = 300
+def integration_home():
+    """This worktree's integration state, outside /tmp: `project-workflow-board/env/<id>` in the common Git
+    directory, so it survives a reboot and every worktree has its own."""
+    top = Path(git("rev-parse", "--show-toplevel")).resolve()
+    common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir"))
+    ident = hashlib.sha256(str(top).encode()).hexdigest()[:24]
+    home = common / "project-workflow-board" / "env" / ident
+    home.mkdir(parents=True, exist_ok=True)
+    return top, ident, home
+
+
+def integration_record(folder, /, **changes):
+    path = folder / "env.json"
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        record = {}
+    if changes:
+        record.update(changes, updated=time.time())
+        atomic_write(path, (json.dumps(record, indent=2, sort_keys=True) + "\n").encode())
+    return record
+
+
+def reserve_port(home, ident):
+    """A loopback port leased to this worktree: a lease file per port, created exclusively, closes the window
+    between finding a free port and binding it. A lease whose worktree state is gone is taken over."""
+    ports = home.parent / "ports"
+    ports.mkdir(exist_ok=True)
+    port = integration_record(home).get("port")
+    lease = ports / f"{port}.lease"
+    if port and lease.is_file() and lease.read_text(encoding="utf-8").strip() == ident:
+        return port
+    for _ in range(50):
+        with socket.socket() as probe:
+            probe.bind(("127.0.0.1", 0))
+            port = probe.getsockname()[1]
+        lease = ports / f"{port}.lease"
+        try:
+            with open(lease, "x", encoding="utf-8") as handle:
+                handle.write(ident)
+        except FileExistsError:
+            if (home.parent / lease.read_text(encoding="utf-8").strip()).is_dir():
+                continue
+            lease.write_text(ident, encoding="utf-8")
+        integration_record(home, port=port)
+        return port
+    raise ValueError("No free port to lease for the integration backend")
+
+
+def release_port(home, ident):
+    port = integration_record(home).get("port")
+    lease = home.parent / "ports" / f"{port}.lease"
+    if port and lease.is_file() and lease.read_text(encoding="utf-8").strip() == ident:
+        lease.unlink()
+    integration_record(home, port=None)
+
+
+def integration_project(item, top):
+    """The Compose project name: the item's `project:` with {worktree} filled in, or the repository's name and a
+    hash of the worktree for an ENVIRONMENT.md without it. The prefix, before {worktree}, is all the board prunes."""
+    if item.get("project"):
+        pattern = item["project"] if "{worktree}" in item["project"] else item["project"] + "-{worktree}"
+    else:
+        common = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")).resolve()
+        name = re.sub(r"[^a-z0-9]+", "-", common.parent.name.lower()).strip("-") or "workflow"
+        pattern = f"{name}-wf-{{worktree}}"
+    worktree = hashlib.sha256(str(top).encode()).hexdigest()[:24]
+    return pattern.replace("{worktree}", worktree), pattern.split("{worktree}", 1)[0]
+
+
+def integration_environment(item):
+    """The process environment of an integration command: its state folder, Compose project and leased port."""
+    top, ident, home = integration_home()
+    project, prefix = integration_project(item, top)
+    env = {key: value for key, value in os.environ.items() if key != ENV_OWNER}
+    env.update(WORKFLOW_INTEGRATION_STATE=str(home), WORKFLOW_INTEGRATION_PROJECT=project,
+               WORKFLOW_INTEGRATION_PORT=str(reserve_port(home, ident)))
+    env["WORKFLOW_INTEGRATION_WORKTREE"] = str(top)
+    return env, home, project, prefix, ident
+
+
+def integration_healthy(item, env, failures=None):
+    """Healthy unless `health` fails `health_failures` times in a row, `health_interval` seconds apart: one failed
+    probe while a container restarts is not a down backend."""
+    for attempt in range(failures or item["health_failures"]):
+        if attempt:
+            time.sleep(item["health_interval"])
+        if service_running(item["check"], env):
+            return True
+    return False
+
+
+def log_tail(path, lines=LOG_TAIL):
+    return "\n".join((read_text(path) or "").strip().splitlines()[-lines:])
+
+
+def kill_group(process):
+    """Kill a start command and every process left in its group, so none keeps the backend's lock."""
+    try:
+        if os.name == "nt":
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(process.pid)], capture_output=True)
+        else:
+            os.killpg(process.pid, signal.SIGKILL)
+    except OSError:
+        pass
+    try:
+        process.wait(10)
+    except subprocess.TimeoutExpired:
+        pass
+
+
+def start_integration(item):
+    """Bring one `## Integration` item to ready within its `start_timeout`.
+
+    `start` runs in its own process group under one total deadline while `health` is probed until it passes. At the
+    deadline the whole group is killed, so a slow synchronous start leaves no orphan holding the backend's lock.
+    A failure says why: slow_start (the deadline passed with start still running), start_failed (start exited
+    non-zero and health never passed) or health_failed (start finished, health never passed)."""
+    env, home, project, prefix, _ = integration_environment(item)
+    began = time.time()
+    base = {"item": item["tool"], "project": project, "prefix": prefix, "home": str(home),
+            "worktree": env["WORKFLOW_INTEGRATION_WORKTREE"],
+            "port": int(env["WORKFLOW_INTEGRATION_PORT"])}
+    if integration_healthy(item, env):
+        since = integration_record(home).get("since") or began
+        integration_record(home, state="ready", since=since, **base)
+        return {**base, "state": "ready", "started": False, "elapsed": 0, "since": since}
+    integration_record(home, state="starting", since=None, **base)
+    log = home / "start.log"
+    failed = {**base, "state": "failed", "elapsed": 0, "exit": None, "started": False}
+    if not item["start"]:
+        integration_record(home, state="absent")
+        return {**failed, "cause": "health_failed", "log_tail": log_tail(log)}
+    command = command_arguments(item["start"])
+    with open(log, "ab") as output:
+        output.write(f"\n--- start {time.strftime('%Y-%m-%dT%H:%M:%S')} ---\n".encode())
+        output.flush()
+        try:
+            process = subprocess.Popen(
+                [resolved_tool(command[0]) or command[0], *command[1:]], stdout=output, stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL, env=env, start_new_session=os.name != "nt",
+                creationflags=BACKGROUND_FLAGS | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0))
+        except OSError as error:
+            output.write(f"{error}\n".encode())
+            integration_record(home, state="absent")
+            return {**failed, "cause": "start_failed", "log_tail": log_tail(log)}
+    deadline = began + item["start_timeout"]
+    while True:
+        code = process.poll()
+        if service_running(item["check"], env):
+            now = time.time()
+            integration_record(home, state="ready", since=now)
+            return {**base, "state": "ready", "started": True, "elapsed": round(now - began, 1), "since": now,
+                    "exit": code}
+        if code not in (None, 0):
+            cause = "start_failed"
+            break
+        if time.time() >= deadline:
+            cause = "slow_start" if code is None else "health_failed"
+            break
+        time.sleep(max(0.2, min(item["health_interval"], deadline - time.time())))
+    # Whether start is still running or exited leaving children (a nohup'd build), the group dies here.
+    kill_group(process)
+    integration_record(home, state="absent", since=None)
+    return {**failed, "cause": cause, "elapsed": round(time.time() - began, 1), "started": True,
+            "exit": None if cause == "slow_start" else process.returncode, "log_tail": log_tail(log)}
+
+
+def integration_items():
+    text = read_text(safe_path(ENVIRONMENT))
+    return [item for item in environment_tools(text)["integration"]
+            if not item["error"] and applicable(item)] if text else []
+
+
+def integration_ensure(args):
+    """The board's readiness step before each role: start what is down within its deadline and say how it went."""
+    results = [start_integration(item) for item in integration_items()]
+    failed = next((item for item in results if item["state"] != "ready"), None)
+    return {"state": "failed" if failed else "ready", "passed": not failed, "items": results,
+            "since": max((item.get("since") or 0 for item in results), default=0) or None,
+            **({key: failed[key] for key in ("item", "cause", "elapsed", "exit", "log_tail")} if failed else {})}
 
 
 def integration_stop(args):
     """Stop this worktree's integration backend with the `stop:` command of each `## Integration` item, so a removed
-    worktree leaves no containers or networks behind. Run it from the worktree being removed."""
-    text = read_text(safe_path(ENVIRONMENT))
-    items = [item for item in environment_tools(text)["integration"]
-             if not item["error"] and item["stop"] and applicable(item)] if text else []
+    worktree leaves no containers, volumes or networks behind. Only the board may, passing WORKFLOW_BOARD_ENV_OWNER=1:
+    an agent session that tries is refused and the backend stays up for the next role."""
+    if os.environ.get(ENV_OWNER) != "1":
+        return {"stopped": [], "passed": False, "refused": True, "failed": [{"item": "integration", "details":
+                f"Only the board stops the integration backend ({ENV_OWNER}=1); it stays up for the next role."}]}
     result = {"stopped": [], "failed": []}
-    for item in items:
+    for item in (item for item in integration_items() if item["stop"]):
         command = command_arguments(item["stop"])
         path = resolved_tool(command[0])
         if not path:
             result["failed"].append({"item": item["tool"], "details": f"{command[0]} not found"})
             continue
+        env, home, _, _, ident = integration_environment(item)
+        integration_record(home, state="stopping")
         try:
             done = subprocess.run([path, *command[1:]], capture_output=True, encoding="utf-8", errors="replace",
-                                  timeout=INTEGRATION_STOP_WAIT, creationflags=BACKGROUND_FLAGS)
+                                  timeout=INTEGRATION_STOP_WAIT, env={**env, ENV_OWNER: "1"},
+                                  creationflags=BACKGROUND_FLAGS)
         except (OSError, subprocess.TimeoutExpired) as error:
             result["failed"].append({"item": item["tool"], "details": str(error)})
             continue
         if done.returncode == 0:
             result["stopped"].append(item["tool"])
+            integration_record(home, state="absent", since=None, stopped=time.time())
+            release_port(home, ident)
         else:
             result["failed"].append({"item": item["tool"],
                                      "details": "\n".join((done.stdout + done.stderr).strip().splitlines()[-GATE_TAIL:])})
@@ -2117,7 +2320,7 @@ def integration_stop(args):
     return result
 
 
-def environment(start=False):
+def environment(start=False, live=True):
     """This host against ENVIRONMENT.md: what is present, what is missing and what is required but missing or old."""
     text = read_text(safe_path(ENVIRONMENT))
     if text is None:
@@ -2132,14 +2335,28 @@ def environment(start=False):
     tools = {kind: [item for item in items if not item.get("error") and applicable(item)]
              for kind, items in tools.items()}
     # The integration backend of `## Integration` is checked and started like a service: its health check must pass.
-    services = [*tools.pop("services", []), *tools.pop("integration", [])]
-    host["services"] = [item["tool"] for item in services]
-    for item in services:
+    services, integration = tools.pop("services", []), tools.pop("integration", [])
+    host["services"] = [item["tool"] for item in (*services, *integration)]
+    # live=False checks the delivery's evidence, which depends on the candidate and the environment it was made
+    # with, not on whether the backend is still up now.
+    for item in services if live else ():
         # A service is a running process the checks need, such as the Docker engine: its check must succeed.
         if service_running(item["check"]):
             continue
         if start and item["start"] and start_service(item):
             host.setdefault("services_started", []).append(item["tool"])
+            continue
+        host["services_down"].append({"service": item["tool"], "check": item["check"]})
+    for item in integration if live else ():
+        # The isolated backend starts under its deadline and is down only after health_failures probes in a row.
+        if start:
+            started = start_integration(item)
+            if started["state"] == "ready":
+                if started["started"]:
+                    host.setdefault("services_started", []).append(item["tool"])
+                continue
+            host.setdefault("integration_failures", []).append(started)
+        elif integration_healthy(item, integration_environment(item)[0]):
             continue
         host["services_down"].append({"service": item["tool"], "check": item["check"]})
     for kind, items in tools.items():
@@ -2234,7 +2451,11 @@ def gate(args):
         invalid = host.get("invalid", [])
         if script.is_file() and not gate_bash():
             missing.append("Bash (Git Bash o WSL operativo)")
-        down = [f"{item['service']} (`{item['check']}` falla)" for item in host["services_down"]]
+        causes = {item["item"]: item for item in host.get("integration_failures", [])}
+        down = [f"{item['service']} (`{item['check']}` falla" + (
+            f"; causa {causes[item['service']]['cause']} tras {causes[item['service']]['elapsed']} s, exit "
+            f"{causes[item['service']]['exit']}; cola de start.log:\n{causes[item['service']]['log_tail']}"
+            if item["service"] in causes else "") + ")" for item in host["services_down"]]
         details = "; ".join(part for part in (
             "Herramientas requeridas ausentes o antiguas: " + ", ".join(missing) if missing else "",
             "Servicios parados: " + ", ".join(down) + ". Arráncalos y reintenta" if down else "",
@@ -2325,14 +2546,14 @@ def verification_plan(folder, entry):
     return plan
 
 
-def verification_input(ident, actor, partial):
+def verification_input(ident, actor, partial, live=True):
     folder = feature_path(ident)
     entry = load_index().get(ident)
     require(entry, f"Unknown feature: {ident}")
     plan = verification_plan(folder, entry)
     executable = gate_bash()
     require(executable, "The verification commands require a working Bash")
-    host = environment()
+    host = environment(live=live)
     require(not any(host[key] for key in ("invalid", "missing", "outdated", "services_down")),
             "The verification environment is unavailable. Run gate --preflight.")
     inputs = {"tree": code_tree(), "environment_key": environment_key(host, executable),
@@ -2481,7 +2702,8 @@ def run_verification(args):
 
 
 def verify_record(ident, actor, partial=False):
-    folder, inputs, _, commands, dumping = verification_input(ident, actor, partial)
+    # The recorded environment_key carries the host the evidence was made with: the backend need not be up now.
+    folder, inputs, _, commands, dumping = verification_input(ident, actor, partial, live=False)
     text = read_text(verification_record_path(folder, actor))
     require(text, f"Run verify-handoff {ident} --actor {actor} before handing off")
     record = json.loads(text)
@@ -2760,7 +2982,10 @@ def cli():
     command.add_argument("--static", action="store_true", help="run only ENVIRONMENT.md's static checks")
     command.set_defaults(run=gate)
 
-    command = commands.add_parser("integration-stop", help="stop this worktree's integration backend")
+    command = commands.add_parser("integration-ensure", help="start this worktree's integration backend and wait "
+                                  "until it is healthy (the board, before each role)")
+    command.set_defaults(run=integration_ensure)
+    command = commands.add_parser("integration-stop", help="stop this worktree's integration backend (board only)")
     command.set_defaults(run=integration_stop)
 
     command = commands.add_parser("check-role")

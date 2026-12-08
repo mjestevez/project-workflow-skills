@@ -122,6 +122,9 @@
         "try",
         "{id}"
       ],
+      "integration-ensure": [
+        "integration-ensure"
+      ],
       "integration-stop": [
         "integration-stop"
       ],

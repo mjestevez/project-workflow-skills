@@ -79,6 +79,7 @@ Work through the plan's implementation phases in order. When the task asks for o
 
 - Follow existing repository patterns and the plan.
 - Do not implement adjacent features from the list.
+- Never stop, restart or tear down the worktree's integration backend (`stop:` of `## Integration`, `docker compose down`, `integration-stop`): the board owns it, starts it before each role and keeps it up for the next one. If it does not answer, report it as a blocker.
 - Keep existing requirements of the affected specs working, except those the delta modifies or removes.
 - Add regression, unit, integration or smoke tests where they fit; name tests after the requirement ID and scenario when practical (e.g. `SCO-003 rejects a photo without a scoreboard`).
 - If the repo has a persistent E2E command and the feature changes user-visible behavior, auth, routing or API flows, add or update focused E2E coverage unless the plan justifies not doing so.

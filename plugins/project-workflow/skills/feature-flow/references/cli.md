@@ -19,7 +19,8 @@
 | `attempts` | `<id> [--since UNIX_TIME]` | board and orchestrator: normalized `verify-handoff` attempts |
 | `policy` | `<id> [--mode MODE] [--review] [--approve TOKEN]` | session orchestrator |
 | `gate` | `[id] [--status] [--fresh] [--preflight] [--static] [--timeout SECONDS]` | validator, implementer and board (`--static`), orchestrator (`--status` / `--preflight`) |
-| `integration-stop` | — | board, from a worktree it removes: runs the `stop:` command of each `## Integration` item |
+| `integration-ensure` | — | board, before each role: starts each `## Integration` item within its `start_timeout` and probes `health`; reports `ready` or the cause (`slow_start`, `start_failed`, `health_failed`) with time, exit and log tail |
+| `integration-stop` | — | board only (`WORKFLOW_BOARD_ENV_OWNER=1`, refused otherwise), from a worktree it removes: runs the `stop:` command of each `## Integration` item |
 | `check-index` | `[--candidate FILE] [--folders] [--dependents ID]` | feature-propose |
 | `scaffold` | `{feature,harness} [id] [--input FILE] [--agents FILE] [--summary TEXT] [--language {en,es}] [--init FILE] [--pre-bootstrap]` | harness-starter, feature-propose |
 | `close` | `[id] (--check \| --apply \| --resume \| --finish) [--approved-revision R] [--input FILE]` | orchestrator |

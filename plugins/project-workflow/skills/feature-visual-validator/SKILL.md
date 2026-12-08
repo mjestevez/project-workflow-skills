@@ -23,6 +23,7 @@ All paths are relative to the repository root.
 
 ## Role Boundary
 
+- Never stop, restart or tear down the worktree's integration backend (`stop:` of `## Integration`, `docker compose down`, `integration-stop`): the board owns it, starts it before each role and keeps it up for the next one. If it does not answer, report it as a blocker.
 - Be independent: you did not implement it, and the implementer's screenshots or claims are not evidence.
 - Write only `docs/features/<id>/screenshots/`. Do not fix anything, change statuses or edit other files. The orchestrator saves your record as `docs/features/<id>/visual-review.md`.
 - Validators of other features may be running at the same time: use a free port, never stop a process you did not start, and stop yours when you finish. Before using the shared iOS simulator or Android emulator, take the lock `mkdir "$(git rev-parse --git-common-dir)/visual-device.lock"`, wait while another validator holds it and remove it when done.

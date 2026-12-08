@@ -316,14 +316,114 @@ class WorkflowTest(unittest.TestCase):
         (self.root / "ENVIRONMENT.md").write_text(
             "# Environment\n\n## Integration\n\n- `backend` — start: `true` — health: `true` — stop: `touch stopped`\n"
             "- `cache` — start: `true` — health: `true`\n", encoding="utf-8")
-        result = self.run_cli("integration-stop")
+        refused = self.run_cli("integration-stop")
+        self.assertTrue(refused["refused"])
+        self.assertFalse((self.root / "stopped").exists())
+        owner = {**os.environ, "WORKFLOW_BOARD_ENV_OWNER": "1"}
+        result = self.run_cli("integration-stop", env=owner)
         self.assertEqual((result["stopped"], result["failed"], result["passed"]), (["backend"], [], True))
         self.assertTrue((self.root / "stopped").exists())
         (self.root / "ENVIRONMENT.md").write_text(
             "# Environment\n\n## Integration\n\n- `backend` — health: `true` — stop: `false`\n", encoding="utf-8")
-        result = self.run_cli("integration-stop")
+        result = self.run_cli("integration-stop", env=owner)
         self.assertFalse(result["passed"])
         self.assertEqual(result["failed"][0]["item"], "backend")
+
+    def fake_backend(self, fields="", root=None):
+        """A fake worktree-integration.sh: start waits FAKE_DELAY seconds (synchronously, holding its lock and
+        leaving a child in its group), FAKE_FAIL makes it fail, health passes once the state folder has `up`."""
+        root = root or self.root
+        (root / "fake-integration.sh").write_bytes(
+            b"#!/usr/bin/env bash\nstate=\"$WORKFLOW_INTEGRATION_STATE\"\ncase \"$1\" in\n"
+            b"  start)\n    echo \"starting $WORKFLOW_INTEGRATION_PROJECT on $WORKFLOW_INTEGRATION_PORT\"\n"
+            b"    sleep 600 & echo $! > \"$state/child.pid\"\n"
+            b"    [ -n \"$FAKE_FAIL\" ] && { echo 'compose up failed: no space left' ; exit 3; }\n"
+            b"    sleep \"${FAKE_DELAY:-0}\"; touch \"$state/up\"; echo ready ;;\n"
+            b"  health) [ -f \"$state/up\" ] ;;\n"
+            b"  stop) [ \"$WORKFLOW_BOARD_ENV_OWNER\" = 1 ] || exit 9; rm -f \"$state/up\"; echo down -v --remove-orphans ;;\n"
+            b"esac\n")
+        (root / "ENVIRONMENT.md").write_text(
+            "# Environment\n\n## Integration\n\n- `backend` — start: `bash fake-integration.sh start` — "
+            "health: `bash fake-integration.sh health` — stop: `bash fake-integration.sh stop`" + fields + "\n",
+            encoding="utf-8")
+
+    def assertDead(self, pid):
+        for _ in range(20):
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                return
+            time.sleep(0.1)
+        self.fail(f"process {pid} survived the start deadline")
+
+    def test_integration_ensure_waits_for_a_slow_start_within_its_deadline(self):
+        # A 75 s start with a 180 s deadline ends ready (the old 60 s synchronous limit killed it).
+        self.fake_backend(" — start_timeout: 180 — health_interval: 2")
+        result = self.run_cli("integration-ensure", env={**os.environ, "FAKE_DELAY": "75"})
+        self.assertEqual(result["state"], "ready", result)
+        self.assertGreaterEqual(result["items"][0]["elapsed"], 74)
+        self.assertTrue(self.run_cli("integration-ensure")["items"][0]["started"] is False)
+
+    def test_integration_ensure_kills_a_start_past_its_deadline_and_reports_the_cause(self):
+        self.fake_backend(" — start_timeout: 2 — health_interval: 1 — health_failures: 1")
+        result = self.run_cli("integration-ensure", env={**os.environ, "FAKE_DELAY": "300"})
+        self.assertEqual((result["state"], result["cause"], result["exit"]), ("failed", "slow_start", None))
+        home = Path(result["items"][0]["home"])
+        self.assertDead(int((home / "child.pid").read_text()))
+        self.assertIn("starting", result["log_tail"])
+        self.assertEqual(json.loads((home / "env.json").read_text())["state"], "absent")
+        self.assertIn("project-workflow-board/env", home.as_posix())
+        failed = self.run_cli("integration-ensure", env={**os.environ, "FAKE_FAIL": "1"})
+        self.assertEqual((failed["cause"], failed["exit"]), ("start_failed", 3))
+        self.assertIn("no space left", failed["log_tail"])
+        preflight = self.run_cli("gate", "example", "--preflight", env={**os.environ, "FAKE_FAIL": "1"})
+        self.assertFalse(preflight["passed"])
+        self.assertIn("causa start_failed", preflight["details"])
+
+    def test_integration_health_is_down_only_after_consecutive_failures(self):
+        (self.root / "flaky.sh").write_bytes(b"#!/usr/bin/env bash\nf=\"$WORKFLOW_INTEGRATION_STATE/probes\"\n"
+                                             b"echo x >> \"$f\"; [ $(wc -l < \"$f\") -ge 2 ]\n")
+        (self.root / "ENVIRONMENT.md").write_text(
+            "# Environment\n\n## Integration\n\n- `backend` — health: `bash flaky.sh` — health_interval: 1\n",
+            encoding="utf-8")
+        result = self.run_cli("integration-ensure")
+        self.assertEqual((result["state"], result["items"][0]["started"]), ("ready", False))
+
+    def test_integration_backends_of_two_worktrees_do_not_collide(self):
+        self.fake_backend()
+        subprocess.run(["git", "add", "."], cwd=self.root, check=True)
+        subprocess.run(["git", "commit", "-qm", "backend"], cwd=self.root, check=True)
+        other = self.root.parent / (self.root.name + "-other")
+        subprocess.run(["git", "worktree", "add", "-q", str(other)], cwd=self.root, check=True)
+        self.addCleanup(shutil.rmtree, other, True)
+        first = self.run_cli("integration-ensure")["items"][0]
+        second = json.loads(subprocess.run([sys.executable, str(CLI), "--root", str(other), "integration-ensure"],
+                                           capture_output=True, encoding="utf-8", check=True).stdout)["items"][0]
+        self.assertNotEqual(first["port"], second["port"])
+        self.assertNotEqual(first["project"], second["project"])
+        self.assertNotEqual(first["home"], second["home"])
+        self.assertEqual(first["prefix"], second["prefix"])
+        leases = Path(first["home"]).parent / "ports"
+        self.assertEqual(len(list(leases.glob("*.lease"))), 2)
+        self.assertTrue(self.run_cli("integration-stop", env={**os.environ, "WORKFLOW_BOARD_ENV_OWNER": "1"})["passed"])
+        self.assertEqual(len(list(leases.glob("*.lease"))), 1)
+
+    def test_an_old_integration_entry_gets_the_v2_defaults(self):
+        self.fake_backend()
+        sys.path.insert(0, str(CLI.parent))
+        try:
+            import workflow
+        finally:
+            sys.path.pop(0)
+        item = workflow.environment_tools((self.root / "ENVIRONMENT.md").read_text())["integration"][0]
+        self.assertEqual((item["start_timeout"], item["health_interval"], item["health_failures"], item["error"]),
+                         (600, 5, 2, None))
+        self.fake_backend(" — start_timeout: 0")
+        self.assertTrue(workflow.environment_tools((self.root / "ENVIRONMENT.md").read_text())["integration"][0]["error"])
+        self.fake_backend(" — project: `shop-live-{worktree}` — logs: `docker compose logs`")
+        result = self.run_cli("integration-ensure")["items"][0]
+        self.assertEqual(result["prefix"], "shop-live-")
+        self.assertTrue(result["project"].startswith("shop-live-"))
 
     def plan(self):
         (self.folder / "feature.md").write_text(DELTA, encoding="utf-8")

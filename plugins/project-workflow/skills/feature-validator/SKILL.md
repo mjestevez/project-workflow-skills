@@ -27,6 +27,7 @@ All paths are relative to the repository root.
 
 ## Role Boundary
 
+- Never stop, restart or tear down the worktree's integration backend (`stop:` of `## Integration`, `docker compose down`, `integration-stop`): the board owns it, starts it before each role and keeps it up for the next one. If it does not answer, report it as a blocker.
 - Judge the delta, acceptance criteria, evidence and diff; return `accept`, `revise` or `block` with a repair brief for every finding that prevents acceptance.
 - Do not implement fixes unless the user explicitly asks, and do not accept on the implementer's confidence or summary.
 - Do not close the feature, edit `docs/specs/` or change statuses. Return the verdict; the orchestrator persists it (see `feature-flow`). Write `docs/features/<id>/validation.md` only if the user explicitly asks when running you directly; otherwise every round returns the whole record, which the orchestrator saves.
