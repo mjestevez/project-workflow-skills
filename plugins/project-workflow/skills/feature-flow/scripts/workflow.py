@@ -813,10 +813,7 @@ def changed(*paths):
 
 
 def check_role(args):
-    result = checked_role(args)
-    if getattr(args, "outcome", None) and (feature_path(args.id) / "workflow-policy.json").is_file():
-        record_session_handoff(args, result)
-    return result
+    return checked_role(args)
 
 
 def checked_role(args):
@@ -897,42 +894,312 @@ def checked_role(args):
     return result
 
 
-def record_session_handoff(args, result):
+# Handoff contract v8: the workflow owns the findings ledger and the sealed handoffs. A role submits its handoff
+# inside its own session (`handoff submit`); the board only checks the seal (`handoff verify`).
+LEDGER = "handoff-ledger.json"
+HANDOFF_ROLES = {"implementer": ("implemented", "phase", "logic", "replan", "blocked"),
+                 "validator": ("accept", "revise", "block"), "visual": ("accept", "polish", "block")}
+CATEGORY = {"validator": "functional", "visual": "visual"}
+REPORT = {"validator": "validation.md", "visual": "visual-review.md"}
+BLOCKER_FIELDS = ("impediment", "owner", "resume_when")
+
+
+class Rejected(ValueError):
+    """A handoff the contract does not accept: the role corrects it in the same turn (exit 2)."""
+
+    def __init__(self, problems):
+        super().__init__("; ".join(problems))
+        self.problems = problems
+
+
+def ledger_path(ident):
+    return safe_path(feature_path(ident) / LEDGER)
+
+
+def read_ledger(ident):
+    text = read_text(ledger_path(ident))
+    ledger = json.loads(text) if text else {}
+    ledger.setdefault("schema", 1)
+    ledger.setdefault("findings", {})
+    ledger.setdefault("handoffs", [])
+    ledger.setdefault("repair_counts", {})
+    return ledger
+
+
+class ledger_lock:
+    """Exclusive lock for a read-modify-write of the ledger; the write itself is atomic."""
+
+    def __init__(self, ident):
+        self.path = safe_path(feature_path(ident) / (LEDGER + ".lock"))
+
+    def __enter__(self):
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.file = self.path.open("ab")
+        if fcntl:
+            fcntl.flock(self.file.fileno(), fcntl.LOCK_EX)
+        return self
+
+    def __exit__(self, *_):
+        self.file.close()
+
+
+def open_findings(ledger, category):
+    return [item for item in ledger["findings"].values() if item["category"] == category and item["state"] == "open"]
+
+
+def handoff_seal(handoff):
+    return digest(encoded({key: value for key, value in handoff.items() if key != "seal"}))
+
+
+def scenario_ids(ident):
+    try:
+        entry = load_index().get(ident)
+        return [row["id"] for row in verification_plan(feature_path(ident), entry)["scenarios"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+def handoff_brief(args):
+    require(args.role in HANDOFF_ROLES, f"Unknown handoff role {args.role}")
+    ledger = read_ledger(args.id)
+    category = CATEGORY.get(args.role)
+    formats = {"block": {"blocker": {field: "…" for field in BLOCKER_FIELDS}},
+               "blocked": {"blocker": {field: "…" for field in BLOCKER_FIELDS}}}
+    if category:
+        formats["accept"] = {"verified": [{"id": item["id"], "evidence": "…"} for item in open_findings(ledger, category)],
+                             "criteria": [{"id": ident, "result": "…"} for ident in
+                                          (scenario_ids(args.id) if args.role == "validator" else [])],
+                             "report": "Markdown record"}
+        formats["revise" if args.role == "validator" else "polish"] = {
+            "findings": [{"id": "ID", "evidence": "…"}], "report": "Markdown record and repair brief"}
+    else:
+        formats.update({outcome: {"summary": "…"} for outcome in ("implemented", "phase", "logic", "replan")})
+    try:
+        candidate = code_tree()
+    except (OSError, subprocess.CalledProcessError):
+        candidate = None
+    return {"id": args.id, "role": args.role, "category": category, "candidate": candidate,
+            "open_findings": [{"id": item["id"], "evidence": item.get("evidence", "")}
+                              for item in open_findings(ledger, category)] if category else [],
+            "criteria": scenario_ids(args.id) if args.role == "validator" else [],
+            "outcomes": HANDOFF_ROLES[args.role], "formats": formats,
+            "submit": f"handoff submit {args.id} --role {args.role} --outcome <outcome> --input <file.json>"}
+
+
+def markdown_handoff(text):
+    """A legacy markdown report as handoff data: `- Finding:`, `- Verified:`, `- Criterion:` and blocker lines."""
+    blocker = dict(re.findall(r"^(Impediment|Owner|Resume when):\s*(\S.*)$", text, re.M))
+    return {"report": text,
+            "findings": [{"id": i, "evidence": e} for i, e in re.findall(r"^- Finding: ([\w.-]+) \| (\S.*)$", text, re.M)],
+            "verified": [{"id": i, "evidence": e} for i, e in re.findall(r"^- Verified: ([\w.-]+) \| (\S.*)$", text, re.M)],
+            "criteria": [{"id": i, "result": e} for i, e in re.findall(r"^- Criterion: ([\w.-]+) \| (\S.*)$", text, re.M)],
+            "blocker": {key.lower().replace(" ", "_"): value for key, value in blocker.items()} if blocker else None,
+            "legacy_markdown": True}
+
+
+def handoff_input(path):
+    text = read_text(path) if path else None
+    require(text is not None, "--input needs the handoff file")
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return markdown_handoff(text)
+    require(isinstance(data, dict), "The handoff must be a JSON object")
+    return data
+
+
+def entries(data, key, value, problems):
+    items = data.get(key) or []
+    if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+        problems.append(f"{key} must be a list of objects with id and {value}")
+        return []
+    for item in items:
+        if not str(item.get("id") or "").strip() or not str(item.get(value) or "").strip():
+            problems.append(f"each {key} entry needs a non-empty id and {value}: {item}")
+    ids = [str(item.get("id")) for item in items]
+    if len(set(ids)) != len(ids):
+        problems.append(f"{key} has repeated IDs: {sorted({i for i in ids if ids.count(i) > 1})}")
+    return items
+
+
+def render_report(role, outcome, data):
+    """validation.md / visual-review.md from the structured handoff: the markdown is a view, not the source."""
+    lines = [f"# {'Validation' if role == 'validator' else 'Visual review'}", "", f"- Verdict: {outcome}", ""]
+    for key, label, value in (("criteria", "Criterion", "result"), ("verified", "Verified", "evidence"),
+                              ("findings", "Finding", "evidence")):
+        for item in data.get(key) or []:
+            lines.append(f"- {label}: {item['id']} | {' '.join(str(item[value]).split())}")
+    body = VERDICT.sub("", re.sub(r"(?m)^- (?:Criterion|Verified|Finding): .*$\n?", "", data.get("report") or "")).strip()
+    return "\n".join(lines).rstrip() + ("\n\n" + body if body else "") + "\n"
+
+
+def handoff_submit(args):
+    require(args.role in HANDOFF_ROLES, f"Unknown handoff role {args.role}")
     folder = feature_path(args.id)
-    path = safe_path(folder / "workflow-policy.json")
-    policy = json.loads(path.read_bytes())
-    policy.pop("approved", None)
-    outcome = args.outcome
-    category = {"validator": "functional", "visual": "visual"}.get(args.role)
-    findings = policy.setdefault("findings", {})
-    record_path = {"validator": folder / "validation.md", "visual": folder / "visual-review.md"}.get(args.role)
-    text = read_text(args.input or record_path) if args.input or record_path else ""
-    text = text or ""
-    event = {"role": args.role, "outcome": outcome, "at": time.time(),
-             "tree": code_tree(), "result": result}
-    if outcome in ("block", "blocked"):
-        blocker = dict(re.findall(r"^(Impediment|Owner|Resume when):\s*(\S.*)$", text, re.M))
-        require(len(blocker) == 3, "A blocker needs an impediment, owner and observable resumption condition")
-        event["blocker"] = blocker
-    if category and outcome in ("revise", "polish"):
-        defects = re.findall(r"^- Finding: ([\w.-]+) \| (\S.*)$", text, re.M)
-        require(defects and len({ident for ident, _ in defects}) == len(defects), "Record each finding's ID and evidence")
-        for ident, evidence in defects:
-            findings[f"{category}:{ident}"] = {"id": ident, "category": category, "evidence": evidence,
-                                                "state": "open", "tree": event["tree"]}
-        counts = policy.setdefault("repair_counts", {})
-        counts[category] = counts.get(category, 0) + 1
-        limits = json.loads(WORKFLOW_MANIFEST.read_bytes())["handoffs"]
-        event["escalated"] = counts[category] > limits[f"{category}_limit"]
-        result["escalated"] = event["escalated"]
-    if category and outcome == "accept":
-        open_findings = [item for item in findings.values() if item["category"] == category and item["state"] == "open"]
-        for finding in open_findings:
-            closed = re.search(rf"^- Verified: {re.escape(finding['id'])} \| (\S.*)$", text, re.M)
-            require(closed, f"Report the verified closure of finding {finding['id']}")
-            finding.update(state="closed", verified_tree=event["tree"], closure=closed[1])
-    policy.setdefault("handoffs", []).append(event)
-    atomic_write(path, encoded(policy))
+    data = handoff_input(args.input)
+    problems = []
+    outcome, category = args.outcome, CATEGORY.get(args.role)
+    if outcome not in HANDOFF_ROLES[args.role]:
+        raise Rejected([f"outcome {outcome} is not one of {', '.join(HANDOFF_ROLES[args.role])} for {args.role}"])
+    with ledger_lock(args.id):
+        ledger = read_ledger(args.id)
+        candidate = code_tree()
+        handoff = {"id": f"h-{len(ledger['handoffs']) + 1}", "role": args.role, "outcome": outcome,
+                   "candidate": candidate, "at": time.time(), "summary": str(data.get("summary") or ""),
+                   "legacy_markdown": bool(data.get("legacy_markdown"))}
+        if outcome in ("block", "blocked"):
+            blocker = data.get("blocker") if isinstance(data.get("blocker"), dict) else {}
+            missing = [field for field in BLOCKER_FIELDS if not str(blocker.get(field) or "").strip()]
+            if missing:
+                problems.append(f"blocker needs impediment, owner and resume_when; missing: {missing}")
+            handoff["blocker"] = {field: blocker.get(field) for field in BLOCKER_FIELDS}
+        verified = findings = []
+        if category and outcome == "accept":
+            verified = entries(data, "verified", "evidence", problems)
+            expected = {item["id"] for item in open_findings(ledger, category)}
+            given = {str(item.get("id")) for item in verified}
+            if expected - given:
+                problems.append(f"missing closures: {sorted(expected - given)}; add a verified entry with evidence "
+                                "for each open finding")
+            if given - expected and data.get("legacy_markdown"):
+                # A legacy report may recheck findings already closed: only the missing closures matter.
+                verified = [item for item in verified if str(item.get("id")) in expected]
+            elif given - expected:
+                problems.append(f"verified IDs that are not open {category} findings: {sorted(given - expected)}")
+            handoff["verified"] = verified
+            if args.role == "validator":
+                criteria = entries(data, "criteria", "result", problems)
+                handoff["criteria"] = criteria
+        if category and outcome in ("revise", "polish"):
+            findings = entries(data, "findings", "evidence", problems)
+            if not findings:
+                problems.append(f"{outcome} needs findings: a list of {{id, evidence}}")
+            handoff["findings"] = findings
+        report = REPORT.get(args.role)
+        if report and outcome in ("accept", "revise", "polish") and not problems:
+            atomic_write(safe_path(folder / report), render_report(args.role, outcome, data).encode())
+        if not problems:
+            try:
+                checked_role(argparse.Namespace(id=args.id, role=args.role, outcome=outcome, input=None))
+            except ValueError as error:
+                problems.extend(str(error).split("; "))
+        actor = args.role
+        if not problems and outcome in ("implemented", "phase", "logic", "accept"):
+            try:
+                record = verify_record(args.id, actor, outcome == "phase")
+                handoff["evidence_record"] = digest(encoded(record))
+                if record.get("tree") != candidate:
+                    problems.append("the candidate changed after the evidence was recorded; run verify-handoff again")
+                if args.role == "validator":
+                    missing = set(record.get("results", {})) - {str(item.get("id")) for item in handoff["criteria"]}
+                    if missing:
+                        problems.append(f"criteria needs one {{id, result}} per verified scenario: {sorted(missing)}")
+            except ValueError as error:
+                problems.append(str(error))
+        if problems:
+            raise Rejected(problems)
+        if category and outcome == "accept":
+            for item in verified:
+                ledger["findings"][f"{category}:{item['id']}"].update(
+                    state="closed", closed={"handoff": handoff["id"], "candidate": candidate},
+                    closure=item["evidence"])
+        if category and outcome in ("revise", "polish"):
+            for item in findings:
+                ledger["findings"][f"{category}:{item['id']}"] = {
+                    "id": item["id"], "category": category, "state": "open", "evidence": item["evidence"],
+                    "opened": {"handoff": handoff["id"], "candidate": candidate}}
+            counts = ledger["repair_counts"]
+            counts[category] = counts.get(category, 0) + 1
+            limits = json.loads(WORKFLOW_MANIFEST.read_bytes())["handoffs"]
+            handoff["escalated"] = counts[category] > limits[f"{category}_limit"]
+        handoff["seal"] = handoff_seal(handoff)
+        ledger["handoffs"].append(handoff)
+        atomic_write(ledger_path(args.id), encoded(ledger))
+    return {"accepted": True, "handoff_id": handoff["id"], "seal": handoff["seal"],
+            "escalated": handoff.get("escalated", False)}
+
+
+def handoff_verify(args):
+    ledger = read_ledger(args.id)
+    handoff = next((item for item in ledger["handoffs"] if item["id"] == args.handoff), None)
+    if handoff is None:
+        raise Rejected([f"handoff_id {args.handoff!r} is not a sealed handoff of {args.id}; run handoff submit and "
+                        "return the handoff_id it prints"])
+    problems = []
+    if handoff.get("seal") != handoff_seal(handoff):
+        problems.append(f"handoff {args.handoff} does not match its seal")
+    for key in ("role", "outcome"):
+        expected = getattr(args, key)
+        if expected and handoff[key] != expected:
+            problems.append(f"handoff {args.handoff} is a {key} {handoff[key]}, the result says {expected}")
+    if args.since is not None and handoff["at"] < args.since:
+        problems.append(f"handoff {args.handoff} was submitted before this turn; submit this turn's handoff")
+    if handoff is not ledger["handoffs"][-1] and any(item["role"] == handoff["role"]
+                                                     for item in ledger["handoffs"][ledger["handoffs"].index(handoff) + 1:]):
+        problems.append(f"handoff {args.handoff} is not the role's latest handoff")
+    current = args.candidate or code_tree()
+    if handoff["candidate"] != current:
+        problems.append(f"the candidate changed after handoff {args.handoff}; run verify-handoff and handoff submit again")
+    if problems:
+        raise Rejected(problems)
+    return {"valid": True, "handoff": handoff, "findings": ledger["findings"],
+            "open": [key for key, item in ledger["findings"].items() if item["state"] == "open"]}
+
+
+def handoff(args):
+    if args.action in ("brief", "submit"):
+        require(args.role, f"handoff {args.action} needs --role")
+    if args.action == "brief":
+        return handoff_brief(args)
+    if args.action == "submit":
+        require(args.outcome, "handoff submit needs --outcome")
+        return handoff_submit(args)
+    if args.action == "verify":
+        require(args.handoff is not None, "handoff verify needs --handoff")
+        return handoff_verify(args)
+    return handoff_migrate(args)
+
+
+def handoff_migrate(args):
+    """Import a contract < 8 feature's findings (board state and workflow-policy.json) into the ledger, once."""
+    with ledger_lock(args.id):
+        ledger = read_ledger(args.id)
+        sources = []
+        policy_text = read_text(safe_path(feature_path(args.id) / "workflow-policy.json"))
+        if policy_text:
+            policy = json.loads(policy_text)
+            sources.append((policy.get("findings") or {}, policy.get("repair_counts") or {}))
+        if args.input:
+            state = json.loads(read_text(args.input) or "{}")
+            sources.append((state.get("findings") or {}, state.get("repair_counts") or {}))
+        imported = []
+        for found, counts in sources:
+            for key, item in found.items():
+                category = item.get("category") or key.split(":", 1)[0]
+                key = f"{category}:{item.get('id') or key.split(':', 1)[-1]}"
+                current = ledger["findings"].get(key)
+                if current and (current["state"] == "closed" or item.get("state") != "closed"):
+                    continue
+                ledger["findings"][key] = {"id": key.split(":", 1)[1], "category": category,
+                                           "state": item.get("state", "open"),
+                                           "evidence": item.get("evidence", ""),
+                                           "opened": {"handoff": None, "candidate": item.get("candidate") or item.get("tree")},
+                                           "migrated": True}
+                imported.append(key)
+            for category, count in counts.items():
+                ledger["repair_counts"][category] = max(ledger["repair_counts"].get(category, 0), count)
+        ledger["migrated"] = ledger.get("migrated") or {"from_contract": args.contract, "at": time.time()}
+        atomic_write(ledger_path(args.id), encoded(ledger))
+    return {"migrated": True, "imported": imported,
+            "open": [key for key, item in ledger["findings"].items() if item["state"] == "open"]}
+
+
+def ledger_open(ident):
+    """Open findings, from the ledger, or from workflow-policy.json for a feature not migrated yet."""
+    if ledger_path(ident).is_file():
+        return [key for key, item in read_ledger(ident)["findings"].items() if item["state"] == "open"]
+    policy_text = read_text(safe_path(feature_path(ident) / "workflow-policy.json")) or "{}"
+    return [key for key, item in (json.loads(policy_text).get("findings") or {}).items() if item["state"] == "open"]
 
 
 def log(args):
@@ -1596,8 +1863,7 @@ def prepare_close(args):
     policy_path = safe_path(source / "workflow-policy.json")
     if policy_path.is_file():
         policy = json.loads(policy_path.read_bytes())
-        require(not any(item["state"] == "open" for item in policy.get("findings", {}).values()),
-                "Open findings prevent close")
+        require(not ledger_open(args.id), "Open findings prevent close")
         require(policy.get("approved") == review_candidate(args.id, entry),
                 "The candidate or its evidence changed after final approval")
     extra = json.loads(args.input.read_bytes()) if args.input else {}
@@ -2268,8 +2534,7 @@ def policy(args):
                   "auto_gates": autonomy["modes"][mode]["auto_gates"], "visual": visual_workflow(entry)}
         atomic_write(path, encoded(record))
     if args.review or args.approve:
-        require(not any(item["state"] == "open" for item in record.get("findings", {}).values()),
-                "Open findings prevent final review")
+        require(not ledger_open(args.id), "Open findings prevent final review")
         candidate = review_candidate(args.id, entry)
         token = digest(encoded(candidate))
         if args.approve:
@@ -2502,8 +2767,20 @@ def cli():
     command.add_argument("id")
     command.add_argument("--role", choices=("planner", "prototyper", "implementer", "validator", "visual"), required=True)
     command.add_argument("--outcome")
-    command.add_argument("--input", type=Path, help="role report for recording findings or blockers in session")
     command.set_defaults(run=check_role)
+
+    command = commands.add_parser("handoff", help="handoff contract v8: brief, submit, verify, migrate")
+    command.add_argument("action", choices=("brief", "submit", "verify", "migrate"))
+    command.add_argument("id")
+    command.add_argument("--role", choices=tuple(HANDOFF_ROLES))
+    command.add_argument("--outcome")
+    command.add_argument("--input", type=Path, help="submit: handoff JSON (or a legacy markdown report); "
+                                                     "migrate: the board state with its findings")
+    command.add_argument("--handoff", help="verify: the handoff_id the role returned")
+    command.add_argument("--candidate", help="verify: the expected code tree")
+    command.add_argument("--since", type=float, help="verify: reject a handoff submitted before this Unix time")
+    command.add_argument("--contract", type=int, help="migrate: the feature's previous contract")
+    command.set_defaults(run=handoff)
 
     command = commands.add_parser("verify-handoff")
     command.add_argument("id")
@@ -2578,6 +2855,11 @@ def cli():
     except subprocess.CalledProcessError as error:
         print(json.dumps({"error": error.stderr.decode().strip() or str(error)}, ensure_ascii=False), file=sys.stderr)
         return 1
+    except Rejected as error:
+        output = {"accepted": False, "valid": False, "problems": error.problems}
+        print(json.dumps(output, ensure_ascii=False, separators=(",", ":")))
+        print(json.dumps({"error": str(error), "problems": error.problems}, ensure_ascii=False), file=sys.stderr)
+        return 2
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         print(json.dumps({"error": str(error)}, ensure_ascii=False), file=sys.stderr)
         return 1

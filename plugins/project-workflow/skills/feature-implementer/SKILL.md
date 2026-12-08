@@ -96,6 +96,8 @@ If implementation shows that the delta or the plan cannot be followed as written
 
 Review the diff for incomplete implementation and coverage. Run `verify-handoff <id> --actor implementer` after implementation, every repair and adjustment, and when resuming before delivery. This runs the standard gate, required risk commands and the visual dump when applicable. For an interim phase run it with `--partial`, then run the focal checks applicable to that phase. Correct failed or omitted checks and rerun after changes. Record the observable results and any self-corrections made before the first handoff in `progress.md`. Return `blocked` only with an external impediment, its evidence, its owner and the observable condition for resuming. Do not open captures.
 
+After updating state (step 6) and before answering, run `handoff submit <id> --role implementer --outcome <outcome> --input <file>` with JSON `{"summary": "…"}` (on `blocked`, also `blocker {impediment, owner, resume_when}`). It checks the evidence for the unchanged candidate, the `progress.md` entry and the approved `feature.md`; on `"accepted": false` fix the problems and submit again in the same turn. Return its `handoff_id` in the result. `handoff brief <id> --role implementer` shows the formats.
+
 Record the verification rows and reproduction details the validators need. If the feature creates or updates `init.sh`, follow the rule in [implementation-rules.md](references/implementation-rules.md).
 
 ### 6. Update State

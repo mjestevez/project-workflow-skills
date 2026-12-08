@@ -80,8 +80,14 @@ Return:
 - `subject`: empty.
 - `details`: on `accept` or `polish`, the record for `visual-review.md`: a title, exactly one `- Verdict: accept` or `- Verdict: polish` line, the checks with their results, the blocking findings with their fixes, which are also the implementer's repair brief (each names its screen, state and the `data-id` of the element, which the repair finds in the code with one search, and ends with `Verification after fix:` naming the dump filter and `check-visual <id> --stage implementation` with no finding for that `data-id`, or the copy to compare for a text finding), and the suggestions. On `block`, the reason.
 
-## Candidate evidence
+## Handoff
 
-Run `verify-handoff <id> --actor visual` in the independent session. Report actual results for each criterion you reviewed. Return `polish` for actionable defects, recording each as `- Finding: ID | evidence`. On acceptance include `- Verified: ID | evidence` for each previously open finding you rechecked. Use `block` only when external evidence identifies an impediment. Include lines headed `Impediment:`, `Owner:` and `Resume when:` in the handoff details.
+This section is the only rule for what you hand off; the workflow CLI checks it inside your session.
+
+1. Run `handoff brief <id> --role visual` (the board also puts it in the task): it lists the open visual findings and the JSON format for each outcome.
+2. Before `accept`, run `verify-handoff <id> --actor visual` in your own session.
+3. Run `handoff submit <id> --role visual --outcome <accept|polish|block> --input <file>` with JSON: on `accept`, `verified` with one `{id, evidence}` for every open finding of the brief; on `polish`, `findings` with one `{id, evidence}` per blocking finding; on `block`, `blocker {impediment, owner, resume_when}`; on `accept` and `polish`, `report` with the record described in `details` above.
+4. If it prints `"accepted": false`, fix every listed problem and submit again in the same turn. Never answer before it accepts.
+5. Return its `handoff_id` in the result. `submit` writes `visual-review.md` from the data.
 
 Regenerate JSON dumps in your own session for each declared screen and state at default and stress sizes. Check geometry, nonempty elements, unique dump keys and IDs, presence, order and fixed copy. Use captures for contrast. Reuse an individual measurement only if you can prove its source and candidate and that the changed files cannot affect it. The acceptance command regenerates the entire required matrix.

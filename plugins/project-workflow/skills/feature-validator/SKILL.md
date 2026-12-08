@@ -99,12 +99,21 @@ When the task says it is a revalidation, with the findings of the last validatio
 - check the scenarios whose code the changed files touch, even when no finding named them; when the findings are none, that is the whole check;
 - for user adjustments after the final review, also check that they answer the user's feedback and stay within the delta and its non-goals;
 - widen the review only when the changes touch shared code or the gate fails in an area no finding named;
-- return one record for this round: its checks and its verdict as the only `- Verdict:` line, with the earlier rounds (from `validation.md` and the findings in the task) summarized under `## Earlier Rounds`, one plain line each (`Round N — revise: <findings>`), never as `- Verdict:` lines.
+- return one record for this round as the Handoff section below describes, with the earlier rounds summarized in its `report` under `## Earlier Rounds`, one plain line each (`Round N — revise: <finding IDs>`).
 
 ## Output Summary
 
 Report the verdict, feature id, scenarios checked by requirement ID, regressions, mergeability, the gate and checks run, findings by severity with the repair brief when `revise` or `block`, the security assessment (or the line saying there is no security surface), the client summary with its differences, and the validation record when `accept`.
 
-## Candidate evidence
+## Handoff
 
-Run `verify-handoff <id> --actor validator` in the independent session. For each required scenario report its observed result as `- Criterion: ID | evidence` in the validation record. Return `revise` for actionable defects, recording each as `- Finding: ID | evidence`. On acceptance include `- Verified: ID | evidence` for each previously open finding you rechecked. Use `block` only when external evidence identifies an impediment. Include lines headed `Impediment:`, `Owner:` and `Resume when:` in the handoff details.
+This section is the only rule for what you hand off; the workflow CLI checks it inside your session.
+
+1. Run `handoff brief <id> --role validator` (the board also puts it in the task). It lists the open functional findings, the criteria to report and the JSON format for each outcome.
+2. Before `accept`, run `verify-handoff <id> --actor validator` in your own session.
+3. Write the handoff as JSON and run `handoff submit <id> --role validator --outcome <accept|revise|block> --input <file>`:
+   - `accept`: `verified` with one `{id, evidence}` for **every** open finding of the brief, no more and no less; `criteria` with one `{id, result}` per scenario; `report` with the Markdown record (checks, regressions, mergeability, security, `## Earlier Rounds`).
+   - `revise`: `findings` with one `{id, evidence}` per actionable defect (stable, unique IDs; reuse the ID of a finding still open); `report` with the repair brief.
+   - `block`: `blocker {impediment, owner, resume_when}`, only for an externally verifiable impediment.
+4. If it prints `"accepted": false`, fix every listed problem (recheck a finding, add the missing criterion, rerun the evidence) and submit again in the same turn. Never answer before it accepts.
+5. Return its `handoff_id` in the result's `handoff_id` field. `submit` writes `validation.md` from the data: do not write it yourself.

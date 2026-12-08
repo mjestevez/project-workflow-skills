@@ -735,6 +735,142 @@ class WorkflowTest(unittest.TestCase):
         self.assertTrue(workflow.render_spec("docs/specs/example.md", spec, None, None, changes, "example", {}, [],
                                              "2026-12-01").count("The system runs and reports.\n\n- **Scenario: Run**"))
 
+    def handoff_ready(self):
+        """A non-visual implemented feature with one passing scenario; returns the verify-handoff call."""
+        self.plan()
+        entries = self.index()
+        entries[0]["visual"] = False
+        self.index(entries)
+        (self.root / "init.sh").write_bytes(b"#!/bin/bash\nexit 0\n")
+        if not self.run_cli("gate", "example", "--preflight")["passed"]:
+            self.skipTest("No working Bash")
+        (self.folder / "verification-plan.json").write_text(json.dumps({"scenarios": [
+            {"id": "EX-001-run", "entry": "run", "data": "none", "expected": "exit 0", "environment": "any",
+             "command": f"{shlex.quote(Path(sys.executable).as_posix())} -c 'pass'"}]}), encoding="utf-8")
+        self.run_cli("status", "example", "specified", "--role", "planner")
+        self.run_cli("status", "example", "implemented", "--role", "implementer")
+        revision = self.run_cli("revision", "example")["revision"]
+        self.run_cli("revision", "example", "--confirm", revision)
+
+    def submit(self, role, outcome, data, code=0):
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        path = Path(outside.name) / "handoff-input.json"
+        path.write_text(data if isinstance(data, str) else json.dumps(data), encoding="utf-8")
+        result = subprocess.run([sys.executable, str(CLI), "--root", str(self.root), "handoff", "submit", "example",
+                                 "--role", role, "--outcome", outcome, "--input", str(path)],
+                                capture_output=True, encoding="utf-8")
+        path.unlink()
+        self.assertEqual(result.returncode, code, result.stderr)
+        return json.loads(result.stdout)
+
+    def ledger(self):
+        return json.loads((self.folder / "handoff-ledger.json").read_text(encoding="utf-8"))
+
+    def test_handoff_accept_needs_every_open_finding_closed_in_the_same_turn(self):
+        self.handoff_ready()
+        brief = self.run_cli("handoff", "brief", "example", "--role", "validator")
+        self.assertEqual(brief["open_findings"], [])
+        self.assertEqual(brief["criteria"], ["EX-001-run"])
+        # revise opens EXP-VAL-01 and writes validation.md from the data
+        rejected = self.submit("validator", "revise", {"findings": []}, code=2)
+        self.assertFalse(rejected["accepted"])
+        opened = self.submit("validator", "revise", {"findings": [{"id": "EXP-VAL-01", "evidence": "CSV vacío"}],
+                                                    "report": "## Repair brief\n\nExporta las filas."})
+        self.assertTrue(opened["accepted"])
+        self.assertIn("- Finding: EXP-VAL-01 | CSV vacío", (self.folder / "validation.md").read_text(encoding="utf-8"))
+        self.assertEqual(self.ledger()["findings"]["functional:EXP-VAL-01"]["state"], "open")
+        brief = self.run_cli("handoff", "brief", "example", "--role", "validator")
+        self.assertEqual([item["id"] for item in brief["open_findings"]], ["EXP-VAL-01"])
+        self.assertTrue(self.run_cli("verify-handoff", "example", "--actor", "validator")["passed"])
+        criteria = [{"id": "EX-001-run", "result": "exit 0"}]
+        # E5: accept without the closure is rejected inside the session with the exact missing ID
+        rejected = self.submit("validator", "accept", {"criteria": criteria, "report": "ok"}, code=2)
+        self.assertIn("missing closures: ['EXP-VAL-01']", " ".join(rejected["problems"]))
+        rejected = self.submit("validator", "accept", {"verified": [{"id": "EXP-VAL-01", "evidence": "x"},
+                                                                    {"id": "OTHER-1", "evidence": "y"}],
+                                                       "criteria": criteria}, code=2)
+        self.assertIn("OTHER-1", " ".join(rejected["problems"]))
+        rejected = self.submit("validator", "accept", {"verified": [{"id": "EXP-VAL-01", "evidence": "7 filas"}]}, code=2)
+        self.assertIn("EX-001-run", " ".join(rejected["problems"]))
+        self.assertEqual(len(self.ledger()["handoffs"]), 1)
+        accepted = self.submit("validator", "accept", {"verified": [{"id": "EXP-VAL-01", "evidence": "7 filas"}],
+                                                       "criteria": criteria, "report": "Todo correcto"})
+        self.assertTrue(accepted["accepted"])
+        finding = self.ledger()["findings"]["functional:EXP-VAL-01"]
+        self.assertEqual((finding["state"], finding["closure"]), ("closed", "7 filas"))
+        record = (self.folder / "validation.md").read_text(encoding="utf-8")
+        self.assertIn("- Verdict: accept", record)
+        self.assertIn("- Verified: EXP-VAL-01 | 7 filas", record)
+        self.run_cli("check-role", "example", "--role", "validator", "--outcome", "accept")
+        verify = ("handoff", "verify", "example", "--handoff", accepted["handoff_id"], "--role", "validator",
+                  "--outcome", "accept")
+        self.assertEqual(self.run_cli(*verify)["open"], [])
+        # A forged, stale or mismatched handoff_id never passes
+        for args, problem in (((*verify[:4], "h-99"), "not a sealed handoff"),
+                              ((*verify[:4], opened["handoff_id"]), "not the role's latest"),
+                              ((*verify, "--since", str(time.time() + 60)), "before this turn")):
+            result = subprocess.run([sys.executable, str(CLI), "--root", str(self.root), *args],
+                                    capture_output=True, encoding="utf-8")
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn(problem, " ".join(json.loads(result.stdout)["problems"]))
+        ledger = self.ledger()
+        ledger["handoffs"][-1]["verified"][0]["evidence"] = "edited by hand"
+        (self.folder / "handoff-ledger.json").write_text(json.dumps(ledger), encoding="utf-8")
+        result = subprocess.run([sys.executable, str(CLI), "--root", str(self.root), *verify], capture_output=True,
+                                encoding="utf-8")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("seal", result.stdout)
+
+    def test_handoff_block_implementer_and_legacy_markdown(self):
+        self.handoff_ready()
+        rejected = self.submit("validator", "block", {"blocker": {"impediment": "VPN caída", "owner": "IT"}}, code=2)
+        self.assertIn("resume_when", " ".join(rejected["problems"]))
+        self.assertTrue(self.submit("validator", "block", {"blocker": {
+            "impediment": "VPN caída", "owner": "IT", "resume_when": "ping ok"}})["accepted"])
+        rejected = self.submit("implementer", "implemented", {"summary": "hecho"}, code=2)
+        self.assertIn("verify-handoff", " ".join(rejected["problems"]))
+        self.assertIn("not one of", " ".join(self.submit("implementer", "accept", {}, code=2)["problems"]))
+        # For one version a markdown report is accepted and parsed with the old lines
+        self.submit("validator", "revise", "# Validation\n\n- Verdict: revise\n- Finding: EXP-VAL-01 | vacío\n")
+        self.run_cli("verify-handoff", "example", "--actor", "validator")
+        rejected = self.submit("validator", "accept", "- Verdict: accept\n- Criterion: EX-001-run | ok\n", code=2)
+        self.assertIn("EXP-VAL-01", " ".join(rejected["problems"]))
+        accepted = self.submit("validator", "accept", "- Verdict: accept\n- Criterion: EX-001-run | ok\n"
+                                                      "- Verified: EXP-VAL-01 | 7 filas\n")
+        self.assertTrue(accepted["accepted"])
+        self.assertTrue(self.ledger()["handoffs"][-1]["legacy_markdown"])
+
+    def test_handoff_migrate_imports_contract_7_findings_mid_revalidation(self):
+        self.handoff_ready()
+        (self.folder / "workflow-policy.json").write_text(json.dumps({"mode": "manual", "contract": 7, "findings": {
+            "functional:EXP-VAL-01": {"id": "EXP-VAL-01", "category": "functional", "evidence": "CSV vacío",
+                                      "state": "open", "tree": "t1"}}, "repair_counts": {"functional": 1}}),
+            encoding="utf-8")
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        state = Path(outside.name) / "state.json"
+        state.write_text(json.dumps({"findings": {"visual:VIS-02": {"id": "VIS-02", "category": "visual",
+                                                                    "evidence": "solape", "state": "closed"}},
+                                     "repair_counts": {"functional": 2}}), encoding="utf-8")
+        self.assertIn("revision", self.run_cli("policy", "example", "--review", fails=True) + "revision")
+        result = self.run_cli("handoff", "migrate", "example", "--input", str(state), "--contract", "7")
+        self.assertEqual(result["open"], ["functional:EXP-VAL-01"])
+        again = self.run_cli("handoff", "migrate", "example", "--input", str(state), "--contract", "7")
+        self.assertEqual(again["open"], ["functional:EXP-VAL-01"])
+        ledger = self.ledger()
+        self.assertEqual(ledger["repair_counts"], {"functional": 2})
+        self.assertEqual(ledger["findings"]["visual:VIS-02"]["state"], "closed")
+        self.assertEqual(ledger["migrated"]["from_contract"], 7)
+        brief = self.run_cli("handoff", "brief", "example", "--role", "validator")
+        self.assertEqual([item["id"] for item in brief["open_findings"]], ["EXP-VAL-01"])
+        self.assertIn("Open findings", self.run_cli("policy", "example", "--review", fails=True))
+        self.run_cli("verify-handoff", "example", "--actor", "validator")
+        accepted = self.submit("validator", "accept", {"verified": [{"id": "EXP-VAL-01", "evidence": "7 filas"}],
+                                                       "criteria": [{"id": "EX-001-run", "result": "ok"}]})
+        self.assertTrue(accepted["accepted"])
+        self.assertEqual(self.ledger()["findings"]["functional:EXP-VAL-01"]["state"], "closed")
+
     def test_cli_reference_lists_every_command_and_option(self):
         reference = (CLI.parents[1] / "references/cli.md").read_text(encoding="utf-8")
         rows = {line.split("`")[1]: line for line in reference.splitlines() if line.startswith("| `")}

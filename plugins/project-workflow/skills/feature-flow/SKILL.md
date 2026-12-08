@@ -39,7 +39,7 @@ In this session, follow the rest of this skill.
 
 The board reads its optional autonomy modes from the manifest and fixes the choice for each task at launch. Every mode keeps the prototype, the visual validator and the functional validation with their repair loops. In the review mode the board records the contract revision instead of asking for the proposal approval, and the user only approves the final review and the close. The automatic mode also skips the final review and closes automatically after acceptance. The session uses the same manifest modes and fixes the mode and policy version before starting the feature.
 
-In session, run `policy <id> --mode <mode>` after selection and before the first role. On resume read `policy <id>`. Pass the pinned mode as `PROJECT_WORKFLOW_AUTO_CONFIRM` on CLI calls for review and automatic modes and run `revision --confirm` at the proposal gate. Run `check-role --outcome` after every role. Pass the role report with `--input` for findings and blockers when it has not been written to a review record. An escalated result leaves the feature pending. At the final gate follow [closing.md](references/closing.md).
+In session, run `policy <id> --mode <mode>` after selection and before the first role. On resume read `policy <id>`. Pass the pinned mode as `PROJECT_WORKFLOW_AUTO_CONFIRM` on CLI calls for review and automatic modes and run `revision --confirm` at the proposal gate. Implementers and validators hand off with `handoff submit` in their own session and return its `handoff_id`; run `handoff verify <id> --handoff <handoff_id> --role <role> --outcome <outcome>` after each of them, and `check-role --outcome` after the planner and the prototyper. Send any problem back to the same role. An escalated result leaves the feature pending. At the final gate follow [closing.md](references/closing.md).
 
 ## Hard Rules
 
@@ -97,7 +97,7 @@ Send only dynamic handoff context: repository path, feature id, role, the featur
 
 ## Reviewing Subagent Results
 
-After each subagent returns, run `check-role <id> --role <role>` and send what it reports back to that role. Run it for the validator only after saving an `accept` record, and for the visual validator after saving its record. Save each record as the validator returns it, replacing the previous one: it holds only the current verdict and summarizes earlier rounds. It checks:
+After each subagent returns, run `check-role <id> --role <role>` and send what it reports back to that role. `handoff submit` writes the validators' records (`validation.md`, `visual-review.md`) from their data, replacing the previous one: it holds only the current verdict and summarizes earlier rounds; do not save them by hand. It checks:
 
 - the expected artifact or verdict exists (planner: delta, client summary, `plan.md`, status `specified` and `areas` matching the delta; prototyper: `check-visual --stage design`; implementer: a new `progress.md` entry and a status it may set; validator: `- Verdict: accept` in `validation.md`; visual validator: its record and `check-visual --stage implementation`);
 - nobody edited `docs/specs/`, and validators left the status at `implemented`.
