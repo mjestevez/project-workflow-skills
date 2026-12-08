@@ -8,14 +8,21 @@ import os
 import re
 import shlex
 import shutil
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
 import time
+import uuid
 from datetime import date
 from html.parser import HTMLParser
 from pathlib import Path
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
 
 BACKGROUND_FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 FEATURES = Path("docs/features")
@@ -2080,19 +2087,100 @@ def dump_inventory(folder):
     return {path.name: path_hash(path) for path in sorted((folder / "screenshots").glob("*.json"))}
 
 
+ATTEMPTS = "verification-attempts.jsonl"
+LEGACY_ATTEMPTS = "verification-attempts.json"
+OUTCOMES = ("passed", "failed", "cancelled", "interrupted")
+
+
+def legacy_outcome(entry):
+    return "interrupted" if "passed" not in entry else ("passed" if entry["passed"] else "failed")
+
+
+def legacy_events(entries):
+    return [{"schema": 2, "attempt": str(uuid.uuid4()), "actor": entry.get("actor"), "event": "finished",
+             "outcome": legacy_outcome(entry), "started": entry.get("started"), "ended": None,
+             "error": entry.get("error"), "partial": entry.get("partial", False), "tree": entry.get("tree"),
+             "legacy": True} for entry in entries if isinstance(entry, dict)]
+
+
+def append_attempt(folder, event):
+    """Append one event under an exclusive lock, migrating the v1 JSON file on first write."""
+    path = safe_path(folder / ATTEMPTS)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("ab") as output:
+        if fcntl:
+            fcntl.flock(output.fileno(), fcntl.LOCK_EX)
+        legacy = safe_path(folder / LEGACY_ATTEMPTS)
+        if legacy.exists():
+            lines = [json.dumps(item, ensure_ascii=False) + "\n"
+                     for item in legacy_events(json.loads(read_text(legacy) or "[]"))]
+            output.write("".join(lines).encode())
+            output.flush()
+            os.fsync(output.fileno())
+            legacy.replace(legacy.with_name(LEGACY_ATTEMPTS + ".v1"))
+        output.write((json.dumps({"schema": 2, **event}, ensure_ascii=False) + "\n").encode())
+        output.flush()
+        os.fsync(output.fileno())
+
+
+def attempts(ident, since=None):
+    """Normalized verification attempts: every entry has an explicit outcome."""
+    folder = feature_path(ident)
+    events = []
+    legacy = safe_path(folder / LEGACY_ATTEMPTS)
+    if legacy.exists():
+        events += legacy_events(json.loads(read_text(legacy) or "[]"))
+    for line in (read_text(safe_path(folder / ATTEMPTS)) or "").splitlines():
+        try:
+            item = json.loads(line)
+        except ValueError:
+            continue  # a line torn by a crash mid-write
+        if isinstance(item, dict) and item.get("attempt"):
+            events.append(item)
+    merged = {}
+    for item in events:
+        row = merged.setdefault(item["attempt"], {"attempt": item["attempt"], "outcome": "interrupted",
+                                                  "ended": None, "error": None})
+        for key in ("actor", "started", "partial", "tree", "legacy"):
+            if item.get(key) is not None:
+                row.setdefault(key, item[key])
+        if item.get("event") == "finished":
+            outcome = item.get("outcome")
+            row.update(outcome=outcome if outcome in OUTCOMES else "interrupted",
+                       ended=item.get("ended"), error=item.get("error"))
+    rows = sorted(merged.values(), key=lambda row: row.get("started") or 0)
+    return [row for row in rows if since is None or (row.get("started") or 0) >= since]
+
+
+def attempts_command(args):
+    return attempts(args.id, args.since)
+
+
+def raise_exit(signum, _frame):
+    raise SystemExit(128 + signum)
+
+
 def verify_handoff(args):
-    history = safe_path(feature_path(args.id) / "verification-attempts.json")
-    prior = json.loads(read_text(history) or "[]")
-    event = {"actor": args.actor, "started": time.time(), "partial": args.partial}
+    folder = feature_path(args.id)
+    attempt = {"attempt": str(uuid.uuid4()), "actor": args.actor, "started": time.time()}
+    append_attempt(folder, {**attempt, "event": "started", "partial": args.partial})
+    finished = {"outcome": "interrupted", "error": None}
+    previous = signal.signal(signal.SIGTERM, raise_exit)
     try:
         result = run_verification(args)
-        event.update(passed=True, tree=result["tree"])
+        finished.update(outcome="passed", tree=result["tree"])
         return result
-    except (OSError, ValueError, subprocess.SubprocessError) as error:
-        event.update(passed=False, error=type(error).__name__)
+    except (KeyboardInterrupt, SystemExit) as error:
+        finished.update(outcome="cancelled", error=type(error).__name__)
+        raise
+    except BaseException as error:
+        finished.update(outcome="failed", error=type(error).__name__)
         raise
     finally:
-        atomic_write(history, encoded([*prior, event]))
+        try:
+            append_attempt(folder, {**attempt, **finished, "event": "finished", "ended": time.time()})
+        finally:
+            signal.signal(signal.SIGTERM, previous)
 
 
 def run_verification(args):
@@ -2423,6 +2511,11 @@ def cli():
     command.add_argument("--partial", action="store_true", help="verify an implementer's interim phase")
     command.add_argument("--timeout", type=int, default=1800)
     command.set_defaults(run=verify_handoff)
+
+    command = commands.add_parser("attempts", help="normalized verify-handoff attempts")
+    command.add_argument("id")
+    command.add_argument("--since", type=float, help="only attempts started at or after this Unix time")
+    command.set_defaults(run=attempts_command)
 
     command = commands.add_parser("check-evidence")
     command.add_argument("id")

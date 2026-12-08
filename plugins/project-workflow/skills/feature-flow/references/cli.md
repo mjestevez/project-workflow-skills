@@ -15,6 +15,7 @@
 | `check-role` | `<id> --role {planner,prototyper,implementer,validator,visual} [--outcome OUTCOME] [--input FILE]` | orchestrator |
 | `check-evidence` | `<id>` | orchestrator |
 | `verify-handoff` | `<id> --actor {implementer,validator,visual} [--partial] [--timeout SECONDS]` | implementer and validators |
+| `attempts` | `<id> [--since UNIX_TIME]` | board and orchestrator: normalized `verify-handoff` attempts |
 | `policy` | `<id> [--mode MODE] [--review] [--approve TOKEN]` | session orchestrator |
 | `gate` | `[id] [--status] [--fresh] [--preflight] [--static] [--timeout SECONDS]` | validator, implementer and board (`--static`), orchestrator (`--status` / `--preflight`) |
 | `integration-stop` | — | board, from a worktree it removes: runs the `stop:` command of each `## Integration` item |
@@ -26,6 +27,6 @@
 - `log --input` takes a file path, not the text. Omit it and pass the body on stdin with a heredoc: `workflow.py log <id> --title "..." <<'EOF'`.
 - `status` checks the transition: the planner may set `specified` from `draft`, `specified`, `in_progress`, `implemented` or `blocked`.
 
-`verify-handoff <id> --actor implementer|validator|visual` records the current code tree, delta and plan digests, executor identity and successful exit statuses. Use `--partial` for an interim implementation phase. Independent roles run the command in their own session. `check-role <id> --role <role> --outcome <outcome>` checks the corresponding artifacts and evidence.
+`verify-handoff <id> --actor implementer|validator|visual` records the current code tree, delta and plan digests, executor identity and successful exit statuses. Use `--partial` for an interim implementation phase. Independent roles run the command in their own session. Each run appends `started` and `finished` events to `verification-attempts.jsonl` under a file lock; Ctrl-C, SIGTERM and `SystemExit` finish as `cancelled`. `attempts <id> [--since T]` is the only reader: it returns one row per attempt with `outcome` `passed`, `failed`, `cancelled` or `interrupted` (a `started` without `finished`, or a legacy entry without `passed`). The legacy `verification-attempts.json` is read as is and converted on the next write, keeping the original as `verification-attempts.json.v1`. `check-role <id> --role <role> --outcome <outcome>` checks the corresponding artifacts and evidence.
 
 Gate and handoff evidence identify the Bash executable and the project tools resolved from `PATH`, plus the platform and shell settings. A `PATH` entry that leaves those executables unchanged preserves the evidence. Rerun verification for records produced with the previous fingerprint format.

@@ -3,6 +3,8 @@ import os
 import re
 import shlex
 import shutil
+import signal
+import time
 from pathlib import Path
 import subprocess
 import sys
@@ -745,6 +747,99 @@ class WorkflowTest(unittest.TestCase):
             for option in set(re.findall(r"--[a-z][a-z-]*", text)) - {"--help"}:
                 self.assertIn(option, rows[command], command)
 
+
+
+ATTEMPT_RUNNER = """
+import sys, time, types, importlib.util
+spec = importlib.util.spec_from_file_location("wf", sys.argv[1])
+wf = importlib.util.module_from_spec(spec); spec.loader.exec_module(wf)
+import os; os.chdir(sys.argv[2])
+mode = sys.argv[3]
+def run(args):
+    if mode == "keyboard": raise KeyboardInterrupt
+    if mode == "exit": raise SystemExit(3)
+    if mode == "fail": raise ValueError("boom")
+    time.sleep(float(mode))
+    return {"tree": "t"}
+wf.run_verification = run
+wf.verify_handoff(types.SimpleNamespace(id="example", actor="implementer", partial=False))
+"""
+
+
+class AttemptsTest(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.folder = self.root / "docs/features/example"
+        self.folder.mkdir(parents=True)
+
+    def spawn(self, mode):
+        return subprocess.Popen([sys.executable, "-c", ATTEMPT_RUNNER, str(CLI), str(self.root), mode],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def attempts(self, *extra):
+        result = subprocess.run([sys.executable, str(CLI), "--root", str(self.root), "attempts", "example", *extra],
+                                capture_output=True, encoding="utf-8", check=True)
+        return json.loads(result.stdout)
+
+    def events(self):
+        return [json.loads(line) for line in
+                (self.folder / "verification-attempts.jsonl").read_text(encoding="utf-8").splitlines()]
+
+    def test_legacy_records_are_normalized_and_migrated_on_first_write(self):
+        legacy = [{"actor": "implementer", "started": 1.0, "partial": False, "passed": True, "tree": "a"},
+                  {"actor": "validator", "started": 2.0, "partial": False, "passed": False, "error": "ValueError"},
+                  {"actor": "implementer", "started": 3.0, "partial": False}]
+        original = json.dumps(legacy)
+        (self.folder / "verification-attempts.json").write_text(original, encoding="utf-8")
+        expected = ["passed", "failed", "interrupted"]
+        self.assertEqual([row["outcome"] for row in self.attempts()], expected)
+        self.assertEqual([row["started"] for row in self.attempts("--since", "2")], [2.0, 3.0])
+        self.assertEqual(self.spawn("0").wait(), 0)
+        self.assertFalse((self.folder / "verification-attempts.json").exists())
+        self.assertEqual((self.folder / "verification-attempts.json.v1").read_text(encoding="utf-8"), original)
+        self.assertEqual([row["outcome"] for row in self.attempts()], [*expected, "passed"])
+        self.assertTrue(all(event["schema"] == 2 for event in self.events()))
+
+    def test_interruptions_are_recorded_as_cancelled(self):
+        for mode, code in (("keyboard", -signal.SIGINT), ("exit", 3), ("fail", 1)):
+            self.assertEqual(self.spawn(mode).wait(), code)
+        rows = self.attempts()
+        self.assertEqual([(row["outcome"], row["error"]) for row in rows],
+                         [("cancelled", "KeyboardInterrupt"), ("cancelled", "SystemExit"), ("failed", "ValueError")])
+        self.assertEqual([event["event"] for event in self.events()], ["started", "finished"] * 3)
+
+    def wait_started(self, count):
+        path = self.folder / "verification-attempts.jsonl"
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            if path.exists() and path.read_text(encoding="utf-8").count('"event": "started"') >= count:
+                return
+            time.sleep(0.05)
+        self.fail("attempt never started")
+
+    def test_signals_cancel_and_kill_leaves_interrupted(self):
+        for count, sig in enumerate((signal.SIGTERM, signal.SIGINT), 1):
+            process = self.spawn("30")
+            self.wait_started(count)
+            process.send_signal(sig)
+            process.wait(10)
+        process = self.spawn("30")
+        self.wait_started(3)
+        process.kill()
+        process.wait(10)
+        self.assertEqual([row["outcome"] for row in self.attempts()], ["cancelled", "cancelled", "interrupted"])
+
+    def test_concurrent_handoffs_keep_every_attempt(self):
+        (self.folder / "verification-attempts.json").write_text(
+            json.dumps([{"actor": "implementer", "started": 1.0, "passed": True}]), encoding="utf-8")
+        processes = [self.spawn("0.2") for _ in range(8)]
+        self.assertEqual([process.wait(30) for process in processes], [0] * 8)
+        rows = self.attempts()
+        self.assertEqual(len(rows), 9)
+        self.assertTrue(all(row["outcome"] == "passed" for row in rows))
+        self.assertEqual(len(self.events()), 17)
 
 if __name__ == "__main__":
     unittest.main()
