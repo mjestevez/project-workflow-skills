@@ -721,8 +721,8 @@
         "phase": {
           "next": "implement-phase",
           "count": "phases",
-          "max": 6,
-          "limit": "La implementación pasó de {max} fases",
+          "max": 20,
+          "limit": "La implementación pasó de {max} fases: el plan parece no avanzar",
           "blocks": true,
           "require": {
             "type": "command",
@@ -780,8 +780,8 @@
         "phase": {
           "next": "implement-phase",
           "count": "phases",
-          "max": 6,
-          "limit": "La implementación pasó de {max} fases",
+          "max": 20,
+          "limit": "La implementación pasó de {max} fases: el plan parece no avanzar",
           "blocks": true,
           "require": {
             "type": "command",
@@ -895,8 +895,8 @@
         "phase": {
           "next": "implement-phase",
           "count": "phases",
-          "max": 6,
-          "limit": "La implementación pasó de {max} fases",
+          "max": 20,
+          "limit": "La implementación pasó de {max} fases: el plan parece no avanzar",
           "blocks": true,
           "require": {
             "type": "command",
