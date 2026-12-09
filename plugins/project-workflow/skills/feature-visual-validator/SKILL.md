@@ -68,6 +68,8 @@ The first review is the complete one: go through every check on every dump and c
 
 `accept` when there is no blocking finding; otherwise `polish`. `block` only when you cannot capture or compare.
 
+Only on `accept`, run the project's flow recording command once, with the device lock (see [Flow recordings](../feature-flow/references/visual-review.md#flow-recordings)): its videos are for the user's final review. Do not open them. A missing or failing recording never changes the verdict and is not a finding: name it in the summary.
+
 ## Recheck After A Repair
 
 When the task lists the findings of the last visual review and the files the repair changed, run the dump command again (for the frames with findings when it takes a filter) and look again only at the screens and states with findings, those the changed files affect and those any user feedback in the task names. Keep the other dumps, captures and their results from `visual-review.md`, check the new ones and return the whole record for this round, with one `- Verdict:` line; summarize earlier rounds under `## Earlier Rounds`, one plain line each (`Round N — polish: <findings>`), never as `- Verdict:` lines. Do not rerun the code checks: the standard gate already ran on this code. In a recheck, a finding is blocking only when `check-visual` measures it, when it is one of the last round's findings still unfixed, or when the repair's changes caused it; anything else you notice now was there before and goes to the suggestions. When the findings are none and there is no user feedback, the visual review has not run in this stage yet: do the full review.
@@ -77,7 +79,7 @@ When the task lists the findings of the last visual review and the files the rep
 Return:
 
 - `outcome`: `accept`, `polish` or `block`.
-- `summary`: Spanish Markdown in a `### Revisión visual` section: the verdict, each check with its result, the blocking findings, the suggestions, and the dumps and screenshots taken.
+- `summary`: Spanish Markdown in a `### Revisión visual` section: the verdict, each check with its result, the blocking findings, the suggestions, the dumps and screenshots taken and, on `accept`, the flow videos recorded or why there are none.
 - `subject`: empty.
 - `details`: on `accept` or `polish`, the record for `visual-review.md`: a title, exactly one `- Verdict: accept` or `- Verdict: polish` line, the checks with their results, the blocking findings with their fixes, which are also the implementer's repair brief (each names its screen, state and the `data-id` of the element, which the repair finds in the code with one search, and ends with `Verification after fix:` naming the dump filter and `check-visual <id> --stage implementation` with no finding for that `data-id`, or the copy to compare for a text finding), and the suggestions. On `block`, the reason.
 
@@ -86,7 +88,7 @@ Return:
 This section is the only rule for what you hand off; the workflow CLI checks it inside your session.
 
 1. Run `handoff brief <id> --role visual` (the orchestrator also passes it in the task): it lists the open visual findings and the JSON format for each outcome.
-2. Before `accept`, run `verify-handoff <id> --actor visual` in your own session.
+2. Before `accept`, run `verify-handoff <id> --actor visual` in your own session, then the flow recording command.
 3. Run `handoff submit <id> --role visual --outcome <accept|polish|block> --input <file>` with JSON: on `accept`, `verified` with one `{id, evidence}` for every open finding of the brief; on `polish`, `findings` with one `{id, evidence}` per blocking finding; on `block`, `blocker {impediment, owner, resume_when}`; on `accept` and `polish`, `report` with the record described in `details` above.
 4. If it prints `"accepted": false`, fix every listed problem and submit again in the same turn. Never answer before it accepts.
 5. Return its `handoff_id` in the result. `submit` writes `visual-review.md` from the data.

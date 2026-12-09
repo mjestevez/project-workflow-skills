@@ -467,12 +467,15 @@
       "node": "visual",
       "deny_read": [
         "*/feature_list.json",
-        "*/prototype/prototype.html"
+        "*/prototype/prototype.html",
+        "*.mp4",
+        "*.webm",
+        "*.mov"
       ],
       "max_read_lines": 250,
       "task_suffix": "Judge it independently: you did not implement it. The task baseline is commit {baseline}.",
       "profile": "visual",
-      "report": "outcome: accept (no blocking finding), polish or block. summary: Spanish Markdown in a `### Revisión visual` section: the verdict, each check with its result, the blocking findings, the suggestions, the dumps taken and the captures looked at for contrast. subject: empty. details: on accept or polish, the record you submitted (the checks, the blocking findings with their fixes and the suggestions; `handoff submit` writes visual-review.md from it); on block, the reason. handoff_id: the handoff_id that `handoff submit` printed in this turn."
+      "report": "outcome: accept (no blocking finding), polish or block. summary: Spanish Markdown in a `### Revisión visual` section: the verdict, each check with its result, the blocking findings, the suggestions, the dumps taken, the captures looked at for contrast and, on accept, the flow videos recorded or why there are none. subject: empty. details: on accept or polish, the record you submitted (the checks, the blocking findings with their fixes and the suggestions; `handoff submit` writes visual-review.md from it); on block, the reason. handoff_id: the handoff_id that `handoff submit` printed in this turn."
     },
     "validator": {
       "skill": "feature-validator",
@@ -486,7 +489,10 @@
         "*.webp",
         "*.gif",
         "*.heic",
-        "*/feature_list.json"
+        "*/feature_list.json",
+        "*.mp4",
+        "*.webm",
+        "*.mov"
       ],
       "max_read_lines": 250,
       "task_suffix": "Judge it independently: you did not implement it. The task baseline is commit {baseline}.",
@@ -505,7 +511,10 @@
         "*.gif",
         "*.heic",
         "*/feature_list.json",
-        "*/prototype/prototype.html"
+        "*/prototype/prototype.html",
+        "*.mp4",
+        "*.webm",
+        "*.mov"
       ],
       "max_read_lines": 250,
       "node": "implementacion",
@@ -523,7 +532,10 @@
         "*.jpeg",
         "*.webp",
         "*.gif",
-        "*.heic"
+        "*.heic",
+        "*.mp4",
+        "*.webm",
+        "*.mov"
       ],
       "max_read_lines": 250,
       "profile": "standard",
@@ -540,7 +552,10 @@
         "*.jpeg",
         "*.webp",
         "*.gif",
-        "*.heic"
+        "*.heic",
+        "*.mp4",
+        "*.webm",
+        "*.mov"
       ],
       "max_read_lines": 250,
       "profile": "visual",

@@ -13,7 +13,7 @@
     },
     {
       "name": "feature-delta",
-      "version": "714bc7442aa3a9c36aac8cb106fb130637cdca8fb6673278c83476d588617b0a",
+      "version": "c9a2e1dc440754c6daee6845d982e89a2f9cc39403ec14804879ae080b7caa6f",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -23,7 +23,7 @@
     },
     {
       "name": "feature-flow",
-      "version": "589e3f7325fb2e4849869b3007ad7a6dafc34c5dc9b64217e146c521be85b92e",
+      "version": "23378d0ff474db9068a4e7b165d69fcacdcd8030df0563a056d9b01bc1abdc6f",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -38,7 +38,7 @@
     },
     {
       "name": "feature-implementer",
-      "version": "4baa0e36dc6a8bb534a8dfc290db4bae3e81f9a6d1291d819cad215648b65dac",
+      "version": "57c5f6db71cb88715d180ab9eade03eb2a3738af1670a9e2211f2f14657f7017",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -78,7 +78,7 @@
     },
     {
       "name": "feature-visual-validator",
-      "version": "d4bf63b787ef691d77d0316e6104f5914679e8555b3fe01dfd992bbddf7e0876",
+      "version": "1f12ef174e9affa841bb8066ee7bfc3f9f694513810419f30bd2f56d4219cf42",
       "files": [
         "SKILL.md",
         "agents/openai.yaml"
@@ -103,7 +103,7 @@
     },
     {
       "name": "workflow-migrate",
-      "version": "b58d31034dea1c262cc6fac07d9ecdac41fbdaa4bb1e4f9446228926d9754add",
+      "version": "862c2b1fd690850d3378dbfe68b09e71e21b5154468c0eb462c8ee9fdd7c3061",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",

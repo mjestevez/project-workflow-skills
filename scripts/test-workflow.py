@@ -427,7 +427,7 @@ class WorkflowTest(unittest.TestCase):
 
     def plan(self):
         (self.folder / "feature.md").write_text(DELTA, encoding="utf-8")
-        (self.folder / "plan.md").write_text("# Plan\n\n- Screen dump: `scripts/dump.sh`\n", encoding="utf-8")
+        (self.folder / "plan.md").write_text("# Plan\n\n- Screen dump: `scripts/dump.sh`\n- Flow recording: `scripts/flow.sh`\n", encoding="utf-8")
 
     def prototype(self):
         (self.folder / "prototype").mkdir(exist_ok=True)
@@ -696,7 +696,7 @@ class WorkflowTest(unittest.TestCase):
         tasks = "".join(f"- [ ] Task {n}\n" for n in range(7))
         phases = "".join(f"### Phase {n} — Part\n\n- [ ] Task\n\n" for n in range(2, 6))
         (self.folder / "plan.md").write_text(
-            f"# Plan\n\nScreen dump: `scripts/dump.sh`.\n\n## Implementation Phases\n\n### Phase 1 — Backend and web\n\n{tasks}\n{phases}"
+            f"# Plan\n\nScreen dump: `scripts/dump.sh`. Flow recording: `scripts/flow.sh`.\n\n## Implementation Phases\n\n### Phase 1 — Backend and web\n\n{tasks}\n{phases}"
             "## Verification Plan\n\n- `./init.sh`\n", encoding="utf-8")
         warnings = self.run_cli("check-delta", "example")["warnings"]
         self.assertEqual(len(warnings), 2, warnings)
@@ -707,9 +707,13 @@ class WorkflowTest(unittest.TestCase):
         self.plan()
         (self.folder / "plan.md").write_text("# Plan\n\n## Visual Design Impact\n\n- Screens: inicio\n", encoding="utf-8")
         warnings = self.run_cli("check-delta", "example")["warnings"]
-        self.assertEqual(len(warnings), 1, warnings)
+        self.assertEqual(len(warnings), 2, warnings)
         self.assertIn("names no screen dump command", warnings[0])
+        self.assertIn("names no flow recording command", warnings[1])
         (self.root / "ENVIRONMENT.md").write_text("# Environment\n\n- Screen dump: `scripts/dump.sh`\n", encoding="utf-8")
+        self.assertIn("flow recording", self.run_cli("check-delta", "example")["warnings"][0])
+        (self.root / "ENVIRONMENT.md").write_text(
+            "# Environment\n\n- Screen dump: `scripts/dump.sh`\n- Flow recording: `scripts/flow.sh`\n", encoding="utf-8")
         self.assertNotIn("warnings", self.run_cli("check-delta", "example"))
         (self.root / "ENVIRONMENT.md").unlink()
         items = self.index()
@@ -729,12 +733,21 @@ class WorkflowTest(unittest.TestCase):
         (shots / "04-suelta.png").write_bytes(b"png")
         result = self.run_cli("captures", "example")
         self.assertEqual(result["captures"], 4)
+        self.assertEqual((result["videos"], len(result["warnings"])), ([], 1))
+        (shots / "flow-alta.mp4").write_bytes(b"mp4")
+        (shots / "flow-no vale.mp4").write_bytes(b"mp4")
+        result = self.run_cli("captures", "example")
+        self.assertEqual(result["videos"], ["flow-alta.mp4"])
+        self.assertNotIn("warnings", result)
         self.assertEqual(result["frames"], ["inicio/vacio", "inicio/lleno", "04-suelta"])
         page = (shots / "captures.html").read_text(encoding="utf-8")
         self.assertLess(page.index('src="03-inicio-vacio.png"'), page.index('src="01-inicio-lleno.png"'))
         self.assertLess(page.index('src="01-inicio-lleno.png"'), page.index('src="02-inicio-lleno-stress.png"'))
         self.assertIn('data-go="inicio/lleno"', page)
-        for path in shots.glob("*.png"):
+        page = (shots / "captures.html").read_text(encoding="utf-8")
+        self.assertLess(page.index('<video src="flow-alta.mp4"'), page.index('src="03-inicio-vacio.png"'))
+        self.assertNotIn("no vale", page)
+        for path in [*shots.glob("*.png"), *shots.glob("*.mp4")]:
             path.unlink()
         self.assertEqual(self.run_cli("captures", "example")["captures"], 0)
         self.assertFalse((shots / "captures.html").exists())

@@ -49,6 +49,8 @@ SPECS = Path("docs/specs")
 # Review-only artifacts: the prototype and the screenshots die when the feature closes.
 # The page that shows the user the final captures, built by `captures` in the screenshots folder.
 CAPTURES_PAGE = "captures.html"
+# The flow recordings the visual validator leaves beside the captures: `flow-<name>.mp4` or `.webm`.
+FLOW_VIDEO = re.compile(r"flow-([a-z0-9]+(?:-[a-z0-9]+)*)\.(?:mp4|webm)")
 REVIEW_ONLY = {"prototype", "screenshots"}
 IMAGES = {".png", ".jpg", ".jpeg", ".webp"}
 # A prototype is one interactive HTML page bounded to the feature: more screens than this means it draws too much,
@@ -465,6 +467,11 @@ def check_delta(args):
     if visual_workflow(entry) and plan and not dump.search(plan) and not dump.search(read_text(safe_path(ENVIRONMENT)) or ""):
         warnings.append("This visual feature's plan names no screen dump command and ENVIRONMENT.md records none: add "
                         "creating it to the first phase that builds a screen (see visual-review.md, Screen dumps)")
+    flow = re.compile(r"flow recording|grabaci[oó]n del flujo", re.I)
+    if visual_workflow(entry) and plan and not flow.search(plan) and not flow.search(read_text(safe_path(ENVIRONMENT)) or ""):
+        warnings.append("This visual feature's plan names no flow recording command and ENVIRONMENT.md records none: "
+                        "add creating it to the phase that creates or extends the screen dump (see visual-review.md, "
+                        "Flow recordings)")
     lines = len(plan.splitlines())
     if lines > PLAN_LINES_WARN:
         warnings.insert(0, f"plan.md has {lines} lines; every role reads it, aim for about {PLAN_LINES}. Shorten it in "
@@ -712,19 +719,25 @@ background:#26292f;border-bottom:1px solid #383c44}nav h1{font-size:14px;margin:
 button{font:inherit;color:inherit;background:#33373f;border:1px solid #454a54;border-radius:6px;padding:4px 10px;cursor:pointer}
 button[aria-pressed=true]{background:#4b6cd6;border-color:#4b6cd6}#sizes{margin-left:auto;display:flex;gap:6px}
 main{display:flex;justify-content:center;padding:18px}figure{margin:0;text-align:center}figure[hidden]{display:none}
-img{max-width:100%;max-height:calc(100vh - 140px);border:1px solid #454a54;border-radius:8px;background:#fff}
+img,video{max-width:100%;max-height:calc(100vh - 140px);border:1px solid #454a54;border-radius:8px;background:#fff}
 figcaption{margin-top:8px;color:#a3a7b0;font-size:12px}"""
 
 CAPTURES_SCRIPT = """const figures=[...document.querySelectorAll('figure')];let frame=figures[0]?.dataset.frame,size='default';
-function show(){const here=figures.filter(f=>f.dataset.frame===frame);if(!here.some(f=>f.dataset.size===size))size=here[0].dataset.size;
-figures.forEach(f=>f.hidden=f.dataset.frame!==frame||f.dataset.size!==size);
+function show(){const here=figures.filter(f=>f.dataset.frame===frame);const shown=here.some(f=>f.dataset.size===size)?size:here[0].dataset.size;
+figures.forEach(f=>{f.hidden=f.dataset.frame!==frame||f.dataset.size!==shown;const v=f.querySelector('video');if(v&&f.hidden)v.pause()});
 document.querySelectorAll('[data-go]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.go===frame));
-const sizes=document.getElementById('sizes');sizes.innerHTML='';here.forEach(f=>{const b=document.createElement('button');
-b.textContent=f.dataset.size;b.setAttribute('aria-pressed',f.dataset.size===size);b.onclick=()=>{size=f.dataset.size;show()};sizes.append(b)})}
+const sizes=document.getElementById('sizes');sizes.innerHTML='';if(here.length>1)here.forEach(f=>{const b=document.createElement('button');
+b.textContent=f.dataset.size;b.setAttribute('aria-pressed',f.dataset.size===shown);b.onclick=()=>{size=f.dataset.size;show()};sizes.append(b)})}
 document.querySelectorAll('[data-go]').forEach(b=>b.onclick=()=>{frame=b.dataset.go;show()});
-document.addEventListener('keydown',e=>{const all=[...new Set(figures.map(f=>f.dataset.frame))],i=all.indexOf(frame);
+document.addEventListener('keydown',e=>{if(e.target.tagName==='VIDEO')return;const all=[...new Set(figures.map(f=>f.dataset.frame))],i=all.indexOf(frame);
 if(e.key==='ArrowRight'&&i<all.length-1){frame=all[i+1];show()}if(e.key==='ArrowLeft'&&i>0){frame=all[i-1];show()}});
 if(frame)show();"""
+
+
+def flow_videos(review):
+    """The flow recordings in the screenshots folder, by flow name."""
+    return sorted((match[1], path.name) for path in review.glob("flow-*") if path.is_file() and not path.is_symlink()
+                  and (match := FLOW_VIDEO.fullmatch(path.name))) if review.is_dir() else []
 
 
 def captures_page(args):
@@ -736,13 +749,18 @@ def captures_page(args):
     folder = safe_path(feature_path(args.id))
     review = safe_path(folder / "screenshots")
     frames = capture_frames(folder, review)
+    videos = flow_videos(review)
     page = review / CAPTURES_PAGE
-    if not frames:
+    if not frames and not videos:
         page.unlink(missing_ok=True)
-        return {"visual": True, "page": None, "captures": 0}
+        return {"visual": True, "page": None, "captures": 0, "videos": 0}
     escape = lambda text: html.escape(str(text), quote=True)
-    nav = "".join(f'<button data-go="{escape(frame)}">{escape(frame.replace("/", " · "))}</button>' for frame in frames)
-    figures = "".join(f'<figure data-frame="{escape(frame)}" data-size="{escape(size)}" hidden>'
+    nav = "".join(f'<button data-go="flow:{escape(name)}">▶ {escape(name)}</button>' for name, _ in videos)
+    nav += "".join(f'<button data-go="{escape(frame)}">{escape(frame.replace("/", " · "))}</button>' for frame in frames)
+    figures = "".join(f'<figure data-frame="flow:{escape(name)}" data-size="vídeo" hidden>'
+                      f'<video src="{escape(file)}" controls muted playsinline preload="metadata"></video>'
+                      f'<figcaption>Flujo {escape(name)} · {escape(file)}</figcaption></figure>' for name, file in videos)
+    figures += "".join(f'<figure data-frame="{escape(frame)}" data-size="{escape(size)}" hidden>'
                       f'<img src="{escape(name)}" alt="{escape(frame)} ({escape(size)})" loading="lazy">'
                       f'<figcaption>{escape(frame.replace("/", " · "))} · {escape(size)} · {escape(name)}</figcaption></figure>'
                       for frame, shots in frames.items() for size, name in shots)
@@ -751,7 +769,11 @@ def captures_page(args):
             f'<style>{CAPTURES_STYLE}</style></head>\n<body><nav><h1>{escape(title)}</h1>{nav}<div id="sizes"></div></nav>'
             f'\n<main>{figures}</main>\n<script>{CAPTURES_SCRIPT}</script></body></html>\n')
     atomic_write(page, text.encode())
-    return {"visual": True, "page": page.as_posix(), "captures": sum(map(len, frames.values())), "frames": list(frames)}
+    result = {"visual": True, "page": page.as_posix(), "captures": sum(map(len, frames.values())), "frames": list(frames),
+              "videos": [file for _, file in videos]}
+    if not videos:
+        result["warnings"] = ["No flow recording in screenshots/: the final review shows only the captures"]
+    return result
 
 
 # Statuses each role may set, and the statuses it may set them from. `done` is only set by `close`.
