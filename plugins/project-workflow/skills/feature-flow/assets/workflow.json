@@ -219,7 +219,7 @@
   "orchestrator": {
     "guide": "references/orchestrator.md",
     "label": "Orquestador",
-    "avatar": "robot",
+    "avatar": "conductor",
     "profile": "light"
   },
   "budgets": {
