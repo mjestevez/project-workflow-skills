@@ -31,15 +31,11 @@ All paths are relative to the repository root. Questions, role summaries and han
 
 ## Board or session
 
-The feature board is an optional interface in its own plugin, Feature Board. When the `feature-board` skill is available, ask the user with the dialog whether to run the features on the board (interactive web approvals) or in this session (CLI mode), unless they already said which. Without that skill, or when the host has no agent CLI the board can run, orchestrate in this session.
+The feature board is an optional interface in its own plugin, Feature Board. When the `feature-board` skill is available, ask the user with the dialog whether to run the features on the board (interactive web approvals) or in this session, unless they already said which. Without that skill, or when the host has no agent CLI the board can run, orchestrate in this session.
 
-On the board, use the `feature-board` skill and pass it the absolute path of this skill's folder: the board runs this skill's [workflow.py](scripts/workflow.py) and role skills, and runs the flow declared in `assets/workflow.json`, described in [workflow-manifest.md](references/workflow-manifest.md). There is no orchestrating agent there: the board runs each role in its own session and owns approvals, commits and closing. Keep the manifest in step with the flow when roles, outcomes or steps change.
+Both run the same orchestrator, described in [orchestrator.md](references/orchestrator.md): on the board it is an agent session per feature that the board starts with this skill's folder, its manifest `assets/workflow.json` ([workflow-manifest.md](references/workflow-manifest.md)) and the roles defined as native subagents; in this session it is you. Only the ports differ (launching roles, asking, approvals, closing). On the board, use the `feature-board` skill and pass it the absolute path of this skill's folder; do not run roles in this session while the board drives a feature. Keep the manifest and the guide in step when roles, outcomes or checks change.
 
-In this session, follow the rest of this skill.
-
-The board reads its optional autonomy modes from the manifest and fixes the choice for each task at launch. Every mode keeps the prototype, the visual validator and the functional validation with their repair loops. In the review mode the board records the contract revision instead of asking for the proposal approval, and the user only approves the final review and the close. The automatic mode also skips the final review and closes automatically after acceptance. The session uses the same manifest modes and fixes the mode and policy version before starting the feature.
-
-In session, run `policy <id> --mode <mode>` after selection and before the first role. On resume read `policy <id>`. Pass the pinned mode as `PROJECT_WORKFLOW_AUTO_CONFIRM` on CLI calls for review and automatic modes and run `revision --confirm` at the proposal gate. Implementers and validators hand off with `handoff submit` in their own session and return its `handoff_id`; run `handoff verify <id> --handoff <handoff_id> --role <role> --outcome <outcome>` after each of them, and `check-role --outcome` after the planner and the prototyper. Send any problem back to the same role. An escalated result leaves the feature pending. At the final gate follow [closing.md](references/closing.md).
+The autonomy modes come from the manifest and are fixed per feature at launch: every mode keeps the prototype, the visual validator and the functional validation with their repairs; the review mode records the contract revision instead of asking for the proposal approval; the automatic mode also skips the final review. In session, run `policy <id> --mode <mode>` after selection and before the first role, read `policy <id>` on resume, and pass the pinned mode as `PROJECT_WORKFLOW_AUTO_CONFIRM` on CLI calls for review and automatic modes. At the final gate follow [closing.md](references/closing.md).
 
 ## Hard Rules
 
@@ -48,7 +44,7 @@ In session, run `policy <id> --mode <mode>` after selection and before the first
 - Do not do a role's work in the main agent. Delegate every role to its subagent and do not read application code or run builds in the orchestrator, so its context stays small. The validator owns verification.
 - `implemented` is not accepted: it means the implementation is ready for independent validation. Closing requires validator `accept`, for a visual feature a visual review, and explicit user approval of the reviewed implementation.
 - `revise` or `polish` → send the repair brief back to `implementer`, then validate again: the validator, and for a visual feature the visual validator after its accept.
-- `block` → stop and report the blocker.
+- `block` or `blocked` → classify the blocker and recover or ask the user, as [orchestrator.md](references/orchestrator.md) describes; record the decision.
 - Subagents never commit, never close features and never edit `docs/specs/`. The orchestrator owns closing, verified local commit checkpoints and final publication.
 - Follow the applicable Git delivery policy after acceptance and closing. With `work-standards`, push automatically only after final checks; without a configured push policy, require an explicit user request.
 
@@ -86,21 +82,10 @@ Send only dynamic handoff context: repository path, feature id, role, the featur
 
 ## Orchestration Loop
 
-- **Until-accepted (default)**: planner (delta) → prototyper (visual feature) → planner (plan) → proposal gate → implementer → validator → visual validator (visual feature) → final review, then close. Pause for pending user decisions, `block`, or a subagent that cannot continue.
-- **Proposal gate**: follow [confirmation.md](../feature-delta/references/confirmation.md). The planner writes the delta, client summary and plan; present them, with the prototype of a visual feature, for one approval. Route corrections back through the planner (delta), the prototyper and the planner (plan), each updating only what the feedback changes, and wait for the updated artifacts before presenting them again. Record the approval for that revision before implementing. Resolve any open functional question before requesting approval.
-- **Visual review**: for a visual feature, follow `references/visual-review.md`: the prototype before implementation and the visual validator after it. Closing deletes the prototype and screenshots.
-- **Delta change**: when the implementer reports that the delta must change, send it to the planner. If the planner amends it without changing the agreed behavior, resume the implementer, and after a repair revalidate only what changed; otherwise present the revised summary for confirmation. After three amendments in one stage, block the feature.
-- **Standard gate**: the validator runs `gate <id>` and the plan checks in every validation round. It sends actionable failures back with `revise` and returns `block` when required checks cannot run. The gate reuses successful results only for the same tree and verified executor environment.
-- **Repair loop**: on `revise`, a new implementer subagent with the repair brief, then fresh validators in the same order, each told the findings of its last round and the files the repair changed so it rechecks only those (see the revalidation sections of the validator skills). On `polish`, send the repair brief to the implementer, then revalidate the changed tree before returning to visual review. After three `revise` rounds block the feature; after three visual repair rounds with open findings, leave the feature pending. A new implementer resumes from `progress.md`, so it does not resend a long session's context. Continue the same planner when a design revision sends feedback back to it. Never resume a validator or visual validator.
+Follow [orchestrator.md](references/orchestrator.md): the normal flow, the checks after each role, the unexpected situations and how to recover from them, the autonomy limits, the decision log and the budgets.
+
 - **One-step**: run only the next required role when the user asks for a single step, dry run, preview or next-role-only execution.
 - **Next feature**: after closing, select the next feature and report its next role; do not start it unless asked.
-
-## Reviewing Subagent Results
-
-After each subagent returns, run `check-role <id> --role <role>` and send what it reports back to that role. `handoff submit` writes the validators' records (`validation.md`, `visual-review.md`) from their data, replacing the previous one: it holds only the current verdict and summarizes earlier rounds; do not save them by hand. It checks:
-
-- the expected artifact or verdict exists (planner: delta, client summary, `plan.md`, status `specified` and `areas` matching the delta; prototyper: `check-visual --stage design`; implementer: a new `progress.md` entry and a status it may set; validator: `- Verdict: accept` in `validation.md`; visual validator: its record and `check-visual --stage implementation`);
-- nobody edited `docs/specs/`, and validators left the status at `implemented`.
 
 Do not redo a subagent's work unless it clearly failed or the user asks.
 

@@ -29,14 +29,18 @@ BACKGROUND_FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 FEATURES = Path("docs/features")
 INDEX = FEATURES / "feature_list.json"
 ENVIRONMENT = Path("ENVIRONMENT.md")
+# Verifications and findings deferred with the user's approval, appended when their feature closes.
+PENDING = Path("docs/PENDING.md")
 WORKFLOW_MANIFEST = Path(__file__).resolve().parents[1] / "assets" / "workflow.json"
 ENVIRONMENT_SECTIONS = {"required": {"required", "obligatorio"}, "optional": {"optional", "opcional"},
                         "services": {"services", "servicios"}, "integration": {"integration", "integración"}}
 # Cheap checks without services (format, lint, typecheck, build) that `gate --static` runs before a validator.
 STATIC_SECTIONS = {"static checks", "comprobaciones estáticas", "static"}
+# Project-local installs (dependencies, browsers) that agents may run without asking the user.
+SETUP_SECTIONS = {"setup", "preparación", "preparacion"}
 ENVIRONMENT_SKELETON = ("# Environment\n\nTools the checks need on every host. The preflight (`gate --preflight`) "
                         "resolves them on each host; keep host-specific paths out.\n\n## Required\n\n"
-                        "## Optional\n\n## Services\n\n## Static checks\n\n## Try\n\n## Known Issues\n")
+                        "## Optional\n\n## Setup\n\n## Services\n\n## Static checks\n\n## Try\n\n## Known Issues\n")
 # How the user tries the app by hand in the final review: `name` — run: `command` — open: `url`.
 TRY_SECTIONS = {"try", "probar"}
 # The project records the skills version it is migrated to; migrations.md lists what each version changes.
@@ -1158,7 +1162,45 @@ def handoff(args):
     if args.action == "verify":
         require(args.handoff is not None, "handoff verify needs --handoff")
         return handoff_verify(args)
+    if args.action == "defer":
+        return handoff_defer(args)
     return handoff_migrate(args)
+
+
+def manual_scenarios(ident):
+    try:
+        entry = load_index().get(ident)
+        return [row["id"] for row in verification_plan(feature_path(ident), entry)["scenarios"]
+                if row.get("mode") == "manual"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+
+
+def handoff_defer(args):
+    """Defer an open finding or a manual scenario that cannot be checked now, with the user's recorded approval.
+
+    A deferred item no longer blocks the final review or the close; the close appends it to docs/PENDING.md."""
+    require(args.item and ":" in args.item, "handoff defer needs --item CATEGORY:ID (functional, visual or manual)")
+    require((args.approval or "").strip(), "handoff defer needs --approval: who approved deferring it and when")
+    require((args.reason or "").strip(), "handoff defer needs --reason: what is pending and why it cannot be checked")
+    category, ident = args.item.split(":", 1)
+    with ledger_lock(args.id):
+        ledger = read_ledger(args.id)
+        if category == "manual":
+            require(ident in manual_scenarios(args.id), f"{ident} is not a manual scenario of verification-plan.json")
+            item = ledger["findings"].setdefault(args.item, {"id": ident, "category": "manual", "state": "open",
+                                                             "evidence": "manual scenario"})
+        else:
+            item = ledger["findings"].get(args.item)
+            require(item and item["state"] == "open", f"{args.item} is not an open finding")
+        item.update(state="deferred", deferred={"approval": " ".join(args.approval.split()),
+                                                "reason": " ".join(args.reason.split()), "at": time.time()})
+        atomic_write(ledger_path(args.id), encoded(ledger))
+    return {"deferred": args.item, "pending_doc": PENDING.as_posix()}
+
+
+def deferred_items(ident):
+    return [(key, item) for key, item in read_ledger(ident)["findings"].items() if item["state"] == "deferred"]
 
 
 def handoff_migrate(args):
@@ -1179,7 +1221,7 @@ def handoff_migrate(args):
                 category = item.get("category") or key.split(":", 1)[0]
                 key = f"{category}:{item.get('id') or key.split(':', 1)[-1]}"
                 current = ledger["findings"].get(key)
-                if current and (current["state"] == "closed" or item.get("state") != "closed"):
+                if current and (current["state"] in ("closed", "deferred") or item.get("state") != "closed"):
                     continue
                 ledger["findings"][key] = {"id": key.split(":", 1)[1], "category": category,
                                            "state": item.get("state", "open"),
@@ -1887,6 +1929,13 @@ def prepare_close(args):
     require(not (fixed.keys() - reviewed.keys()), "Fixed defects refer to a spec outside the delta")
     changed = {req for _, _, _, changes in reviewed.values() for req, (operation, _) in changes.items() if operation != "removed"}
     require(not (tests.keys() - changed), "Test evidence refers to a requirement outside the merged delta")
+    deferred = deferred_items(args.id)
+    if deferred:
+        pending = safe_path(PENDING)
+        text = read_text(pending) or "# Pending\n\nVerifications and findings deferred when their feature closed.\n"
+        lines = [f"- [ ] {today} `{args.id}` {key}: {item['deferred']['reason']} "
+                 f"(approved: {item['deferred']['approval']})" for key, item in deferred]
+        merged[PENDING.as_posix()] = [path_hash(pending), text.rstrip("\n") + "\n" + "\n".join(lines) + "\n"]
     files = inventory(source)
     record = record.rstrip() + "\n"
     require(read_text(source / "validation.md") in (None, record), "Existing validation.md differs from the accepted record")
@@ -1946,7 +1995,8 @@ def apply_close(plan):
     folder, moved, pending = inspect_close(plan)
     require(moved and not pending, "Close is incomplete")
     require(not any((folder / name).exists() for name in REVIEW_ONLY), "Review artifacts survived the close")
-    return {"closed": plan["id"], "specs": list(plan["specs"]), "awaiting_commit": True}
+    return {"closed": plan["id"], "specs": [name for name in plan["specs"] if name != PENDING.as_posix()],
+            "pending": PENDING.as_posix() in plan["specs"], "awaiting_commit": True}
 
 
 def close(args):
@@ -1972,7 +2022,8 @@ def close(args):
     plan = prepare_close(args)
     inspect_close(plan)
     if args.check:
-        return {"feature": args.id, "specs": list(plan["specs"]), "ready": True}
+        return {"feature": args.id, "specs": [name for name in plan["specs"] if name != PENDING.as_posix()],
+                "pending": [key for key, _ in deferred_items(args.id)], "ready": True}
     journal.parent.mkdir(parents=True, exist_ok=True)
     # Publish a complete journal without replacing a concurrently prepared close.
     with tempfile.TemporaryDirectory(dir=journal.parent) as temporary:
@@ -2415,17 +2466,27 @@ ENVIRONMENT_OUTPUT = re.compile(r"command not found|: not found$|No such file or
 
 def static_checks():
     """The commands of ENVIRONMENT.md's `## Static checks`, one `command` per item, in order."""
+    return section_commands(STATIC_SECTIONS)
+
+
+def setup_commands():
+    """ENVIRONMENT.md's `## Setup`: project-local installs (dependencies, browsers) agents may run without asking."""
+    return section_commands(SETUP_SECTIONS)
+
+
+def section_commands(names):
     text = read_text(safe_path(ENVIRONMENT)) or ""
     for title, _, body, end in sections(text, 2):
-        if title.casefold() in STATIC_SECTIONS:
+        if title.casefold() in names:
             return [code[0] for item in re.findall(r"^[-*]\s+(.+)$", text[body:end], re.M)
                     if (code := re.findall(r"`([^`]+)`", item))]
     return []
 
 
 def executable_identity(path):
-    info = Path(path).stat()
-    return [str(Path(path).resolve()), info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns]
+    """The resolved executable: with the tool's version it identifies the host, without invalidating evidence for
+    a reinstall or a touched file that leaves the same version at the same path."""
+    return [str(Path(path).resolve())]
 
 
 def environment_key(host, bash):
@@ -2435,9 +2496,106 @@ def environment_key(host, bash):
 
 
 def gate_outcome(code, output):
-    if code is None or code in ENVIRONMENT_EXITS or ENVIRONMENT_OUTPUT.search(output):
+    if code is None:
+        return "timeout"
+    if code in ENVIRONMENT_EXITS or ENVIRONMENT_OUTPUT.search(output):
         return "environment"
     return "pass" if code == 0 else "fail"
+
+
+def run_commands(commands, timeout, joined=False, cwd=None):
+    """Run commands in order until one fails, within one deadline; a timeout gives exit None."""
+    code, output = 0, ""
+    deadline = time.monotonic() + timeout
+    for command in commands:
+        try:
+            done = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace", cwd=cwd,
+                                  timeout=max(1, deadline - time.monotonic()), creationflags=BACKGROUND_FLAGS)
+            code, text = done.returncode, (done.stdout + done.stderr).strip()
+        except subprocess.TimeoutExpired as error:
+            stdout = error.stdout.decode(errors="replace") if isinstance(error.stdout, bytes) else error.stdout or ""
+            code, text = None, f"{command[-1]} timed out after {timeout} s.\n{stdout}"
+        output = f"{output}\n$ {command[-1]}\n{text}".strip() if joined else text
+        if code != 0:
+            break
+    return code, output
+
+
+# Lines that name a failing test in the output of common runners (pytest, Go, Gradle/JUnit, Vitest/Jest,
+# Playwright). A failing gate is compared with the baseline's failures by these names, never by exit code alone.
+ANSI = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+FAILURE_LINES = re.compile(
+    r"^\s*(?:FAILED\s+(\S+)(?:\s+-\s.*)?"
+    r"|--- FAIL: (\S+)"
+    r"|(\S.* > .+?)\s+FAILED"
+    r"|(?:FAIL|×|✗|✘)\s+(?:\d+\s+)?(\S.*?)"
+    r"|\d+\)\s+(\[[^\]]+\]\s+›.+?))"
+    r"[\s─-]*(?:\(\d[\d.]*\s*m?s\))?[\s─-]*$", re.M)
+
+
+def failure_ids(output):
+    """The failing tests a gate output names, normalized so the same failure compares equal across runs."""
+    found = set()
+    for match in FAILURE_LINES.finditer(ANSI.sub("", output)):
+        name = next(group for group in match.groups() if group)
+        name = " ".join(re.sub(r"\(\d[\d.]*\s*m?s\)", "", name).split()).rstrip(" ─-")
+        found.add(re.sub(r"\s+\d[\d.]*\s*m?s$", "", name))
+    return sorted(found)
+
+
+def baseline_failures(commit, timeout, key):
+    """The standard gate's failing tests at `commit`, run once in a temporary worktree and kept sealed."""
+    commit = git("rev-parse", f"{commit}^{{commit}}")
+    store = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) / "workflow-gate" / \
+        f"baseline-{commit}-{key}.json"
+    try:
+        record = json.loads(store.read_text(encoding="utf-8"))
+        if record.get("seal") == handoff_seal(record):
+            return {**record, "cached": True}
+    except (OSError, ValueError):
+        pass
+    bash = gate_bash()
+    require(bash, "The baseline gate requires a working Bash")
+    temporary = Path(tempfile.mkdtemp(prefix="workflow-baseline-"))
+    folder = temporary / "tree"
+    try:
+        git("worktree", "add", "--detach", str(folder), commit)
+        script = folder / "init.sh"
+        require(script.is_file(), f"The baseline {commit[:12]} has no init.sh")
+        code, output = run_commands([[bash, str(script)]], timeout, cwd=folder)
+    finally:
+        subprocess.run(["git", "worktree", "remove", "--force", str(folder)], capture_output=True,
+                       creationflags=BACKGROUND_FLAGS)
+        shutil.rmtree(temporary, ignore_errors=True)
+    record = {"commit": commit, "environment_key": key, "outcome": gate_outcome(code, output), "exit": code,
+              "failures": failure_ids(output), "at": time.time()}
+    record["seal"] = handoff_seal(record)
+    if record["outcome"] in ("pass", "fail"):
+        store.parent.mkdir(parents=True, exist_ok=True)
+        atomic_write(store, encoded(record))
+    return {**record, "cached": False}
+
+
+def compare_baseline(result, output, commit, timeout, key):
+    """Accept a failing gate whose failing tests all fail at the baseline too; report the new ones otherwise."""
+    commit = commit or map_base()
+    if not commit:
+        result["details"] = "No baseline to compare with (give --baseline COMMIT or set PROJECT_WORKFLOW_BASE).\n" \
+                            + result["details"]
+        return
+    failures = failure_ids(output)
+    base = baseline_failures(commit, timeout, key)
+    known = set(base["failures"]) if base["outcome"] == "fail" else set()
+    result["baseline"] = {"commit": base["commit"], "outcome": base["outcome"], "seal": base["seal"]}
+    if failures and set(failures) <= known:
+        result.update(passed=True, outcome="baseline", known_failures=failures)
+        result["details"] = ("Every failing test also fails at the baseline " + base["commit"][:12] + ": "
+                             + ", ".join(failures) + "\n" + result["details"])
+        return
+    result["new_failures"] = sorted(set(failures) - known) if failures else []
+    result["details"] = ("Not explained by the baseline " + base["commit"][:12] + (
+        ": new failures " + ", ".join(result["new_failures"]) if result["new_failures"] else
+        ": no failing test could be identified in the output") + "\n" + result["details"])
 
 
 def gate(args):
@@ -2461,7 +2619,8 @@ def gate(args):
             "Servicios parados: " + ", ".join(down) + ". Arráncalos y reintenta" if down else "",
             "ENVIRONMENT.md: entradas no válidas en Required (una herramienta con su versión, no una orden): "
             + ", ".join(invalid) if invalid else "") if part)
-        return {"passed": not missing and not down and not invalid, "environment": host, "details": details}
+        return {"passed": not missing and not down and not invalid, "environment": host, "details": details,
+                "setup": setup_commands()}
     tree = code_tree()
     checks = static_checks() if args.static else None
     if args.static and not checks:
@@ -2491,27 +2650,21 @@ def gate(args):
     store.unlink(missing_ok=True)
     started = date.today().isoformat()
     commands = [[bash, "-c", check] for check in checks] if args.static else [[bash, str(script)]]
-    code, output = 0, ""
-    deadline = time.monotonic() + args.timeout
-    for command in commands:
-        try:
-            done = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace",
-                                  timeout=max(1, deadline - time.monotonic()), creationflags=BACKGROUND_FLAGS)
-            code, text = done.returncode, (done.stdout + done.stderr).strip()
-        except subprocess.TimeoutExpired as error:
-            stdout = error.stdout.decode(errors="replace") if isinstance(error.stdout, bytes) else error.stdout or ""
-            code, text = None, f"{command[-1]} timed out after {args.timeout} s.\n{stdout}"
-        output = f"{output}\n$ {command[-1]}\n{text}".strip() if args.static else text
-        if code != 0:
-            break
+    code, output = run_commands(commands, args.timeout, joined=args.static)
     outcome = gate_outcome(code, output)
     lines = output.splitlines()
     result = {"tree": tree, "environment_key": key, "passed": outcome == "pass", "outcome": outcome, "exit": code,
               "date": started, "details": "\n".join(lines[-GATE_TAIL:])}
+    if outcome == "fail" and not args.static and getattr(args, "baseline", None) is not None:
+        compare_baseline(result, output, args.baseline, args.timeout, key)
     if outcome == "environment":
         # The host failed, not the code: report it without recording it for this tree.
-        result["details"] = "The host could not run the gate (missing tool, PATH or timeout); fix the host and " \
+        result["details"] = "The host could not run the gate (missing tool or PATH); fix the host and " \
                             "run it again.\n" + result["details"]
+        return {**result, "cached": False}
+    if outcome == "timeout":
+        result["details"] = f"The gate did not finish within {args.timeout} s: run it again with a longer " \
+                            "--timeout, or find the step that hangs.\n" + result["details"]
         return {**result, "cached": False}
     if result["passed"]:
         try:
@@ -2530,9 +2683,14 @@ def verification_plan(folder, entry):
             f"{source}: provide the executable risk scenarios")
     seen = set()
     for row in plan["scenarios"]:
+        # A manual scenario (`mode: manual`) has no command: the user checks it in the final review, or it is
+        # deferred with the user's approval (`handoff defer`). Every other scenario runs its command.
+        manual = isinstance(row, dict) and row.get("mode") == "manual"
         require(isinstance(row, dict) and all(isinstance(row.get(key), str) and row[key].strip()
-                for key in ("id", "entry", "data", "expected", "command", "environment")),
-                f"{source}: each scenario needs id, entry, data, expected, command and environment")
+                for key in ("id", "entry", "data", "expected", "environment", *(() if manual else ("command",)))),
+                f"{source}: each scenario needs id, entry, data, expected, environment and a command, "
+                "unless its mode is manual")
+        require(row.get("mode", "command") in ("command", "manual"), f"{source}: mode is command or manual")
         require(row["id"] not in seen, f"{source}: duplicate scenario {row['id']}")
         seen.add(row["id"])
     delta = read_text(safe_path(folder / "feature.md")) or ""
@@ -2559,7 +2717,8 @@ def verification_input(ident, actor, partial, live=True):
     inputs = {"tree": code_tree(), "environment_key": environment_key(host, executable),
               "revision": review_delta(ident)[1], "plan": digest(encoded(plan)), "partial": partial,
               "prototype": path_hash(folder / "prototype/prototype.html")}
-    commands = [] if partial or actor == "visual" else [(row["id"], row["command"]) for row in plan["scenarios"]]
+    commands = [] if partial or actor == "visual" else [(row["id"], row["command"]) for row in plan["scenarios"]
+                                                         if row.get("mode") != "manual"]
     dumping = not partial and visual_workflow(entry) and actor != "validator"
     if dumping:
         commands.append(("screen dump", plan["dump"]))
@@ -2643,6 +2802,121 @@ def attempts_command(args):
     return attempts(args.id, args.since)
 
 
+DECISIONS = "decisions.jsonl"
+DECISION_KINDS = ("retry", "environment", "install", "baseline", "defer", "exclude", "repair", "replan", "escalate",
+                  "budget", "conflict", "other")
+
+
+def read_decisions(ident):
+    rows = []
+    for line in (read_text(safe_path(feature_path(ident) / DECISIONS)) or "").splitlines():
+        try:
+            item = json.loads(line)
+        except ValueError:
+            continue  # a line torn by a crash mid-write
+        if isinstance(item, dict):
+            rows.append(item)
+    return rows
+
+
+def decide(args):
+    """Record an orchestrator decision: append-only, locked, each entry sealed and chained to the previous one."""
+    folder = feature_path(args.id)
+    require(folder.is_dir(), f"Missing feature folder: {folder}")
+    require(args.kind in DECISION_KINDS, f"kind is one of {', '.join(DECISION_KINDS)}")
+    for name in ("trigger", "choice"):
+        require((getattr(args, name) or "").strip(), f"decide needs --{name}")
+    path = safe_path(folder / DECISIONS)
+    with path.open("ab") as output:
+        if fcntl:
+            fcntl.flock(output.fileno(), fcntl.LOCK_EX)
+        previous = read_decisions(args.id)
+        event = {"at": time.time(), "kind": args.kind, "trigger": " ".join(args.trigger.split()),
+                 "choice": " ".join(args.choice.split()), "evidence": " ".join((args.evidence or "").split()),
+                 "approval": " ".join((args.approval or "").split()),
+                 "previous": previous[-1].get("seal") if previous else None}
+        event["seal"] = handoff_seal(event)
+        output.write((json.dumps(event, ensure_ascii=False) + "\n").encode())
+        output.flush()
+        os.fsync(output.fileno())
+    return {"recorded": len(previous) + 1, "seal": event["seal"]}
+
+
+def stage_plan(args):
+    """What to commit: the feature's untracked files, apart from untracked folders and top-level files nothing in
+    the feature accounts for (caches, reports, a tool's output). Tracked changes are always the feature's."""
+    folder = feature_path(args.id)
+    tracked = git("ls-files").splitlines()
+    untracked = [name for name in git("ls-files", "--others", "--exclude-standard").splitlines() if name]
+    directories = {parent.as_posix() for name in tracked for parent in Path(name).parents if parent.as_posix() != "."}
+    text = "\n".join(read_text(safe_path(path)) or "" for path in (folder / "plan.md", folder / "progress.md"))
+    anchors = {token.strip("./") for token in re.findall(r"`([^`\s]+)`", text) if "/" in token or "." in token}
+    stage, unrelated = [], set()
+    for name in untracked:
+        path = Path(name)
+        if name.startswith(folder.as_posix() + "/") or name == INDEX.as_posix() or name in anchors:
+            stage.append(name)
+            continue
+        parents = [parent.as_posix() for parent in reversed(path.parents) if parent.as_posix() != "."]
+        root = next((parent for parent in parents if parent not in directories), None)
+        if root is None and parents:
+            stage.append(name)  # a new file inside a folder the repository already has
+            continue
+        root = root or name
+        if any(anchor == root or anchor.startswith(root + "/") or root.startswith(anchor.rstrip("/") + "/")
+               for anchor in anchors):
+            stage.append(name)
+        else:
+            unrelated.add(root + ("/" if root != name else ""))
+    return {"stage": stage, "unrelated": sorted(unrelated),
+            "tracked_changes": bool(git("status", "--porcelain", "--untracked-files=no"))}
+
+
+def last_progress_entry(folder):
+    text = read_text(safe_path(folder / "progress.md")) or ""
+    starts = [match.start() for match in re.finditer(r"^## ", text, re.M)]
+    entry = text[starts[-1]:].strip() if starts else ""
+    return entry[:PROGRESS_ENTRY] + ("…" if len(entry) > PROGRESS_ENTRY else "")
+
+
+def brief(args):
+    """Everything an orchestrator needs to resume a feature in a new session, read only."""
+    entry = load_index().get(args.id)
+    require(entry, f"Unknown feature: {args.id}")
+    folder = feature_path(args.id)
+    if not folder.is_dir():
+        return {"feature": entry, "next": [], "reason": entry["status"]}
+    try:
+        step = next_step(entry)
+    except (OSError, ValueError, subprocess.SubprocessError) as error:
+        step = {"next": [], "reason": f"next step unavailable: {error}"}
+    ledger = read_ledger(args.id)
+    policy_text = read_text(safe_path(folder / "workflow-policy.json"))
+    try:
+        journal = journal_path()
+        closing = json.loads(journal.read_bytes())["id"] if journal.is_file() else None
+    except (OSError, ValueError, subprocess.SubprocessError):
+        closing = None
+    known = sorted({name for actor in ("implementer", "validator") for name in
+                    json.loads(read_text(verification_record_path(folder, actor)) or "{}").get("known_failures", [])})
+    return {
+        "feature": entry, **step,
+        "policy": {key: value for key, value in json.loads(policy_text).items() if key != "approved"}
+        if policy_text else None,
+        "findings": {state: [{"key": key, "evidence": item.get("evidence", ""), **(
+            {"deferred": item["deferred"]} if state == "deferred" else {})}
+            for key, item in ledger["findings"].items() if item["state"] == state] for state in ("open", "deferred")},
+        "repair_counts": ledger["repair_counts"],
+        "handoffs": [{key: item.get(key) for key in ("id", "role", "outcome", "summary", "escalated")}
+                     for item in ledger["handoffs"][-4:]],
+        "decisions": [{key: item.get(key) for key in ("kind", "trigger", "choice", "approval")}
+                      for item in read_decisions(args.id)[-10:]],
+        "attempts": attempts(args.id)[-4:],
+        "known_failures": known, "manual": manual_scenarios(args.id), "closing": closing, "setup": setup_commands(),
+        "progress": last_progress_entry(folder),
+    }
+
+
 def raise_exit(signum, _frame):
     raise SystemExit(128 + signum)
 
@@ -2674,9 +2948,13 @@ def run_verification(args):
     folder, inputs, executable, commands, dumping = verification_input(args.id, args.actor, args.partial)
     evidence = verification_record_path(folder, args.actor)
     evidence.unlink(missing_ok=True)
+    known = []
     if args.actor != "visual":
-        result = gate(argparse.Namespace(preflight=False, static=False, fresh=True, status=False, timeout=args.timeout))
+        # A red gate passes when every failing test also fails at the baseline: the failure predates the feature.
+        result = gate(argparse.Namespace(preflight=False, static=False, fresh=True, status=False, timeout=args.timeout,
+                                         baseline=getattr(args, "baseline", None) or ""))
         require(result["passed"] and not result.get("record_error"), result["details"] or "Standard gate failed")
+        known = result.get("known_failures", [])
         if static_checks():
             result = gate(argparse.Namespace(preflight=False, static=True, fresh=True, status=False, timeout=args.timeout))
             require(result["passed"] and not result.get("record_error"), result["details"] or "Static gate failed")
@@ -2685,18 +2963,17 @@ def run_verification(args):
         if name == "screen dump":
             for path in (folder / "screenshots").glob("*.json"):
                 safe_path(path).unlink()
-        done = subprocess.run([executable, "-c", command], capture_output=True, encoding="utf-8", errors="replace",
-                              timeout=args.timeout, creationflags=BACKGROUND_FLAGS)
-        require(done.returncode == 0, f"{name} exited with {done.returncode}\n"
-                + "\n".join((done.stdout + done.stderr).splitlines()[-GATE_TAIL:]))
-        results[name] = done.returncode
+        code, output = run_commands([[executable, "-c", command]], args.timeout)
+        require(code is not None, f"{name} did not finish within {args.timeout} s: rerun with a longer --timeout")
+        require(code == 0, f"{name} exited with {code}\n" + "\n".join(output.splitlines()[-GATE_TAIL:]))
+        results[name] = code
     if dumping:
         visual = check_visual(argparse.Namespace(id=args.id, stage="implementation"))
         require(not visual["findings"], "\n".join(visual["findings"]))
     require(verification_input(args.id, args.actor, args.partial)[1] == inputs,
             "The candidate or environment changed during verification")
     record = {**inputs, "actor": args.actor, "results": results, "dumps": dump_inventory(folder) if dumping else {},
-              "gate": args.actor != "visual", "passed": True, "at": time.time()}
+              "gate": args.actor != "visual", "passed": True, "known_failures": known, "at": time.time()}
     atomic_write(evidence, encoded(record))
     return record
 
@@ -2736,7 +3013,14 @@ def review_candidate(ident, entry):
 def check_evidence(args):
     entry = load_index().get(args.id)
     require(entry, f"Unknown feature: {args.id}")
-    return review_candidate(args.id, entry)
+    candidate = review_candidate(args.id, entry)
+    known = sorted({name for actor in ("validator", "implementer") for name in
+                    json.loads(read_text(verification_record_path(feature_path(args.id), actor)) or "{}")
+                    .get("known_failures", [])})
+    ledger = read_ledger(args.id)
+    deferred = [{"key": key, "reason": item.get("deferred", {}).get("reason", "")}
+                for key, item in ledger["findings"].items() if item["state"] == "deferred"]
+    return {**candidate, "known_failures": known, "deferred": deferred, "manual": manual_scenarios(args.id)}
 
 
 def policy(args):
@@ -2879,6 +3163,16 @@ def migrate_environment(text):
     return text
 
 
+def add_setup_section(text):
+    """Add an empty `## Setup` before `## Services` (or at the end) when ENVIRONMENT.md has none."""
+    if any(title.casefold() in SETUP_SECTIONS for title, *_ in sections(text, 2)):
+        return text
+    match = re.search(r"^## (?:Services|Servicios)\b", text, re.M)
+    if match:
+        return text[:match.start()] + "## Setup\n\n" + text[match.start():]
+    return text.rstrip("\n") + "\n\n## Setup\n"
+
+
 AUTOMATIC = {
     "environment-skeleton": lambda: None if ENVIRONMENT.exists() else make_file(ENVIRONMENT, ENVIRONMENT_SKELETON),
     "init-start-command": lambda: rewrite("init.sh", lambda text: re.sub(
@@ -2886,6 +3180,7 @@ AUTOMATIC = {
     "agents-one-feature-per-checkout": lambda: rewrite("AGENTS.md", migrate_agents_bullet),
     "validation-verdict-line": lambda: [rewrite(path, single_verdict) for path in open_feature_files("validation.md")],
     "environment-tool-fields": lambda: rewrite(ENVIRONMENT, migrate_environment),
+    "environment-setup-section": lambda: rewrite(ENVIRONMENT, add_setup_section),
 }
 
 
@@ -2980,6 +3275,9 @@ def cli():
     command.add_argument("--timeout", type=int, default=1800)
     command.add_argument("--preflight", action="store_true", help="verify tools required to run the gate")
     command.add_argument("--static", action="store_true", help="run only ENVIRONMENT.md's static checks")
+    command.add_argument("--baseline", nargs="?", const="", metavar="COMMIT",
+                         help="when tests fail, run the gate at COMMIT (default: the merge base) and pass if every "
+                              "failing test fails there too")
     command.set_defaults(run=gate)
 
     command = commands.add_parser("integration-ensure", help="start this worktree's integration backend and wait "
@@ -2994,8 +3292,8 @@ def cli():
     command.add_argument("--outcome")
     command.set_defaults(run=check_role)
 
-    command = commands.add_parser("handoff", help="handoff contract v8: brief, submit, verify, migrate")
-    command.add_argument("action", choices=("brief", "submit", "verify", "migrate"))
+    command = commands.add_parser("handoff", help="handoff contract v8: brief, submit, verify, defer, migrate")
+    command.add_argument("action", choices=("brief", "submit", "verify", "defer", "migrate"))
     command.add_argument("id")
     command.add_argument("--role", choices=tuple(HANDOFF_ROLES))
     command.add_argument("--outcome")
@@ -3005,6 +3303,9 @@ def cli():
     command.add_argument("--candidate", help="verify: the expected code tree")
     command.add_argument("--since", type=float, help="verify: reject a handoff submitted before this Unix time")
     command.add_argument("--contract", type=int, help="migrate: the feature's previous contract")
+    command.add_argument("--item", help="defer: the finding (functional:ID, visual:ID) or manual:SCENARIO")
+    command.add_argument("--approval", help="defer: who approved deferring it and when")
+    command.add_argument("--reason", help="defer: what stays pending and why it cannot be checked now")
     command.set_defaults(run=handoff)
 
     command = commands.add_parser("verify-handoff")
@@ -3012,6 +3313,7 @@ def cli():
     command.add_argument("--actor", choices=("implementer", "validator", "visual"), required=True)
     command.add_argument("--partial", action="store_true", help="verify an implementer's interim phase")
     command.add_argument("--timeout", type=int, default=1800)
+    command.add_argument("--baseline", metavar="COMMIT", help="baseline for failing tests (default: the merge base)")
     command.set_defaults(run=verify_handoff)
 
     command = commands.add_parser("attempts", help="normalized verify-handoff attempts")
@@ -3022,6 +3324,23 @@ def cli():
     command = commands.add_parser("check-evidence")
     command.add_argument("id")
     command.set_defaults(run=check_evidence)
+
+    command = commands.add_parser("decide", help="record an orchestrator decision in decisions.jsonl")
+    command.add_argument("id")
+    command.add_argument("--kind", choices=DECISION_KINDS, required=True)
+    command.add_argument("--trigger", required=True, help="what happened")
+    command.add_argument("--choice", required=True, help="what the orchestrator did")
+    command.add_argument("--evidence", help="the command output, file or check that supports it")
+    command.add_argument("--approval", help="the user's answer when the decision needed it")
+    command.set_defaults(run=decide)
+
+    command = commands.add_parser("brief", help="resume context for an orchestrator, read only")
+    command.add_argument("id")
+    command.set_defaults(run=brief)
+
+    command = commands.add_parser("stage-plan", help="the untracked files to commit and the unrelated ones")
+    command.add_argument("id")
+    command.set_defaults(run=stage_plan)
 
     command = commands.add_parser("policy")
     command.add_argument("id")

@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.21.0
+
+- Released: 2026-12-09
+- Changes: the feature board runs the same orchestrator as the session (workflow contract 9: no `actions` or `steps`; roles run as native subagents). New CLI commands `decide`, `brief`, `stage-plan` and `handoff defer`; `gate --baseline` explains failures that predate the feature; `mode: manual` scenarios; deferred items close into `docs/PENDING.md`; `ENVIRONMENT.md` gains `## Setup` for project-local installs; the gate's environment fingerprint is the tool path and version only.
+- Automatic: `environment-setup-section`
+- Steps: run `migrate --apply`. Move project-local install commands (dependencies, test-runner browsers) that `ENVIRONMENT.md` or `progress.md` mention into `## Setup`, one `` `command` `` per item; done when every such command is there. Rerun `verify-handoff` before handing off any candidate whose evidence predates this version. Open features need no file changes: the board adopts them with an orchestrator.
+- Ask: none
+
 ## 0.20.2
 
 - Released: 2026-12-07

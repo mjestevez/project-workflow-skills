@@ -27,7 +27,7 @@ All paths are relative to the repository root.
 
 ## Role Boundary
 
-- Never stop, restart or tear down the worktree's integration backend (`stop:` of `## Integration`, `docker compose down`, `integration-stop`): the board owns it, starts it before each role and keeps it up for the next one. If it does not answer, report it as a blocker.
+- Never stop, restart or tear down the worktree's integration backend (`stop:` of `## Integration`, `docker compose down`, `integration-stop`): the board or the orchestrator owns it, starts it before the roles run and keeps it up for the next one. If it does not answer, report it as a blocker.
 - Judge the delta, acceptance criteria, evidence and diff; return `accept`, `revise` or `block` with a repair brief for every finding that prevents acceptance.
 - Do not implement fixes unless the user explicitly asks, and do not accept on the implementer's confidence or summary.
 - Do not close the feature, edit `docs/specs/` or change statuses. Return the verdict; the orchestrator persists it (see `feature-flow`). Write `docs/features/<id>/validation.md` only if the user explicitly asks when running you directly; otherwise every round returns the whole record, which the orchestrator saves.
@@ -51,7 +51,7 @@ If `feature.md` has no delta or acceptance criteria, stop with `block`: validati
 
 Run `gate <id>` on the current tree, including on the board and after every repair. It runs `./init.sh` and reuses a recorded result for the same tree. Run the required verification rows the gate does not cover, leaving visual and layout checks to the visual validator.
 
-For a feature-caused failure, return `revise` with the failing command, test or scenario, the relevant error and the expected result after repair. Return `block` when an environment or access problem prevents required verification and cannot be resolved, or when the cause prevents an actionable repair brief. Record a demonstrated unrelated baseline failure and its evidence. Accept with that failure only if all feature scenarios and acceptance criteria are still verified.
+For a feature-caused failure, return `revise` with the failing command, test or scenario, the relevant error and the expected result after repair. When the standard gate fails, run `gate <id> --baseline`: it passes as `baseline` only when every failing test also fails at the merge base, which proves the failure predates the feature; then record those `known_failures` in your report and judge the feature on its scenarios and criteria. Any new failure is the feature's. Return `block` when an environment or access problem prevents required verification and cannot be resolved, or when the cause prevents an actionable repair brief. A scenario of `verification-plan.json` with `mode: manual` is the user's to check in the final review: list it, do not block on it.
 
 ### 2. Delta and acceptance criteria
 
@@ -110,7 +110,7 @@ Report the verdict, feature id, scenarios checked by requirement ID, regressions
 
 This section is the only rule for what you hand off; the workflow CLI checks it inside your session.
 
-1. Run `handoff brief <id> --role validator` (the board also puts it in the task). It lists the open functional findings, the criteria to report and the JSON format for each outcome.
+1. Run `handoff brief <id> --role validator` (the orchestrator also passes it in the task). It lists the open functional findings, the criteria to report and the JSON format for each outcome.
 2. Before `accept`, run `verify-handoff <id> --actor validator` in your own session.
 3. Write the handoff as JSON and run `handoff submit <id> --role validator --outcome <accept|revise|block> --input <file>`:
    - `accept`: `verified` with one `{id, evidence}` for **every** open finding of the brief, no more and no less; `criteria` with one `{id, result}` per scenario; `report` with the Markdown record (checks, regressions, mergeability, security, `## Earlier Rounds`).

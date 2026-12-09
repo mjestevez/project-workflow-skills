@@ -755,7 +755,11 @@ class WorkflowTest(unittest.TestCase):
                                                    encoding="utf-8")
         applied = self.run_cli("migrate", "--apply", "--from", "0.2.0")["applied"]
         self.assertEqual(applied, ["init-start-command", "validation-verdict-line",
-                                   "agents-one-feature-per-checkout", "environment-skeleton", "environment-tool-fields"])
+                                   "agents-one-feature-per-checkout", "environment-skeleton", "environment-tool-fields",
+                                   "environment-setup-section"])
+        environment = (self.root / "ENVIRONMENT.md").read_text(encoding="utf-8")
+        self.assertEqual(environment.count("## Setup"), 1)
+        self.assertLess(environment.index("## Setup"), environment.index("## Services"))
         self.assertEqual((self.root / "init.sh").read_text(encoding="utf-8"),
                          '#!/usr/bin/env bash\nset -euo pipefail\necho "Startup command: $START_CMD"\n')
         self.assertIn("a la vez en cada checkout; el tablero", (self.root / "AGENTS.md").read_text(encoding="utf-8"))
@@ -970,6 +974,140 @@ class WorkflowTest(unittest.TestCase):
                                                        "criteria": [{"id": "EX-001-run", "result": "ok"}]})
         self.assertTrue(accepted["accepted"])
         self.assertEqual(self.ledger()["findings"]["functional:EXP-VAL-01"]["state"], "closed")
+
+    def bash_ready(self):
+        if not self.run_cli("gate", "example", "--preflight", env={**os.environ, "PROJECT_WORKFLOW_REQUIRED_TOOLS": ""})[
+                "passed"]:
+            self.skipTest("No working Bash")
+
+    def commit(self, message):
+        for args in (("add", "."), ("commit", "-qm", message)):
+            subprocess.run(["git", *args], cwd=self.root, check=True)
+        return subprocess.run(["git", "rev-parse", "HEAD"], cwd=self.root, check=True, capture_output=True,
+                              text=True).stdout.strip()
+
+    def test_failure_ids_name_failing_tests_of_common_runners(self):
+        spec = __import__("importlib.util").util.spec_from_file_location("workflow_cli", CLI)
+        module = __import__("importlib.util").util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        output = ("FAILED tests/test_a.py::test_old - AssertionError: x\n--- FAIL: TestThing (0.01s)\n"
+                  "com.acme.FooTest > savesItem() FAILED\n FAIL  src/a.test.ts > cart > adds 12ms\n"
+                  "  ✘  2 [chromium] › e2e/c.spec.ts:10:5 › adds (1.2s)\n"
+                  "  1) [chromium] › e2e/c.spec.ts:10:5 › adds ─────\n\x1b[31m × src/b.test.ts > total (3 ms)\x1b[0m\n"
+                  "ok all good\n")
+        self.assertEqual(module.failure_ids(output), [
+            "TestThing", "[chromium] › e2e/c.spec.ts:10:5 › adds", "com.acme.FooTest > savesItem()",
+            "src/a.test.ts > cart > adds", "src/b.test.ts > total", "tests/test_a.py::test_old"])
+
+    def test_gate_baseline_accepts_only_failures_that_predate_the_feature(self):
+        self.bash_ready()
+        (self.root / "init.sh").write_bytes(b"#!/usr/bin/env bash\necho 'FAILED tests/test_a.py::test_old - x'\nexit 1\n")
+        base = self.commit("Base with a failing test")
+        subprocess.run(["git", "checkout", "-qb", "feature/example"], cwd=self.root, check=True)
+        (self.root / "app.txt").write_text("feature")
+        failed = self.run_cli("gate", "example")
+        self.assertEqual((failed["outcome"], failed["passed"]), ("fail", False))
+        explained = self.run_cli("gate", "example", "--fresh", "--baseline", base)
+        self.assertEqual((explained["outcome"], explained["passed"]), ("baseline", True), explained)
+        self.assertEqual(explained["known_failures"], ["tests/test_a.py::test_old"])
+        self.assertEqual(explained["baseline"]["commit"], base)
+        self.assertFalse(any("workflow-baseline-" in line for line in subprocess.run(
+            ["git", "worktree", "list"], cwd=self.root, capture_output=True, text=True).stdout.splitlines()))
+        (self.root / "init.sh").write_bytes(b"#!/usr/bin/env bash\necho 'FAILED tests/test_a.py::test_old - x'\n"
+                                            b"echo 'FAILED tests/test_b.py::test_new - y'\nexit 1\n")
+        new = self.run_cli("gate", "example", "--fresh", "--baseline", base)
+        self.assertEqual((new["outcome"], new["passed"]), ("fail", False))
+        self.assertEqual(new["new_failures"], ["tests/test_b.py::test_new"])
+        # A failure the output does not name is never explained by the baseline.
+        (self.root / "init.sh").write_bytes(b"#!/usr/bin/env bash\necho broken\nexit 1\n")
+        self.assertFalse(self.run_cli("gate", "example", "--fresh", "--baseline", base)["passed"])
+
+    def test_gate_timeout_is_its_own_outcome_and_is_not_recorded(self):
+        self.bash_ready()
+        (self.root / "init.sh").write_bytes(b"#!/usr/bin/env bash\nsleep 5\n")
+        result = self.run_cli("gate", "example", "--timeout", "1")
+        self.assertEqual((result["outcome"], result["passed"], result["exit"]), ("timeout", False, None))
+        self.assertIn("longer --timeout", result["details"])
+        self.assertEqual(self.run_cli("gate", "example", "--status")["outcome"], "not-run")
+
+    def test_manual_scenarios_and_deferred_items_close_into_the_pending_doc(self):
+        self.handoff_ready()
+        plan = json.loads((self.folder / "verification-plan.json").read_text(encoding="utf-8"))
+        plan["scenarios"].append({"id": "EX-001-deploy", "mode": "manual", "entry": "deployed app", "data": "none",
+                                  "expected": "the banner shows", "environment": "staging"})
+        (self.folder / "verification-plan.json").write_text(json.dumps(plan), encoding="utf-8")
+        self.submit("validator", "revise", {"findings": [{"id": "EX-VAL-01", "evidence": "copy unclear"}]})
+        self.assertIn("approval", self.run_cli("handoff", "defer", "example", "--item", "functional:EX-VAL-01",
+                                               "--reason", "copy review", fails=True))
+        self.assertIn("not a manual scenario", self.run_cli(
+            "handoff", "defer", "example", "--item", "manual:EX-001-run", "--approval", "user", "--reason", "x",
+            fails=True))
+        for item, reason in (("functional:EX-VAL-01", "copy review with marketing"),
+                             ("manual:EX-001-deploy", "only checkable on staging")):
+            self.run_cli("handoff", "defer", "example", "--item", item, "--approval", "user on the board, 2026-12-09",
+                         "--reason", reason)
+        self.assertEqual(self.ledger()["findings"]["functional:EX-VAL-01"]["state"], "deferred")
+        self.assertTrue(self.run_cli("verify-handoff", "example", "--actor", "validator")["passed"])
+        self.submit("validator", "accept", {"criteria": [{"id": "EX-001-run", "result": "exit 0"}], "report": "ok"})
+        evidence = self.run_cli("check-evidence", "example")
+        self.assertEqual(evidence["manual"], ["EX-001-deploy"])
+        self.assertEqual([item["key"] for item in evidence["deferred"]],
+                         ["functional:EX-VAL-01", "manual:EX-001-deploy"])
+        self.assertEqual(self.run_cli("brief", "example")["findings"]["open"], [])
+        revision = self.run_cli("check-delta", "example")["revision"]
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        source = Path(outside.name) / "close.json"
+        source.write_text(json.dumps({"validation": (self.folder / "validation.md").read_text(encoding="utf-8")}))
+        self.commit("Implementation")
+        checked = self.run_cli("close", "example", "--check", "--approved-revision", revision, "--input", str(source))
+        self.assertEqual(checked["pending"], ["functional:EX-VAL-01", "manual:EX-001-deploy"])
+        applied = self.run_cli("close", "example", "--apply", "--approved-revision", revision, "--input", str(source))
+        self.assertEqual((applied["specs"], applied["pending"]), (["docs/specs/example.md"], True))
+        pending = (self.root / "docs/PENDING.md").read_text(encoding="utf-8")
+        self.assertIn("`example` functional:EX-VAL-01: copy review with marketing (approved: user on the board, "
+                      "2026-12-09)", pending)
+        self.assertIn("`example` manual:EX-001-deploy: only checkable on staging", pending)
+        self.assertEqual(self.run_cli("close", "--resume")["closed"], "example")
+        self.assertEqual(pending, (self.root / "docs/PENDING.md").read_text(encoding="utf-8"))
+        self.commit("Close")
+        self.assertEqual(self.run_cli("close", "--finish")["finished"], "example")
+
+    def test_decisions_are_chained_and_brief_resumes_the_feature(self):
+        (self.root / "ENVIRONMENT.md").write_text(
+            "# Environment\n\n## Required\n\n## Setup\n\n- Playwright browsers — `npx playwright install chromium`\n",
+            encoding="utf-8")
+        self.assertIn("trigger", self.run_cli("decide", "example", "--kind", "retry", "--trigger", " ",
+                                              "--choice", "x", fails=True))
+        first = self.run_cli("decide", "example", "--kind", "install", "--trigger", "Playwright browsers missing",
+                             "--choice", "ran the Setup command", "--evidence", "npx playwright install chromium")
+        second = self.run_cli("decide", "example", "--kind", "baseline", "--trigger", "test_old fails",
+                              "--choice", "accepted as known failure")
+        self.assertEqual((first["recorded"], second["recorded"]), (1, 2))
+        rows = [json.loads(line) for line in (self.folder / "decisions.jsonl").read_text().splitlines()]
+        self.assertEqual(rows[1]["previous"], rows[0]["seal"])
+        brief = self.run_cli("brief", "example")
+        self.assertEqual([item["kind"] for item in brief["decisions"]], ["install", "baseline"])
+        self.assertEqual(brief["setup"], ["npx playwright install chromium"])
+        self.assertEqual(brief["next"], ["planner"])
+        self.assertFalse((self.folder / "workflow-policy.json").exists())
+
+    def test_stage_plan_leaves_unrelated_untracked_folders_out(self):
+        (self.root / "src").mkdir()
+        (self.root / "src/app.py").write_text("x = 1\n")
+        self.commit("Source")
+        (self.folder / "plan.md").write_text("# Plan\n\n- Add `lib/newmod/` with the parser.\n")
+        for name in ("src/new.py", "docs/features/example/notes.md", "lib/newmod/parse.py", "reports/out.html",
+                     "debug.log"):
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("x\n")
+        (self.root / "src/app.py").write_text("x = 2\n")
+        result = self.run_cli("stage-plan", "example")
+        self.assertEqual(sorted(result["stage"]), ["docs/features/example/notes.md", "docs/features/example/plan.md",
+                                                   "lib/newmod/parse.py", "src/new.py"])
+        self.assertEqual(result["unrelated"], ["debug.log", "reports/"])
+        self.assertTrue(result["tracked_changes"])
 
     def test_cli_reference_lists_every_command_and_option(self):
         reference = (CLI.parents[1] / "references/cli.md").read_text(encoding="utf-8")

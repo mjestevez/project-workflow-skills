@@ -1,5 +1,5 @@
 {
-  "contract": 8,
+  "contract": 9,
   "autonomy": {
     "default": "manual",
     "modes": {
@@ -186,6 +186,14 @@
         "{input}",
         "--contract",
         "{contract}"
+      ],
+      "brief": [
+        "brief",
+        "{id}"
+      ],
+      "stage-plan": [
+        "stage-plan",
+        "{id}"
       ]
     }
   },
@@ -208,6 +216,37 @@
     ]
   },
   "rules": "If a user decision is needed, return outcome blocked with the question in Spanish in details. A user decision is only a choice your skill, the delta and the plan leave open, or something only the user can provide (a tool to install, credentials, access); never block to ask whether to continue, to confirm a step your skill already settles or to finish unverified work. Use block or blocked only for an externally verifiable impediment. In details include three lines: Impediment: evidence, Owner: accountable person or service, Resume when: observable condition. Give each actionable defect a stable ID on a line beginning '- Finding: ID | evidence'.",
+  "orchestrator": {
+    "guide": "references/orchestrator.md",
+    "label": "Orquestador",
+    "avatar": "robot",
+    "profile": "light"
+  },
+  "budgets": {
+    "role_launches": 40,
+    "feature_minutes": 720,
+    "turn_minutes": 240,
+    "feature_tokens": 40000000
+  },
+  "gates": {
+    "design": {
+      "approve": [
+        {
+          "run": "revision",
+          "save": {
+            "revision": "revision"
+          }
+        },
+        {
+          "run": "confirm"
+        }
+      ]
+    },
+    "implementation": {
+      "update_base": true,
+      "close": true
+    }
+  },
   "close": {
     "record": {
       "automatic": "- Implementation accepted for automatic close ({date}): `{head}`",
@@ -231,7 +270,8 @@
       "{folder}/",
       "docs/features/archive/{id}/",
       "docs/specs/",
-      "{index}"
+      "{index}",
+      "docs/PENDING.md"
     ],
     "status": "done",
     "removes": "{folder}",
@@ -440,31 +480,23 @@
   "roles": {
     "visual": {
       "skill": "feature-visual-validator",
-      "preflight": "gate-preflight",
-      "resume_evidence": "{folder}/screenshots",
       "label": "Validador visual",
       "avatar": "photographer",
       "node": "visual",
-      "fresh": false,
       "deny_read": [
         "*/feature_list.json",
         "*/prototype/prototype.html"
       ],
       "max_read_lines": 250,
-      "match": [
-        "visual"
-      ],
       "task_suffix": "Judge it independently: you did not implement it. The task baseline is commit {baseline}.",
-      "result": "outcome: accept (no blocking finding), polish or block. summary: Spanish Markdown in a `### Revisión visual` section: the verdict, each check with its result, the blocking findings, the suggestions, the dumps taken and the captures looked at for contrast. subject: empty. details: on accept or polish, the record you submitted (the checks, the blocking findings with their fixes and the suggestions; `handoff submit` writes visual-review.md from it); on block, the reason. handoff_id: the handoff_id that `handoff submit` printed in this turn.",
-      "profile": "visual"
+      "profile": "visual",
+      "report": "outcome: accept (no blocking finding), polish or block. summary: Spanish Markdown in a `### Revisión visual` section: the verdict, each check with its result, the blocking findings, the suggestions, the dumps taken and the captures looked at for contrast. subject: empty. details: on accept or polish, the record you submitted (the checks, the blocking findings with their fixes and the suggestions; `handoff submit` writes visual-review.md from it); on block, the reason. handoff_id: the handoff_id that `handoff submit` printed in this turn."
     },
     "validator": {
       "skill": "feature-validator",
-      "preflight": "gate-preflight",
       "label": "Validador",
       "avatar": "inspector",
       "node": "validacion",
-      "fresh": true,
       "deny_read": [
         "*.png",
         "*.jpg",
@@ -475,19 +507,14 @@
         "*/feature_list.json"
       ],
       "max_read_lines": 250,
-      "match": [
-        "valid"
-      ],
       "task_suffix": "Judge it independently: you did not implement it. The task baseline is commit {baseline}.",
-      "result": "outcome: accept, revise or block. summary: on accept, Spanish Markdown for the user's final review in these sections: `### Qué cambia para el usuario` (what was actually built, in plain words, and any difference from the confirmed client summary), `### Criterios de aceptación` (each criterion with its result) and `### Validación` (verdict, checks rerun and evidence). subject: empty. details: on revise, the repair brief with the findings you submitted; on block, the blocker; on accept, the record you submitted (`handoff submit` writes validation.md from it). handoff_id: the handoff_id that `handoff submit` printed in this turn.",
-      "profile": "standard"
+      "profile": "standard",
+      "report": "outcome: accept, revise or block. summary: on accept, Spanish Markdown for the user's final review in these sections: `### Qué cambia para el usuario` (what was actually built, in plain words, and any difference from the confirmed client summary), `### Criterios de aceptación` (each criterion with its result) and `### Validación` (verdict, checks rerun and evidence). subject: empty. details: on revise, the repair brief with the findings you submitted; on block, the blocker; on accept, the record you submitted (`handoff submit` writes validation.md from it). handoff_id: the handoff_id that `handoff submit` printed in this turn."
     },
     "implementer": {
       "skill": "feature-implementer",
-      "preflight": "gate-preflight",
       "label": "Implementador",
       "avatar": "developer",
-      "fresh": true,
       "deny_read": [
         "*.png",
         "*.jpg",
@@ -500,22 +527,14 @@
       ],
       "max_read_lines": 250,
       "node": "implementacion",
-      "match": [
-        "implement"
-      ],
-      "result": "outcome: implemented (status implemented, evidence in progress.md), phase (one phase of plan.md done and checked with more pending: status in_progress, the next phase as the next step in progress.md), logic (only when the task offers it: a visual repair that also changed behavior code), replan (the delta must change: you never edit feature.md; details has the proposed change, its reason and the options, and application code is left as it is for it) or blocked. summary: Spanish Markdown covering the whole feature so far, not only this round, in these sections: `### Qué se ha hecho a nivel técnico` (components, files and approach), `### Decisiones de implementación` (decisions and deviations from the plan, each with its reason) and `### Cómo probarlo` (command, route and steps). subject: {subject_rule}. details: the reason when replanning or the question when blocked. handoff_id: the handoff_id that `handoff submit` printed in this turn.",
-      "profile": "standard"
+      "profile": "standard",
+      "report": "outcome: implemented (status implemented, evidence in progress.md), phase (one phase of plan.md done and checked with more pending: status in_progress, the next phase as the next step in progress.md), logic (only when the task offers it: a visual repair that also changed behavior code), replan (the delta must change: you never edit feature.md; details has the proposed change, its reason and the options, and application code is left as it is for it) or blocked. summary: Spanish Markdown covering the whole feature so far, not only this round, in these sections: `### Qué se ha hecho a nivel técnico` (components, files and approach), `### Decisiones de implementación` (decisions and deviations from the plan, each with its reason) and `### Cómo probarlo` (command, route and steps). subject: {subject_rule}. details: the reason when replanning or the question when blocked. handoff_id: the handoff_id that `handoff submit` printed in this turn."
     },
     "planner": {
       "skill": "feature-delta",
       "label": "Planner",
       "avatar": "planner",
       "node": "delta",
-      "match": [
-        "planner",
-        "feature-delta",
-        "plan"
-      ],
       "deny_read": [
         "*.png",
         "*.jpg",
@@ -525,17 +544,14 @@
         "*.heic"
       ],
       "max_read_lines": 250,
-      "result": "outcome: drafted (feature.md with the delta, client summary and acceptance criteria, before the plan), design (plan.md complete and status specified, stopped at the proposal gate), amended (delta adjusted without changing the agreed behavior and recorded with revision --amend) or blocked. summary: when drafted, Spanish Markdown for the user's review: client summary, acceptance criteria and open points; when design or amended, the `### Decisiones del plan` section with each decision and its reason. subject: {subject_rule}. details: the question when blocked, otherwise empty.",
-      "profile": "standard"
+      "profile": "standard",
+      "report": "outcome: drafted (feature.md with the delta, client summary and acceptance criteria, before the plan), design (plan.md complete and status specified, stopped at the proposal gate), amended (delta adjusted without changing the agreed behavior and recorded with revision --amend) or blocked. summary: when drafted, Spanish Markdown for the user's review: client summary, acceptance criteria and open points; when design or amended, the `### Decisiones del plan` section with each decision and its reason. subject: {subject_rule}. details: the question when blocked, otherwise empty."
     },
     "prototyper": {
       "skill": "feature-prototyper",
       "label": "Prototipista",
       "avatar": "designer",
       "node": "prototipo",
-      "match": [
-        "prototyp"
-      ],
       "deny_read": [
         "*.png",
         "*.jpg",
@@ -545,8 +561,8 @@
         "*.heic"
       ],
       "max_read_lines": 250,
-      "result": "outcome: done or blocked. summary: Spanish Markdown in a `### Prototipo` section: screens, states and sizes shown, design decisions and what is approximate. subject: empty. details: the question when blocked, otherwise empty.",
-      "profile": "visual"
+      "profile": "visual",
+      "report": "outcome: done or blocked. summary: Spanish Markdown in a `### Prototipo` section: screens, states and sizes shown, design decisions and what is approximate. subject: empty. details: the question when blocked, otherwise empty."
     }
   },
   "review": [
@@ -559,1070 +575,6 @@
     "Revisión visual",
     "Cómo probarlo"
   ],
-  "actions": {
-    "plan": {
-      "start": [
-        {
-          "step": "draft"
-        }
-      ]
-    },
-    "design:revise": {
-      "start": [
-        {
-          "step": "draft"
-        }
-      ],
-      "share_feedback": true
-    },
-    "design:approve": {
-      "start": [
-        {
-          "step": "implement",
-          "not_status": [
-            "implemented"
-          ]
-        },
-        {
-          "step": "validate"
-        }
-      ],
-      "before": [
-        {
-          "run": "revision",
-          "save": {
-            "revision": "revision"
-          }
-        },
-        {
-          "run": "confirm"
-        }
-      ]
-    },
-    "implementation:revise": {
-      "update_base": true,
-      "mark": [
-        "code",
-        "look"
-      ],
-      "share_feedback": true,
-      "start": [
-        {
-          "step": "adjust"
-        }
-      ]
-    },
-    "refresh": {
-      "update_base": true,
-      "start": [
-        {
-          "step": "rebase-check"
-        }
-      ]
-    },
-    "implementation:approve": {
-      "update_base": true,
-      "revalidate": "refresh",
-      "close": true
-    }
-  },
-  "steps": {
-    "draft": {
-      "role": "planner",
-      "node": "delta",
-      "text": "Prepara el delta",
-      "task": "Write only the delta part of the feature in feature.md: the delta, the client summary and the acceptance criteria. Do not write plan.md yet: a visual feature's prototype is drawn from your delta next, and the plan comes after it in a new session. For a visual feature list the required screen/state pairs under ## Visual states.",
-      "on": {
-        "drafted": {
-          "save": "delta",
-          "next": "prototype",
-          "when": {
-            "field": "visual",
-            "is": true
-          },
-          "else": {
-            "next": "plan"
-          }
-        },
-        "blocked": {
-          "block": true
-        }
-      }
-    },
-    "prototype": {
-      "role": "prototyper",
-      "node": "prototipo",
-      "text": "Prepara el prototipo",
-      "task": "Build the prototype of the feature's visible change from its agreed scope and the delta in feature.md, in docs/features/<id>/prototype/: build prototype.html, an interactive page with only the screens and states the feature adds or changes, the app's own assets and a data-id on every fixed element; do not render or capture images. The planner writes the plan after you, from the delta and this prototype. Every frame declares data-screen and data-state explicitly and covers the delta states.",
-      "on": {
-        "done": {
-          "save": "prototype",
-          "next": "plan"
-        },
-        "blocked": {
-          "block": true
-        }
-      }
-    },
-    "plan": {
-      "role": "planner",
-      "node": "plan",
-      "text": "Prepara el plan",
-      "profile": "strong",
-      "fresh": true,
-      "task": "Write only the plan part of the feature: plan.md from the delta in feature.md and, for a visual feature, the prototype in docs/features/<id>/prototype/. Then set the status to specified and stop at the proposal gate, recording the pending review in progress.md. Create verification-plan.json with the runnable risk scenarios and visual dump command.",
-      "on": {
-        "design": {
-          "subject": true,
-          "end": "design",
-          "summary": [
-            "delta",
-            "prototype",
-            "result"
-          ]
-        },
-        "blocked": {
-          "block": true
-        }
-      }
-    },
-    "implement": {
-      "role": "implementer",
-      "node": "implementacion",
-      "text": "Implementa la feature",
-      "task": "Implement the feature following plan.md and, for a visual feature, the approved prototype, giving each element its data-id as accessibility identifier. Record in progress.md how to run every screen and state. Implement only the next pending phase of plan.md and return phase while more phases remain; after the last one, set the status to implemented. Before returning implemented or logic, run verify-handoff <id> --actor implementer. For phase use --partial. Correct failures and record the successful evidence. Handoff brief from `handoff brief` (open findings, criteria and formats): {handoff_brief} Before answering, hand off with `handoff submit` until it accepts and return its handoff_id.",
-      "on": {
-        "implemented": {
-          "subject": true,
-          "save": "build",
-          "next": "validate",
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          },
-          "verify": {
-            "run": "gate-static",
-            "field": "passed",
-            "equals": true,
-            "timeout": 900,
-            "else": {
-              "next": "fix-static",
-              "count": "static",
-              "max": 2,
-              "blocks": true,
-              "limit": "La puerta estática sigue fallando tras {max} arreglos: {details}"
-            }
-          }
-        },
-        "phase": {
-          "next": "implement-phase",
-          "count": "phases",
-          "max": 20,
-          "limit": "La implementación pasó de {max} fases: el plan parece no avanzar",
-          "blocks": true,
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          }
-        },
-        "replan": {
-          "next": "replan",
-          "count": "amendments",
-          "max": 3,
-          "limit": "El delta cambió más de {max} veces en una etapa",
-          "blocks": true
-        },
-        "blocked": {
-          "block": true
-        }
-      }
-    },
-    "implement-phase": {
-      "role": "implementer",
-      "node": "implementacion",
-      "text": "Implementa: siguiente fase ({phases} hechas)",
-      "task": "Continue the implementation from the last progress.md entry. Implement only the next pending phase of plan.md and return phase while more phases remain; after the last one, set the status to implemented. Before returning implemented or logic, run verify-handoff <id> --actor implementer. For phase use --partial. Correct failures and record the successful evidence. Handoff brief from `handoff brief` (open findings, criteria and formats): {handoff_brief} Before answering, hand off with `handoff submit` until it accepts and return its handoff_id.",
-      "on": {
-        "implemented": {
-          "subject": true,
-          "save": "build",
-          "next": "validate",
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          },
-          "verify": {
-            "run": "gate-static",
-            "field": "passed",
-            "equals": true,
-            "timeout": 900,
-            "else": {
-              "next": "fix-static",
-              "count": "static",
-              "max": 2,
-              "blocks": true,
-              "limit": "La puerta estática sigue fallando tras {max} arreglos: {details}"
-            }
-          }
-        },
-        "phase": {
-          "next": "implement-phase",
-          "count": "phases",
-          "max": 20,
-          "limit": "La implementación pasó de {max} fases: el plan parece no avanzar",
-          "blocks": true,
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          }
-        },
-        "replan": {
-          "next": "replan",
-          "count": "amendments",
-          "max": 3,
-          "limit": "El delta cambió más de {max} veces en una etapa",
-          "blocks": true
-        },
-        "blocked": {
-          "block": true
-        }
-      }
-    },
-    "replan": {
-      "role": "planner",
-      "node": "delta",
-      "text": "Revisa el cambio del delta",
-      "task": "The implementer needs the delta to change: {details} Check the current diff and follow the skill's delta changes during implementation: amend it yourself when it keeps the agreed behavior or is exactly what the user asked for in their review feedback, which is already their decision; otherwise revise the delta, client summary and plan, run `status <id> specified --role planner` so the implementation runs again, and stop again at the proposal gate.",
-      "on": {
-        "amended": {
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "El planner modificó el delta sin registrar la enmienda con revision --amend"
-          },
-          "append": "plan",
-          "next": "resume"
-        },
-        "design": {
-          "subject": true,
-          "end": "design",
-          "reason": "Vuelve a planificar: cambia el comportamiento acordado"
-        },
-        "blocked": {
-          "block": true
-        }
-      }
-    },
-    "replan-repair": {
-      "role": "planner",
-      "node": "delta",
-      "text": "Revisa el cambio del delta",
-      "task": "The implementer needs the delta to change: {details} Check the current diff and follow the skill's delta changes during implementation: amend it yourself when it keeps the agreed behavior or is exactly what the user asked for in their review feedback, which is already their decision; otherwise revise the delta, client summary and plan, run `status <id> specified --role planner` so the implementation runs again, and stop again at the proposal gate.",
-      "on": {
-        "amended": {
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "El planner modificó el delta sin registrar la enmienda con revision --amend"
-          },
-          "append": "plan",
-          "next": "resume-repair"
-        },
-        "design": {
-          "subject": true,
-          "end": "design",
-          "reason": "Vuelve a planificar: cambia el comportamiento acordado"
-        },
-        "blocked": {
-          "block": true
-        }
-      }
-    },
-    "resume": {
-      "role": "implementer",
-      "node": "implementacion",
-      "text": "Implementa la feature",
-      "task": "The planner amended the delta without changing the agreed behavior: {summary} Continue the implementation. Implement only the next pending phase of plan.md and return phase while more phases remain; after the last one, set the status to implemented. Before returning implemented or logic, run verify-handoff <id> --actor implementer. For phase use --partial. Correct failures and record the successful evidence. Handoff brief from `handoff brief` (open findings, criteria and formats): {handoff_brief} Before answering, hand off with `handoff submit` until it accepts and return its handoff_id.",
-      "on": {
-        "implemented": {
-          "subject": true,
-          "save": "build",
-          "next": "validate",
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          },
-          "verify": {
-            "run": "gate-static",
-            "field": "passed",
-            "equals": true,
-            "timeout": 900,
-            "else": {
-              "next": "fix-static",
-              "count": "static",
-              "max": 2,
-              "blocks": true,
-              "limit": "La puerta estática sigue fallando tras {max} arreglos: {details}"
-            }
-          }
-        },
-        "phase": {
-          "next": "implement-phase",
-          "count": "phases",
-          "max": 20,
-          "limit": "La implementación pasó de {max} fases: el plan parece no avanzar",
-          "blocks": true,
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          }
-        },
-        "replan": {
-          "next": "replan",
-          "count": "amendments",
-          "max": 3,
-          "limit": "El delta cambió más de {max} veces en una etapa",
-          "blocks": true
-        },
-        "blocked": {
-          "block": true
-        }
-      }
-    },
-    "resume-repair": {
-      "role": "implementer",
-      "node": "reparacion",
-      "text": "Repara: ronda {repairs}",
-      "profile": "repair",
-      "avatar": "mechanic",
-      "task": "The planner amended the delta without changing the agreed behavior: {summary} Finish the repair you were doing against the amended delta and set the status to implemented again. Before returning implemented or logic, run verify-handoff <id> --actor implementer. For phase use --partial. Correct failures and record the successful evidence. Handoff brief from `handoff brief` (open findings, criteria and formats): {handoff_brief} Before answering, hand off with `handoff submit` until it accepts and return its handoff_id.",
-      "on": {
-        "implemented": {
-          "subject": true,
-          "save": "build",
-          "next": "revalidate",
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          },
-          "verify": {
-            "run": "gate-static",
-            "field": "passed",
-            "equals": true,
-            "timeout": 900,
-            "else": {
-              "next": "fix-static-repair",
-              "count": "static",
-              "max": 2,
-              "blocks": true,
-              "limit": "La puerta estática sigue fallando tras {max} arreglos: {details}"
-            }
-          }
-        },
-        "replan": {
-          "next": "replan-repair",
-          "count": "amendments",
-          "max": 3,
-          "limit": "El delta cambió más de {max} veces en una etapa",
-          "blocks": true
-        },
-        "blocked": {
-          "block": true
-        }
-      }
-    },
-    "validate": {
-      "role": "validator",
-      "node": "validacion",
-      "text": "Valida el código de forma independiente",
-      "task": "Validate the feature against its contract and return your verdict. Run the standard gate (`gate <id>`) and the applicable plan checks as the skill describes. Before accepting, run verify-handoff <id> --actor validator in your own session. Handoff brief from `handoff brief` (open findings, criteria and formats): {handoff_brief} Before answering, hand off with `handoff submit` until it accepts and return its handoff_id.",
-      "on": {
-        "accept": {
-          "write": "{folder}/validation.md",
-          "mark": "code",
-          "next": "review-visual",
-          "when": {
-            "field": "visual",
-            "is": true
-          },
-          "else": {
-            "end": "implementation",
-            "summary": [
-              "result",
-              "plan",
-              "build"
-            ]
-          },
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          }
-        },
-        "revise": {
-          "keep": "code_findings",
-          "mark": "code",
-          "next": "repair",
-          "count": "repairs",
-          "max": 3,
-          "limit": "Se agotaron las {max} rondas de reparación. Hallazgos pendientes: {details}",
-          "blocks": true,
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          }
-        },
-        "block": {
-          "block": true
-        }
-      }
-    },
-    "review-visual": {
-      "role": "visual",
-      "node": "visual",
-      "text": "Revisa las pantallas",
-      "task": "Dump the implemented screens' element trees, compare them with the prototype's data-ids, measure them, look at a few captures only for contrast, check that they keep the approved prototype's structure and read well, and return your verdict. Before accepting, run verify-handoff <id> --actor visual in your own session. Handoff brief from `handoff brief` (open findings, criteria and formats): {handoff_brief} Before answering, hand off with `handoff submit` until it accepts and return its handoff_id.",
-      "on": {
-        "accept": {
-          "write": "{folder}/visual-review.md",
-          "end": "implementation",
-          "summary": [
-            "result",
-            "plan",
-            "build"
-          ],
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          }
-        },
-        "polish": {
-          "write": "{folder}/visual-review.md",
-          "keep": "look_findings",
-          "mark": [
-            "code",
-            "look"
-          ],
-          "next": "repair-look",
-          "count": "polish",
-          "max": 3,
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          },
-          "blocks": true,
-          "limit": "Se agotaron las {max} rondas de reparación. Hallazgos pendientes: {details}"
-        },
-        "block": {
-          "block": true
-        }
-      },
-      "fresh": true
-    },
-    "revalidate": {
-      "role": "validator",
-      "node": "validacion",
-      "text": "Revalida lo que falló: ronda {repairs}",
-      "profile": "light",
-      "task": "Revalidate the feature after a repair instead of reviewing it all again. The findings of the last validation are the open findings of the handoff brief. Files the repair changed: {changed_code}. Run the standard gate (`gate <id>`) and the applicable plan checks as the skill describes. Check those findings and the scenarios those files touch, and return the validation record for this round, with the earlier rounds summarized as the skill describes. When the findings are none, the repair answered the visual review: check only the scenarios those files touch. Before accepting, run verify-handoff <id> --actor validator in your own session. Handoff brief from `handoff brief` (open findings, criteria and formats): {handoff_brief} Before answering, hand off with `handoff submit` until it accepts and return its handoff_id.",
-      "on": {
-        "accept": {
-          "write": "{folder}/validation.md",
-          "mark": "code",
-          "next": "recheck-visual",
-          "when": {
-            "field": "visual",
-            "is": true
-          },
-          "else": {
-            "end": "implementation",
-            "summary": [
-              "result",
-              "plan",
-              "build"
-            ]
-          },
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          }
-        },
-        "revise": {
-          "keep": "code_findings",
-          "mark": "code",
-          "next": "repair",
-          "count": "repairs",
-          "max": 3,
-          "limit": "Se agotaron las {max} rondas de reparación. Hallazgos pendientes: {details}",
-          "blocks": true,
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          }
-        },
-        "block": {
-          "block": true
-        }
-      }
-    },
-    "adjust": {
-      "role": "implementer",
-      "node": "implementacion",
-      "text": "Aplica los ajustes pedidos",
-      "task": "The user reviewed the implementation and asked for changes; their feedback is at the end of this task. Apply the in-scope adjustments and set the status to implemented again. Their feedback is their decision: apply it even when it departs from the approved prototype or the plan (an image, a color, copy, spacing, a visual detail), and record the deviation and its reason in progress.md. Return replan only when it changes a requirement in feature.md. Before returning implemented or logic, run verify-handoff <id> --actor implementer. For phase use --partial. Correct failures and record the successful evidence. Handoff brief from `handoff brief` (open findings, criteria and formats): {handoff_brief} Before answering, hand off with `handoff submit` until it accepts and return its handoff_id.",
-      "on": {
-        "implemented": {
-          "subject": true,
-          "save": "build",
-          "next": "revalidate-adjust",
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          },
-          "verify": {
-            "run": "gate-static",
-            "field": "passed",
-            "equals": true,
-            "timeout": 900,
-            "else": {
-              "next": "fix-static-adjust",
-              "count": "static",
-              "max": 2,
-              "blocks": true,
-              "limit": "La puerta estática sigue fallando tras {max} arreglos: {details}"
-            }
-          }
-        },
-        "replan": {
-          "next": "replan-repair",
-          "count": "amendments",
-          "max": 3,
-          "limit": "El delta cambió más de {max} veces en una etapa",
-          "blocks": true
-        },
-        "blocked": {
-          "block": true
-        }
-      }
-    },
-    "revalidate-adjust": {
-      "role": "validator",
-      "node": "validacion",
-      "text": "Revalida los ajustes",
-      "profile": "light",
-      "task": "The user reviewed the implementation and asked for adjustments; their feedback is at the end of this task, and the implementer applied them. Files changed: {changed_code}. Run the standard gate (`gate <id>`) and the applicable plan checks as the skill describes. Do not review the whole feature again: check that the adjustments answer the feedback and stay within the delta and its non-goals, and that the scenarios the changed files touch still pass. Return the validation record for this round, with the earlier rounds summarized as the skill describes. Before accepting, run verify-handoff <id> --actor validator in your own session. Handoff brief from `handoff brief` (open findings, criteria and formats): {handoff_brief} Before answering, hand off with `handoff submit` until it accepts and return its handoff_id.",
-      "on": {
-        "accept": {
-          "write": "{folder}/validation.md",
-          "mark": "code",
-          "next": "recheck-visual",
-          "when": {
-            "field": "visual",
-            "is": true
-          },
-          "else": {
-            "end": "implementation",
-            "summary": [
-              "result",
-              "plan",
-              "build"
-            ]
-          },
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          }
-        },
-        "revise": {
-          "keep": "code_findings",
-          "mark": "code",
-          "next": "repair",
-          "count": "repairs",
-          "max": 3,
-          "limit": "Se agotaron las {max} rondas de reparación. Hallazgos pendientes: {details}",
-          "blocks": true,
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          }
-        },
-        "block": {
-          "block": true
-        }
-      }
-    },
-    "rebase-check": {
-      "role": "validator",
-      "node": "validacion",
-      "text": "Revalida tras actualizar con la rama principal",
-      "profile": "light",
-      "task": "The base moved. Validate the new candidate independently, including its applicable focal checks and gate. Run verify-handoff <id> --actor validator before accepting. A visual feature proceeds to a new visual review. Handoff brief from `handoff brief` (open findings, criteria and formats): {handoff_brief} Before answering, hand off with `handoff submit` until it accepts and return its handoff_id.",
-      "on": {
-        "accept": {
-          "write": "{folder}/validation.md",
-          "mark": "code",
-          "next": "review-visual",
-          "when": {
-            "field": "visual",
-            "is": true
-          },
-          "else": {
-            "end": "implementation",
-            "summary": [
-              "result",
-              "plan",
-              "build"
-            ]
-          },
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          }
-        },
-        "revise": {
-          "keep": "code_findings",
-          "mark": "code",
-          "next": "repair",
-          "count": "repairs",
-          "max": 3,
-          "limit": "Se agotaron las {max} rondas de reparación. Hallazgos pendientes: {details}",
-          "blocks": true,
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          }
-        },
-        "block": {
-          "block": true
-        }
-      }
-    },
-    "recheck-visual": {
-      "role": "visual",
-      "node": "visual",
-      "text": "Revisa de nuevo las pantallas",
-      "profile": "visual-light",
-      "task": "Review the screens again after a repair. Findings of the last visual review: {look_findings}. Files the repair changed: {changed_look}. Capture again only the screens and states with findings, those the changed files affect and those any user feedback at the end of this task names, keep the results of the rest from visual-review.md, check them as the skill describes and return your verdict with the whole record for this round, earlier rounds summarized as the skill describes. When the findings are none and there is no user feedback, the visual review has not run in this stage yet: do the full review. Before accepting, run verify-handoff <id> --actor visual in your own session. Handoff brief from `handoff brief` (open findings, criteria and formats): {handoff_brief} Before answering, hand off with `handoff submit` until it accepts and return its handoff_id.",
-      "on": {
-        "accept": {
-          "write": "{folder}/visual-review.md",
-          "end": "implementation",
-          "summary": [
-            "result",
-            "plan",
-            "build"
-          ],
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          }
-        },
-        "polish": {
-          "write": "{folder}/visual-review.md",
-          "keep": "look_findings",
-          "mark": [
-            "code",
-            "look"
-          ],
-          "next": "repair-look",
-          "count": "polish",
-          "max": 3,
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          },
-          "blocks": true,
-          "limit": "Se agotaron las {max} rondas de reparación. Hallazgos pendientes: {details}"
-        },
-        "block": {
-          "block": true
-        }
-      }
-    },
-    "repair": {
-      "role": "implementer",
-      "node": "reparacion",
-      "text": "Repara: ronda {repairs}",
-      "profile": "repair",
-      "avatar": "mechanic",
-      "task": "The validators asked for changes. Apply this repair brief. When the repair is complete, set the feature status to implemented again and return outcome implemented, including when the repair changed behavior code. The board runs functional revalidation after you hand off the repair: {details} Before returning implemented or logic, run verify-handoff <id> --actor implementer. For phase use --partial. Correct failures and record the successful evidence. Handoff brief from `handoff brief` (open findings, criteria and formats): {handoff_brief} Before answering, hand off with `handoff submit` until it accepts and return its handoff_id.",
-      "on": {
-        "implemented": {
-          "subject": true,
-          "save": "build",
-          "next": "revalidate",
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          },
-          "verify": {
-            "run": "gate-static",
-            "field": "passed",
-            "equals": true,
-            "timeout": 900,
-            "else": {
-              "next": "fix-static-repair",
-              "count": "static",
-              "max": 2,
-              "blocks": true,
-              "limit": "La puerta estática sigue fallando tras {max} arreglos: {details}"
-            }
-          }
-        },
-        "replan": {
-          "next": "replan-repair",
-          "count": "amendments",
-          "max": 3,
-          "limit": "El delta cambió más de {max} veces en una etapa",
-          "blocks": true
-        },
-        "blocked": {
-          "block": true
-        }
-      }
-    },
-    "repair-look": {
-      "role": "implementer",
-      "node": "reparacion",
-      "text": "Pule las pantallas: ronda {polish}",
-      "profile": "repair",
-      "avatar": "mechanic",
-      "task": "The visual validator asked for changes. Apply this repair brief, run the screen dump for its frames and `check-visual <id> --stage implementation` until none of the brief's data-ids has a finding, and set the status to implemented again. Return implemented when you changed only presentation (layout, styles, copy, assets): both independent validators check the new candidate. Return logic when you also had to change behavior code (state, data, validation, navigation): the functional validator revalidates it: {details} Before returning implemented or logic, run verify-handoff <id> --actor implementer. For phase use --partial. Correct failures and record the successful evidence. Handoff brief from `handoff brief` (open findings, criteria and formats): {handoff_brief} Before answering, hand off with `handoff submit` until it accepts and return its handoff_id.",
-      "on": {
-        "implemented": {
-          "subject": true,
-          "save": "build",
-          "next": "revalidate",
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          },
-          "verify": {
-            "run": "gate-static",
-            "field": "passed",
-            "equals": true,
-            "timeout": 900,
-            "else": {
-              "next": "fix-static-look",
-              "count": "static",
-              "max": 2,
-              "blocks": true,
-              "limit": "La puerta estática sigue fallando tras {max} arreglos: {details}"
-            }
-          }
-        },
-        "logic": {
-          "subject": true,
-          "save": "build",
-          "next": "revalidate",
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          },
-          "verify": {
-            "run": "gate-static",
-            "field": "passed",
-            "equals": true,
-            "timeout": 900,
-            "else": {
-              "next": "fix-static-repair",
-              "count": "static",
-              "max": 2,
-              "blocks": true,
-              "limit": "La puerta estática sigue fallando tras {max} arreglos: {details}"
-            }
-          }
-        },
-        "replan": {
-          "next": "replan-repair",
-          "count": "amendments",
-          "max": 3,
-          "limit": "El delta cambió más de {max} veces en una etapa",
-          "blocks": true
-        },
-        "blocked": {
-          "block": true
-        }
-      }
-    },
-    "fix-static": {
-      "role": "implementer",
-      "profile": "repair",
-      "avatar": "mechanic",
-      "node": "reparacion",
-      "text": "Arregla la puerta estática: intento {static}",
-      "task": "The static gate (`gate <id> --static`) failed before the validator could start. Fix what it reports without changing the agreed behavior, run `gate <id> --static` again until it passes, and set the status to implemented again: {details} Before returning implemented or logic, run verify-handoff <id> --actor implementer. For phase use --partial. Correct failures and record the successful evidence. Handoff brief from `handoff brief` (open findings, criteria and formats): {handoff_brief} Before answering, hand off with `handoff submit` until it accepts and return its handoff_id.",
-      "on": {
-        "implemented": {
-          "save": "build",
-          "next": "validate",
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          },
-          "verify": {
-            "run": "gate-static",
-            "field": "passed",
-            "equals": true,
-            "timeout": 900,
-            "else": {
-              "next": "fix-static",
-              "count": "static",
-              "max": 2,
-              "blocks": true,
-              "limit": "La puerta estática sigue fallando tras {max} arreglos: {details}"
-            }
-          }
-        },
-        "replan": {
-          "next": "replan-repair",
-          "count": "amendments",
-          "max": 3,
-          "limit": "El delta cambió más de {max} veces en una etapa",
-          "blocks": true
-        },
-        "blocked": {
-          "block": true
-        }
-      }
-    },
-    "fix-static-repair": {
-      "role": "implementer",
-      "profile": "repair",
-      "avatar": "mechanic",
-      "node": "reparacion",
-      "text": "Arregla la puerta estática: intento {static}",
-      "task": "The static gate (`gate <id> --static`) failed before the validator could start. Fix what it reports without changing the agreed behavior, run `gate <id> --static` again until it passes, and set the status to implemented again: {details} Before returning implemented or logic, run verify-handoff <id> --actor implementer. For phase use --partial. Correct failures and record the successful evidence. Handoff brief from `handoff brief` (open findings, criteria and formats): {handoff_brief} Before answering, hand off with `handoff submit` until it accepts and return its handoff_id.",
-      "on": {
-        "implemented": {
-          "save": "build",
-          "next": "revalidate",
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          },
-          "verify": {
-            "run": "gate-static",
-            "field": "passed",
-            "equals": true,
-            "timeout": 900,
-            "else": {
-              "next": "fix-static-repair",
-              "count": "static",
-              "max": 2,
-              "blocks": true,
-              "limit": "La puerta estática sigue fallando tras {max} arreglos: {details}"
-            }
-          }
-        },
-        "replan": {
-          "next": "replan-repair",
-          "count": "amendments",
-          "max": 3,
-          "limit": "El delta cambió más de {max} veces en una etapa",
-          "blocks": true
-        },
-        "blocked": {
-          "block": true
-        }
-      }
-    },
-    "fix-static-adjust": {
-      "role": "implementer",
-      "profile": "repair",
-      "avatar": "mechanic",
-      "node": "reparacion",
-      "text": "Arregla la puerta estática: intento {static}",
-      "task": "The static gate (`gate <id> --static`) failed before the validator could start. Fix what it reports without changing the agreed behavior, run `gate <id> --static` again until it passes, and set the status to implemented again: {details} Before returning implemented or logic, run verify-handoff <id> --actor implementer. For phase use --partial. Correct failures and record the successful evidence. Handoff brief from `handoff brief` (open findings, criteria and formats): {handoff_brief} Before answering, hand off with `handoff submit` until it accepts and return its handoff_id.",
-      "on": {
-        "implemented": {
-          "save": "build",
-          "next": "revalidate-adjust",
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          },
-          "verify": {
-            "run": "gate-static",
-            "field": "passed",
-            "equals": true,
-            "timeout": 900,
-            "else": {
-              "next": "fix-static-adjust",
-              "count": "static",
-              "max": 2,
-              "blocks": true,
-              "limit": "La puerta estática sigue fallando tras {max} arreglos: {details}"
-            }
-          }
-        },
-        "replan": {
-          "next": "replan-repair",
-          "count": "amendments",
-          "max": 3,
-          "limit": "El delta cambió más de {max} veces en una etapa",
-          "blocks": true
-        },
-        "blocked": {
-          "block": true
-        }
-      }
-    },
-    "fix-static-look": {
-      "role": "implementer",
-      "profile": "repair",
-      "avatar": "mechanic",
-      "node": "reparacion",
-      "text": "Arregla la puerta estática: intento {static}",
-      "task": "The static gate (`gate <id> --static`) failed before the validator could start. Fix what it reports without changing the agreed behavior, run `gate <id> --static` again until it passes, and set the status to implemented again: {details} Before returning implemented or logic, run verify-handoff <id> --actor implementer. For phase use --partial. Correct failures and record the successful evidence. Handoff brief from `handoff brief` (open findings, criteria and formats): {handoff_brief} Before answering, hand off with `handoff submit` until it accepts and return its handoff_id.",
-      "on": {
-        "implemented": {
-          "save": "build",
-          "next": "revalidate",
-          "require": {
-            "type": "command",
-            "run": "revision",
-            "expect": {
-              "confirmed": true
-            },
-            "message": "feature.md changed after the user approved it: only the planner changes the contract. Restore the approved feature.md (git diff shows the change) and hand any needed change to the planner"
-          },
-          "verify": {
-            "run": "gate-static",
-            "field": "passed",
-            "equals": true,
-            "timeout": 900,
-            "else": {
-              "next": "fix-static-look",
-              "count": "static",
-              "max": 2,
-              "blocks": true,
-              "limit": "La puerta estática sigue fallando tras {max} arreglos: {details}"
-            }
-          }
-        },
-        "replan": {
-          "next": "replan-repair",
-          "count": "amendments",
-          "max": 3,
-          "limit": "El delta cambió más de {max} veces en una etapa",
-          "blocks": true
-        },
-        "blocked": {
-          "block": true
-        }
-      }
-    }
-  },
   "checks": {
     "design": [
       {

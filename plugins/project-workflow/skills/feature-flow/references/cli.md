@@ -13,12 +13,15 @@
 | `revision` | `<id> [--confirm DIGEST \| --amend REASON]` | planner; without options it reports the current revision |
 | `log` | `<id> --title TITLE [--input FILE]` | every role that writes `progress.md` |
 | `check-role` | `<id> --role {planner,prototyper,implementer,validator,visual} [--outcome OUTCOME]` | orchestrator (artifact checks only; the board uses `handoff`) |
-| `handoff` | `{brief,submit,verify,migrate} <id> [--role {implementer,validator,visual}] [--outcome OUTCOME] [--input FILE] [--handoff ID] [--candidate TREE] [--since UNIX_TIME] [--contract N]` | implementer and validators (`brief`, `submit`); board (`brief`, `verify`, `migrate`) |
+| `handoff` | `{brief,submit,verify,defer,migrate} <id> [--role {implementer,validator,visual}] [--outcome OUTCOME] [--input FILE] [--handoff ID] [--candidate TREE] [--since UNIX_TIME] [--contract N] [--item KEY] [--approval TEXT] [--reason TEXT]` | implementer and validators (`brief`, `submit`); orchestrator (`verify`, `defer`); board (`migrate`) |
 | `check-evidence` | `<id>` | orchestrator |
-| `verify-handoff` | `<id> --actor {implementer,validator,visual} [--partial] [--timeout SECONDS]` | implementer and validators |
+| `verify-handoff` | `<id> --actor {implementer,validator,visual} [--partial] [--timeout SECONDS] [--baseline COMMIT]` | implementer and validators |
 | `attempts` | `<id> [--since UNIX_TIME]` | board and orchestrator: normalized `verify-handoff` attempts |
 | `policy` | `<id> [--mode MODE] [--review] [--approve TOKEN]` | session orchestrator |
-| `gate` | `[id] [--status] [--fresh] [--preflight] [--static] [--timeout SECONDS]` | validator, implementer and board (`--static`), orchestrator (`--status` / `--preflight`) |
+| `gate` | `[id] [--status] [--fresh] [--preflight] [--static] [--timeout SECONDS] [--baseline [COMMIT]]` | validator, implementer, orchestrator (`--status` / `--preflight` / `--baseline`) |
+| `decide` | `<id> --kind KIND --trigger TEXT --choice TEXT [--evidence TEXT] [--approval TEXT]` | orchestrator: records a decision in `decisions.jsonl` |
+| `brief` | `<id>` | orchestrator and board: resume context (next step, findings, decisions, attempts, known failures, manual scenarios, setup) |
+| `stage-plan` | `<id>` | board: the untracked files to commit and the unrelated folders left out |
 | `integration-ensure` | — | board, before each role: starts each `## Integration` item within its `start_timeout` and probes `health`; reports `ready` or the cause (`slow_start`, `start_failed`, `health_failed`) with time, exit and log tail |
 | `integration-stop` | — | board only (`WORKFLOW_BOARD_ENV_OWNER=1`, refused otherwise), from a worktree it removes: runs the `stop:` command of each `## Integration` item |
 | `check-index` | `[--candidate FILE] [--folders] [--dependents ID]` | feature-propose |
@@ -38,3 +41,11 @@ Handoff contract v8. `handoff-ledger.json` in the feature folder holds the findi
 - `handoff migrate <id> [--input STATE.json] [--contract N]` imports the findings of a contract < 8 feature from `workflow-policy.json` and the board state into the ledger.
 
 Gate and handoff evidence identify the Bash executable and the project tools resolved from `PATH`, plus the platform and shell settings. A `PATH` entry that leaves those executables unchanged preserves the evidence. Rerun verification for records produced with the previous fingerprint format.
+
+`gate` outcomes: `pass`, `fail`, `baseline`, `environment` (a missing tool or PATH: fix the host), `timeout` (rerun with a longer `--timeout`) and `missing`. Only `pass` and `baseline` are recorded. With `--baseline [COMMIT]` (default: the merge base with the principal branch), a failing standard gate runs `init.sh` again at that commit in a temporary worktree and passes as `baseline` when every failing test it names also fails there; it lists them in `known_failures`, and otherwise the new ones in `new_failures`. Failing tests are identified by name in pytest, Go, Gradle/JUnit, Vitest/Jest and Playwright output; a failure the output does not name is never explained by the baseline. `verify-handoff` always applies it, records `known_failures` in its evidence, and `check-evidence` reports them with the deferred items and the manual scenarios for the final review. The static gate has no baseline.
+
+`verification-plan.json` scenarios with `"mode": "manual"` have no `command`: the user checks them in the final review, or they are deferred. `handoff defer <id> --item functional:ID|visual:ID|manual:SCENARIO --approval "<who, when>" --reason "<what is pending>"` marks an open finding or a manual scenario `deferred` only with the user's recorded approval; deferred items no longer block `policy --review` or `close`, and `close` appends them to `docs/PENDING.md` (created when missing) in the same transactional close.
+
+`decide` kinds: `retry`, `environment`, `install`, `baseline`, `defer`, `exclude`, `repair`, `replan`, `escalate`, `budget`, `conflict`, `other`. Each entry is sealed and chained to the previous one; the file is archived with the feature.
+
+`stage-plan` lists the untracked files that belong to the feature (its folder, files in folders the repository already has, paths that `plan.md` or `progress.md` names) and the untracked folders and top-level files nothing in the feature accounts for, which stay out of the commit.

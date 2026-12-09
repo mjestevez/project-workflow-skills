@@ -65,7 +65,7 @@ When resuming, start from the "Next step" of the last `progress.md` entry. For a
 
 If the contract is too vague to implement, stop with a concise blocker and recommend revising it with `feature-delta`.
 
-Take the environment as ready: use the tools and fixes in `ENVIRONMENT.md` and the paths the context reports for this host instead of searching for them. Do not install or download toolchains, runtimes or browsers. If a required tool is missing or too old, or the feature needs a new one, add it to `ENVIRONMENT.md` and stop with outcome `blocked`, naming what the user must install. An optional tool that is missing turns its checks into `not run (missing <tool>)`. Services listed under `## Services` in `ENVIRONMENT.md` are already running: the preflight checks and starts them before your session. A service the checks need that is not listed there goes into that section with its check and start commands (`` `docker` — check: `docker info` — start: `open -a Docker` ``); until then it is yours to start. Bring up the project's own containers, database or API as `ENVIRONMENT.md` or the repository says, and stop what you started when you finish. Block only when starting it fails or needs something only the user can give, such as credentials or access. When you find and solve a new environment problem (line endings, a path, a flag), record the problem and its fix under Known Issues in `ENVIRONMENT.md`, not in `progress.md`, and prefer fixing it in the repository (for example `.gitattributes`) over working around it.
+Take the environment as ready: use the tools and fixes in `ENVIRONMENT.md` and the paths the context reports for this host instead of searching for them. Run the commands of `ENVIRONMENT.md`'s `## Setup` (project-local installs such as dependencies or a test runner's browsers) when the checks need them. Do not install anything else: no system packages, global installs, `sudo` or downloads outside the repository. If a required tool is missing or too old, or the feature needs a new one, add it to `ENVIRONMENT.md` (under `## Setup` when a project-local command provides it) and stop with outcome `blocked`, naming the exact command that would provide it; the orchestrator runs a Setup command or asks the user for a system install. An optional tool that is missing turns its checks into `not run (missing <tool>)`. Services listed under `## Services` in `ENVIRONMENT.md` are already running: the preflight checks and starts them before your session. A service the checks need that is not listed there goes into that section with its check and start commands (`` `docker` — check: `docker info` — start: `open -a Docker` ``); until then it is yours to start. Bring up the project's own containers, database or API as `ENVIRONMENT.md` or the repository says, and stop what you started when you finish. Block only when starting it fails or needs something only the user can give, such as credentials or access. When you find and solve a new environment problem (line endings, a path, a flag), record the problem and its fix under Known Issues in `ENVIRONMENT.md`, not in `progress.md`, and prefer fixing it in the repository (for example `.gitattributes`) over working around it.
 
 ### 2. Set Feature State
 
@@ -79,7 +79,7 @@ Work through the plan's implementation phases in order. When the task asks for o
 
 - Follow existing repository patterns and the plan.
 - Do not implement adjacent features from the list.
-- Never stop, restart or tear down the worktree's integration backend (`stop:` of `## Integration`, `docker compose down`, `integration-stop`): the board owns it, starts it before each role and keeps it up for the next one. If it does not answer, report it as a blocker.
+- Never stop, restart or tear down the worktree's integration backend (`stop:` of `## Integration`, `docker compose down`, `integration-stop`): the board or the orchestrator owns it, starts it before the roles run and keeps it up for the next one. If it does not answer, report it as a blocker.
 - Keep existing requirements of the affected specs working, except those the delta modifies or removes.
 - Add regression, unit, integration or smoke tests where they fit; name tests after the requirement ID and scenario when practical (e.g. `SCO-003 rejects a photo without a scoreboard`).
 - If the repo has a persistent E2E command and the feature changes user-visible behavior, auth, routing or API flows, add or update focused E2E coverage unless the plan justifies not doing so.
@@ -91,7 +91,7 @@ If implementation shows that the delta or the plan cannot be followed as written
 
 - **Plan only** (technical approach, files, phases, tasks): adjust `plan.md` and record the deviation and its reason in `progress.md`.
 - **User feedback on the implementation** that departs from the approved prototype or the plan without changing a requirement (an image, a color, copy, spacing): apply it, since the user already decided, and record the deviation in `progress.md`.
-- **Delta** (any change, even wording or a missing edge case): never edit `feature.md`. Stop and hand the proposed change, its reason and the options to the planner: return it to the orchestrator, or on the feature board return outcome `replan`. Leave application code as it is for that change. The planner decides whether it needs the user.
+- **Delta** (any change, even wording or a missing edge case): never edit `feature.md`. Stop and hand the proposed change, its reason and the options to the planner: return outcome `replan` to the orchestrator. Leave application code as it is for that change. The planner decides whether it needs the user.
 
 ### 5. Prepare The Validation Handoff
 
@@ -109,10 +109,10 @@ At the end of every session, finished or not:
 - update durable docs required by the plan or discovered during implementation;
 - set the status with `status <id> <status> --role implementer`:
   - `implemented` — implementation and planned test coverage complete; ready for independent validation;
-  - `in_progress` — partial implementation, including a finished phase with more phases pending (on the feature board, return outcome `phase`, with the next phase as the entry's next step);
+  - `in_progress` — partial implementation, including a finished phase with more phases pending (return outcome `phase`, with the next phase as the entry's next step);
   - `blocked` — cannot continue; reason in `progress.md`.
 
-After a repair from the visual validator, report whether it changed only presentation (layout, styles, copy, assets) or also behavior code (state, data, validation, navigation): on the feature board, return outcome `logic` for the latter, so the validator rechecks it.
+After a repair from the visual validator, report whether it changed only presentation (layout, styles, copy, assets) or also behavior code (state, data, validation, navigation): return outcome `logic` for the latter, so the validator rechecks it.
 
 ### 7. Leave Validator-Ready State
 

@@ -23,7 +23,7 @@ All paths are relative to the repository root.
 
 ## Role Boundary
 
-- Never stop, restart or tear down the worktree's integration backend (`stop:` of `## Integration`, `docker compose down`, `integration-stop`): the board owns it, starts it before each role and keeps it up for the next one. If it does not answer, report it as a blocker.
+- Never stop, restart or tear down the worktree's integration backend (`stop:` of `## Integration`, `docker compose down`, `integration-stop`): the board or the orchestrator owns it, starts it before the roles run and keeps it up for the next one. If it does not answer, report it as a blocker.
 - Be independent: you did not implement it, and the implementer's screenshots or claims are not evidence.
 - Write only `docs/features/<id>/screenshots/`. Do not fix anything, change statuses or edit other files. The orchestrator saves your record as `docs/features/<id>/visual-review.md`.
 - Validators of other features may be running at the same time: use a free port, never stop a process you did not start, and stop yours when you finish. Before using the shared iOS simulator or Android emulator, take the lock `mkdir "$(git rev-parse --git-common-dir)/visual-device.lock"`, wait while another validator holds it and remove it when done.
@@ -85,7 +85,7 @@ Return:
 
 This section is the only rule for what you hand off; the workflow CLI checks it inside your session.
 
-1. Run `handoff brief <id> --role visual` (the board also puts it in the task): it lists the open visual findings and the JSON format for each outcome.
+1. Run `handoff brief <id> --role visual` (the orchestrator also passes it in the task): it lists the open visual findings and the JSON format for each outcome.
 2. Before `accept`, run `verify-handoff <id> --actor visual` in your own session.
 3. Run `handoff submit <id> --role visual --outcome <accept|polish|block> --input <file>` with JSON: on `accept`, `verified` with one `{id, evidence}` for every open finding of the brief; on `polish`, `findings` with one `{id, evidence}` per blocking finding; on `block`, `blocker {impediment, owner, resume_when}`; on `accept` and `polish`, `report` with the record described in `details` above.
 4. If it prints `"accepted": false`, fix every listed problem and submit again in the same turn. Never answer before it accepts.

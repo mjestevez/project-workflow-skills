@@ -4,6 +4,8 @@ Run `policy <id> --review` to obtain the candidate and approval token. It requir
 
 Prepare a temporary JSON input with `validation` containing the accepted record in Markdown. Optionally include `tests` mapping changed requirement IDs to one-line evidence, and `fixed_defects` mapping spec paths to exact Markdown list lines verified as fixed.
 
+Deferred items (`handoff defer`, only with the user's approval) do not block the review or the close: `close` appends each one to `docs/PENDING.md` in the same transactional close, so stage that file with the closure changes. Include them, the manual scenarios and the `known_failures` that `check-evidence` reports in the final handoff.
+
 Closing deletes the review-only artifacts (`prototype/` and `screenshots/`) before archiving, so they never reach the principal branch; `visual-review.md` is archived with `validation.md`.
 
 Run `close <id> --check --approved-revision <revision> --input <file>`, then repeat with `--apply`. On conflict, resolve it before applying. If selection reports `resume_close`, verify the recorded acceptance and visual approval still cover the implementation, then run `close --resume`.
