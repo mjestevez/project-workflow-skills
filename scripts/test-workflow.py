@@ -1173,6 +1173,25 @@ wf.verify_handoff(types.SimpleNamespace(id="example", actor="implementer", parti
 """
 
 
+class EnvironmentKeyTest(unittest.TestCase):
+    def test_key_ignores_the_login_shell(self):
+        # An agent's shell sets SHELL and the board's service does not: both must compute the same key.
+        import importlib.util
+        loader = importlib.util.spec_from_file_location("workflow_key", CLI)
+        workflow = importlib.util.module_from_spec(loader)
+        loader.loader.exec_module(workflow)
+        host = {"present": [{"tool": "python", "path": sys.executable, "version": "3"}]}
+        previous = os.environ.pop("SHELL", None)
+        try:
+            without = workflow.environment_key(host, sys.executable)
+            os.environ["SHELL"] = "/bin/bash"
+            self.assertEqual(workflow.environment_key(host, sys.executable), without)
+        finally:
+            os.environ.pop("SHELL", None)
+            if previous is not None:
+                os.environ["SHELL"] = previous
+
+
 class AttemptsTest(unittest.TestCase):
     def setUp(self):
         temporary = tempfile.TemporaryDirectory()

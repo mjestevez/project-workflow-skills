@@ -2554,9 +2554,10 @@ def executable_identity(path):
 
 
 def environment_key(host, bash):
+    # Not SHELL: the commands run with the resolved bash, and an agent's shell sets SHELL where the board's service
+    # does not, so the board would never accept evidence an agent recorded.
     tools = [(item["tool"], executable_identity(item["path"]), item["version"]) for item in host["present"]]
-    return digest(encoded([sys.platform, os.environ.get("SHELL", ""),
-                           os.environ.get("BASH_ENV", ""), executable_identity(bash), tools]))
+    return digest(encoded([sys.platform, os.environ.get("BASH_ENV", ""), executable_identity(bash), tools]))
 
 
 def gate_outcome(code, output):
