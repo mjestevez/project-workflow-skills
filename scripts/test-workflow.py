@@ -427,7 +427,7 @@ class WorkflowTest(unittest.TestCase):
 
     def plan(self):
         (self.folder / "feature.md").write_text(DELTA, encoding="utf-8")
-        (self.folder / "plan.md").write_text("# Plan\n\n- Screen dump: `scripts/dump.sh`\n- Try: `## Try` web entry\n", encoding="utf-8")
+        (self.folder / "plan.md").write_text("# Plan\n\n- Screen dump: `scripts/dump.sh`\n", encoding="utf-8")
 
     def prototype(self):
         (self.folder / "prototype").mkdir(exist_ok=True)
@@ -696,7 +696,7 @@ class WorkflowTest(unittest.TestCase):
         tasks = "".join(f"- [ ] Task {n}\n" for n in range(7))
         phases = "".join(f"### Phase {n} — Part\n\n- [ ] Task\n\n" for n in range(2, 6))
         (self.folder / "plan.md").write_text(
-            f"# Plan\n\nScreen dump: `scripts/dump.sh`. Try: `## Try` web entry.\n\n## Implementation Phases\n\n### Phase 1 — Backend and web\n\n{tasks}\n{phases}"
+            f"# Plan\n\nScreen dump: `scripts/dump.sh`.\n\n## Implementation Phases\n\n### Phase 1 — Backend and web\n\n{tasks}\n{phases}"
             "## Verification Plan\n\n- `./init.sh`\n", encoding="utf-8")
         warnings = self.run_cli("check-delta", "example")["warnings"]
         self.assertEqual(len(warnings), 2, warnings)
@@ -707,21 +707,41 @@ class WorkflowTest(unittest.TestCase):
         self.plan()
         (self.folder / "plan.md").write_text("# Plan\n\n## Visual Design Impact\n\n- Screens: inicio\n", encoding="utf-8")
         warnings = self.run_cli("check-delta", "example")["warnings"]
+        self.assertEqual(len(warnings), 1, warnings)
         self.assertIn("names no screen dump command", warnings[0])
-        self.assertIn("no way to try it by hand", warnings[1])
-        (self.root / "ENVIRONMENT.md").write_text(
-            "# Environment\n\n- Screen dump: `scripts/dump.sh`\n\n## Try\n\n"
-            "- `web` — run: `npm run dev` — open: `http://localhost:5173`\n- `ios` — run: `scripts/try-ios.sh`\n"
-            "- `incompleto` — sin comando\n", encoding="utf-8")
+        (self.root / "ENVIRONMENT.md").write_text("# Environment\n\n- Screen dump: `scripts/dump.sh`\n", encoding="utf-8")
         self.assertNotIn("warnings", self.run_cli("check-delta", "example"))
-        self.assertEqual(self.run_cli("try", "example"), {"visual": True, "targets": [
-            {"name": "web", "run": "npm run dev", "open": "http://localhost:5173"},
-            {"name": "ios", "run": "scripts/try-ios.sh", "open": None}]})
         (self.root / "ENVIRONMENT.md").unlink()
         items = self.index()
         items[0]["visual"] = False
         self.index(items)
         self.assertNotIn("warnings", self.run_cli("check-delta", "example"))
+
+    def test_captures_builds_one_page_of_the_final_captures_in_the_prototype_order(self):
+        self.prototype()
+        shots = self.folder / "screenshots"
+        shots.mkdir()
+        for name, state, size in (("01-inicio-lleno", "lleno", "default"), ("02-inicio-lleno-stress", "lleno", "stress"),
+                                  ("03-inicio-vacio", "vacio", "default")):
+            (shots / f"{name}.json").write_text(json.dumps({"screen": "inicio", "state": state, "size": size}),
+                                                encoding="utf-8")
+            (shots / f"{name}.png").write_bytes(b"png")
+        (shots / "04-suelta.png").write_bytes(b"png")
+        result = self.run_cli("captures", "example")
+        self.assertEqual(result["captures"], 4)
+        self.assertEqual(result["frames"], ["inicio/vacio", "inicio/lleno", "04-suelta"])
+        page = (shots / "captures.html").read_text(encoding="utf-8")
+        self.assertLess(page.index('src="03-inicio-vacio.png"'), page.index('src="01-inicio-lleno.png"'))
+        self.assertLess(page.index('src="01-inicio-lleno.png"'), page.index('src="02-inicio-lleno-stress.png"'))
+        self.assertIn('data-go="inicio/lleno"', page)
+        for path in shots.glob("*.png"):
+            path.unlink()
+        self.assertEqual(self.run_cli("captures", "example")["captures"], 0)
+        self.assertFalse((shots / "captures.html").exists())
+        items = self.index()
+        items[0]["visual"] = False
+        self.index(items)
+        self.assertEqual(self.run_cli("captures", "example"), {"visual": False})
 
     def test_migrate_lists_pending_versions_applies_and_records(self):
         self.plan()

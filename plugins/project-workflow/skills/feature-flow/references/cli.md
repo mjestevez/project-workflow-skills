@@ -8,7 +8,7 @@
 | `context` | `<id> --role {implementer,validator,prototyper,visual} [--phase N]` | implementer (`--phase` with the phase it implements), validator, prototyper, visual validator; prints the reduced feature documents, the prototype's text outline (implementer, visual validator) and the code map (implementer, validator): changed and anchored files with declaration line ranges, measured from the merge base with `$PROJECT_WORKFLOW_BASE`, `develop`, `main` or `master` |
 | `check-delta` | `<id>` or `--next-id PREFIX` | planner |
 | `check-visual` | `<id> --stage {design,implementation}` | planner, prototyper, visual validator |
-| `try` | `<id>` | orchestrator: the `## Try` entries of `ENVIRONMENT.md` (name, run command, URL to open) for the final review |
+| `captures` | `<id>` | orchestrator, before the final review of a visual feature: builds `screenshots/captures.html`, one page that shows the final captures one frame at a time (screen and state, with a button per size), and returns its path; nothing for a feature that is not visual |
 | `status` | `<id> <status> --role {planner,implementer}` | planner (`specified`), implementer (`in_progress`, `implemented`, `blocked`) |
 | `revision` | `<id> [--confirm DIGEST \| --amend REASON]` | planner; without options it reports the current revision |
 | `log` | `<id> --title TITLE [--input FILE]` | every role that writes `progress.md` |

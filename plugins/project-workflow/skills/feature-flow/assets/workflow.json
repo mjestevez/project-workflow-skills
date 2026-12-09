@@ -118,10 +118,6 @@
         "{id}",
         "--preflight"
       ],
-      "try": [
-        "try",
-        "{id}"
-      ],
       "integration-ensure": [
         "integration-ensure"
       ],
@@ -193,6 +189,10 @@
       ],
       "stage-plan": [
         "stage-plan",
+        "{id}"
+      ],
+      "captures": [
+        "captures",
         "{id}"
       ]
     }
@@ -338,24 +338,6 @@
       ]
     },
     {
-      "id": "reparacion",
-      "label": "Reparación",
-      "kind": "work",
-      "icon": "<path d=\"M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2.4-.6-.6-2.4z\"/>",
-      "branch": {
-        "after": "implementacion",
-        "from": [
-          "validacion",
-          "visual"
-        ],
-        "to": [
-          "validacion",
-          "visual"
-        ],
-        "tone": "repair"
-      }
-    },
-    {
       "id": "validacion",
       "label": "Validación",
       "kind": "work",
@@ -404,7 +386,7 @@
     }
   ],
   "repair": {
-    "node": "reparacion",
+    "node": "implementacion",
     "from": [
       "validacion",
       "visual"
@@ -617,6 +599,10 @@
       },
       {
         "type": "command",
+        "run": "captures"
+      },
+      {
+        "type": "command",
         "run": "revision",
         "expect": {
           "confirmed": true
@@ -645,14 +631,19 @@
         "{folder}/prototype/prototype.html"
       ],
       "folder": "{folder}/prototype"
+    },
+    {
+      "id": "captures",
+      "label": "Capturas",
+      "stages": [
+        "implementation"
+      ],
+      "files": [
+        "{folder}/screenshots/captures.html"
+      ],
+      "folder": "{folder}/screenshots"
     }
   ],
-  "try": {
-    "stages": [
-      "implementation"
-    ],
-    "run": "try"
-  },
   "handoffs": {
     "role": "check-role",
     "admission": "select-flow",

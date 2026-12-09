@@ -10,7 +10,7 @@ The same flow runs on two hosts; only these operations differ.
 |---|---|---|
 | `launch_role` | the host's subagent (Codex, Claude Code or OpenCode), one at a time, waiting for it | the role's native subagent the board defined (`planner`, `prototyper`, `implementer`, `validator`, `visual`), one at a time, in the foreground: never in the background |
 | `ask_user` | the host's question dialog (see the skill's User decisions) | end the turn with `wait: user` |
-| `request_approval` | present the proposal or the final review and ask with the dialog | end the turn with `wait: approval` and the `gate`; the board runs the gate's checks first |
+| `request_approval` | present the proposal or the final review and ask with the dialog; for the final review of a visual feature, run `captures <id>` first and give the page's path | end the turn with `wait: approval` and the `gate`; the board runs the gate's checks first |
 | `record_decision` | `workflow.py decide` | the same |
 | `close` | follow [closing.md](closing.md), then the Git delivery | end the turn with `wait: close` after the implementation approval; the board closes, commits and integrates |
 
