@@ -151,7 +151,7 @@ If paths are provisional because the app is not bootstrapped yet, say so.
 - Design source: `DESIGN.md` / design asset / not applicable
 - Screens or states affected: [list]
 - Prototype: `docs/features/<id>/prototype/prototype.html`, the layout approved with this plan: its notes say what is fixed and what is indicative, and its `data-id`s are the accessibility identifiers (`data-testid` on web) the implementation gives those elements. Write here in full any visual decision the implementation must keep, because the prototype is deleted at close.
-- Visual review: the project's screen dump command and the launch arguments or fixtures that reach each frame of the prototype, so the implementer and the visual validator dump the same screens; the flow recording command and the flows it records (`flow-<name>`).
+- Visual review: the project's screen dump command and the launch arguments or fixtures that reach each frame of the prototype, so the implementer and the visual validator dump the same screens.
 
 If UI is involved, follow `DESIGN.md` and list the feature-specific visual states (empty, loading, error…). If `DESIGN.md` is missing but needed, mark it as a gap instead of letting the implementer invent a style.
 
