@@ -1105,10 +1105,14 @@ class WorkflowTest(unittest.TestCase):
         self.addCleanup(outside.cleanup)
         source = Path(outside.name) / "close.json"
         source.write_text(json.dumps({"validation": (self.folder / "validation.md").read_text(encoding="utf-8")}))
+        # An orchestrator on the board ran policy, which only a session approves: the board's approval closes it.
+        self.run_cli("policy", "example")
         self.commit("Implementation")
-        checked = self.run_cli("close", "example", "--check", "--approved-revision", revision, "--input", str(source))
+        close = ("close", "example", "--approved-revision", revision, "--input", str(source))
+        self.assertIn("changed after final approval", self.run_cli(*close, "--check", fails=True))
+        checked = self.run_cli(*close, "--check", "--board-approved")
         self.assertEqual(checked["pending"], ["functional:EX-VAL-01", "manual:EX-001-deploy"])
-        applied = self.run_cli("close", "example", "--apply", "--approved-revision", revision, "--input", str(source))
+        applied = self.run_cli(*close, "--apply", "--board-approved")
         self.assertEqual((applied["specs"], applied["pending"]), (["docs/specs/example.md"], True))
         pending = (self.root / "docs/PENDING.md").read_text(encoding="utf-8")
         self.assertIn("`example` functional:EX-VAL-01: copy review with marketing (approved: user on the board, "

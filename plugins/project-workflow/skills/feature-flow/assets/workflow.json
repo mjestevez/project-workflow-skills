@@ -81,7 +81,8 @@
         "--approved-revision",
         "{revision}",
         "--input",
-        "{input}"
+        "{input}",
+        "--board-approved"
       ],
       "close-apply": [
         "close",
@@ -90,7 +91,8 @@
         "--approved-revision",
         "{revision}",
         "--input",
-        "{input}"
+        "{input}",
+        "--board-approved"
       ],
       "close-finish": [
         "close",

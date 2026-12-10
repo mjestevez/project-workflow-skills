@@ -1966,7 +1966,8 @@ def prepare_close(args):
     if policy_path.is_file():
         policy = json.loads(policy_path.read_bytes())
         require(not ledger_open(args.id), "Open findings prevent close")
-        require(policy.get("approved") == review_candidate(args.id, entry),
+        # The board records the final approval itself and checks the approved candidate before it closes.
+        require(args.board_approved or policy.get("approved") == review_candidate(args.id, entry),
                 "The candidate or its evidence changed after final approval")
     extra = json.loads(args.input.read_bytes()) if args.input else {}
     require(isinstance(extra, dict), "Expected a JSON object for close")
@@ -3443,6 +3444,7 @@ def cli():
     command.add_argument("id", nargs="?")
     command.add_argument("--approved-revision")
     command.add_argument("--input", type=Path)
+    command.add_argument("--board-approved", action="store_true")
     mode = command.add_mutually_exclusive_group(required=True)
     for option in ("check", "apply", "resume", "finish"):
         mode.add_argument(f"--{option}", action="store_true")

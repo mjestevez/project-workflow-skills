@@ -26,7 +26,7 @@
 | `integration-stop` | — | board only (`WORKFLOW_BOARD_ENV_OWNER=1`, refused otherwise), from a worktree it removes: runs the `stop:` command of each `## Integration` item |
 | `check-index` | `[--candidate FILE] [--folders] [--dependents ID]` | feature-propose |
 | `scaffold` | `{feature,harness} [id] [--input FILE] [--agents FILE] [--summary TEXT] [--language {en,es}] [--init FILE] [--pre-bootstrap]` | harness-starter, feature-propose |
-| `close` | `[id] (--check \| --apply \| --resume \| --finish) [--approved-revision R] [--input FILE]` | orchestrator |
+| `close` | `[id] (--check \| --apply \| --resume \| --finish) [--approved-revision R] [--input FILE] [--board-approved]` | orchestrator |
 | `migrate` | `[--apply \| --record] [--from VERSION]` | workflow-migrate |
 
 - `log --input` takes a file path, not the text. Omit it and pass the body on stdin with a heredoc: `workflow.py log <id> --title "..." <<'EOF'`.
@@ -45,6 +45,8 @@ Gate and handoff evidence identify the Bash executable and the project tools res
 `gate` outcomes: `pass`, `fail`, `baseline`, `environment` (a missing tool or PATH: fix the host), `timeout` (rerun with a longer `--timeout`) and `missing`. Only `pass` and `baseline` are recorded. With `--baseline [COMMIT]` (default: the merge base with the principal branch), a failing standard gate runs `init.sh` again at that commit in a temporary worktree and passes as `baseline` when every failing test it names also fails there; it lists them in `known_failures`, and otherwise the new ones in `new_failures`. Failing tests are identified by name in pytest, Go, Gradle/JUnit, Vitest/Jest and Playwright output; a failure the output does not name is never explained by the baseline. `verify-handoff` always applies it, records `known_failures` in its evidence, and `check-evidence` reports them with the deferred items and the manual scenarios for the final review. The static gate has no baseline.
 
 `verification-plan.json` scenarios with `"mode": "manual"` have no `command`: the user checks them in the final review, or they are deferred. `handoff defer <id> --item functional:ID|visual:ID|manual:SCENARIO --approval "<who, when>" --reason "<what is pending>"` marks an open finding or a manual scenario `deferred` only with the user's recorded approval; deferred items no longer block `policy --review` or `close`, and `close` appends them to `docs/PENDING.md` (created when missing) in the same transactional close.
+
+With `workflow-policy.json` in the feature folder, `close` needs the final approval `policy --approve` recorded for the current candidate. The board's close passes `--board-approved` instead: the board records that approval and checks the approved candidate itself.
 
 `decide` kinds: `retry`, `environment`, `install`, `baseline`, `defer`, `exclude`, `repair`, `replan`, `escalate`, `budget`, `conflict`, `other`. Each entry is sealed and chained to the previous one; the file is archived with the feature.
 
