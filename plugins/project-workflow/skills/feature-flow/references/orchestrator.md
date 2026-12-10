@@ -44,7 +44,7 @@ Run `select flow <id>` (or read `brief`) and follow `next`. Before the first rol
 
 **Static gate.** Before a validator, run `gate <id> --static`. When it fails, send its details to a new `implementer` to fix without changing the agreed behavior; after two such fixes, ask the user.
 
-**Base moved** (event `base_moved`). The board updated the branch: validate the new candidate independently with a fresh `validator` (and a new visual review for a visual feature), then request the implementation approval again.
+**Base moved** (event `base_moved`). The board updated the branch: validate the new candidate independently with a fresh `validator` (and a new visual review for a visual feature), then request the implementation approval again: the user already gave it, so the board closes the item itself once its checks pass, without the final review.
 
 ## Checks
 
