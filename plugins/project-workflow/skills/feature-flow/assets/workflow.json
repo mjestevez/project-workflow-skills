@@ -1,5 +1,5 @@
 {
-  "contract": 9,
+  "contract": 10,
   "autonomy": {
     "default": "manual",
     "modes": {
@@ -304,13 +304,7 @@
       "kind": "work",
       "icon": "<rect x=\"3\" y=\"4\" width=\"18\" height=\"14\" rx=\"2\"/><path d=\"M3 9h18M8 21h8\"/>",
       "branch": {
-        "after": "delta",
-        "from": [
-          "delta"
-        ],
-        "to": [
-          "plan"
-        ]
+        "after": "delta"
       }
     },
     {
@@ -354,13 +348,7 @@
       "kind": "work",
       "icon": "<circle cx=\"12\" cy=\"12\" r=\"3\"/><path d=\"M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z\"/>",
       "branch": {
-        "after": "validacion",
-        "from": [
-          "validacion"
-        ],
-        "to": [
-          "revision"
-        ]
+        "after": "validacion"
       }
     },
     {
@@ -387,13 +375,74 @@
       ]
     }
   ],
+  "edges": [
+    {
+      "from": "propuesta",
+      "to": "delta",
+      "kind": "next"
+    },
+    {
+      "from": "delta",
+      "to": "prototipo",
+      "kind": "optional"
+    },
+    {
+      "from": "prototipo",
+      "to": "plan",
+      "kind": "optional"
+    },
+    {
+      "from": "delta",
+      "to": "plan",
+      "kind": "next"
+    },
+    {
+      "from": "plan",
+      "to": "aprobacion",
+      "kind": "next"
+    },
+    {
+      "from": "aprobacion",
+      "to": "implementacion",
+      "kind": "next"
+    },
+    {
+      "from": "implementacion",
+      "to": "validacion",
+      "kind": "next"
+    },
+    {
+      "from": "validacion",
+      "to": "visual",
+      "kind": "optional"
+    },
+    {
+      "from": "visual",
+      "to": "revision",
+      "kind": "optional"
+    },
+    {
+      "from": "validacion",
+      "to": "revision",
+      "kind": "next"
+    },
+    {
+      "from": "revision",
+      "to": "cierre",
+      "kind": "next"
+    },
+    {
+      "from": "validacion",
+      "to": "implementacion",
+      "kind": "repair"
+    },
+    {
+      "from": "visual",
+      "to": "implementacion",
+      "kind": "repair"
+    }
+  ],
   "repair": {
-    "node": "implementacion",
-    "from": [
-      "validacion",
-      "visual"
-    ],
-    "to": "implementacion",
     "reason": "Reparación {count}: los validadores pidieron cambios"
   },
   "models": {
