@@ -9,6 +9,7 @@ The same flow runs on two hosts; only these operations differ.
 | Port | In session | On the board |
 |---|---|---|
 | `launch_role` | the host's subagent (Codex, Claude Code or OpenCode), one at a time, waiting for it | the role's native subagent the board defined (`planner`, `prototyper`, `implementer`, `validator`, `visual`), one at a time, in the foreground: never in the background |
+| `place_step` | nothing | before each `launch_role` and whenever the work moves to another step, run the `activity … --step` command the board gives with the node of that step (the planner's `delta` or `plan`, the validator's, a repair's return to implementation): the board shows the item there, and a launch keeps it there |
 | `ask_user` | the host's question dialog (see the skill's User decisions) | end the turn with `wait: user` |
 | `request_approval` | present the proposal or the final review and ask with the dialog; for the final review of a visual feature, run `captures <id>` first and give the page's path | end the turn with `wait: approval` and the `gate`; the board runs the gate's checks first |
 | `record_decision` | `workflow.py decide` | the same |
