@@ -517,6 +517,7 @@
       "label": "Planner",
       "avatar": "planner",
       "node": "delta",
+      "then": "plan",
       "deny_read": [
         "*.png",
         "*.jpg",
