@@ -856,7 +856,24 @@ def next_step(entry):
 
 
 def changed(*paths):
-    return git("status", "--porcelain", "--", *[path.as_posix() for path in paths])
+    """The paths changed since the last commit. During a merge of the principal branch, a path that matches the
+    merged commit came from it and does not count."""
+    names = [path.as_posix() for path in paths]
+    status = git("status", "--porcelain", "--", *names)
+    if not status or not merging():
+        return status
+    untracked = set(git("ls-files", "--others", "--exclude-standard", "--", *names).splitlines())
+    ours, theirs = ({*git("diff", "--name-only", "--no-renames", commit, "--", *names).splitlines(), *untracked}
+                    for commit in ("HEAD", "MERGE_HEAD"))
+    return "\n".join(sorted(ours & theirs))
+
+
+def merging():
+    try:
+        git("rev-parse", "-q", "--verify", "MERGE_HEAD")
+    except subprocess.CalledProcessError:
+        return False
+    return True
 
 
 def check_role(args):

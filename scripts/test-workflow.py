@@ -55,6 +55,32 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
 
+    def test_specs_brought_by_a_merge_of_the_principal_branch_are_not_an_edit(self):
+        def git(*args):
+            subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
+        git("checkout", "-qb", "feature")
+        (self.root / "app.txt").write_text("feature\n", encoding="utf-8")
+        git("add", ".")
+        git("commit", "-qm", "Feature")
+        git("checkout", "-q", "-")
+        (self.root / "app.txt").write_text("base\n", encoding="utf-8")
+        (self.root / "docs/specs/other.md").write_text("# Other\n", encoding="utf-8")
+        git("add", ".")
+        git("commit", "-qm", "Close other")
+        git("checkout", "-q", "feature")
+        self.assertNotEqual(subprocess.run(["git", "merge", "--no-edit", "-"], cwd=self.root,
+                                           capture_output=True).returncode, 0)
+        (self.root / "app.txt").write_text("both\n", encoding="utf-8")
+        git("add", "app.txt")
+        self.run_cli("check-role", "example", "--role", "planner", "--outcome", "block")
+        (self.root / "docs/specs/other.md").write_text("# Edited\n", encoding="utf-8")
+        self.assertIn("only the close", self.run_cli("check-role", "example", "--role", "planner", "--outcome",
+                                                     "block", fails=True))
+        (self.root / "docs/specs/other.md").write_text("# Other\n", encoding="utf-8")
+        (self.root / "docs/specs/mine.md").write_text("# Mine\n", encoding="utf-8")
+        self.assertIn("only the close", self.run_cli("check-role", "example", "--role", "planner", "--outcome",
+                                                     "block", fails=True))
+
     def test_gate_preflight_reports_missing_project_tools(self):
         env = {**os.environ, "PROJECT_WORKFLOW_REQUIRED_TOOLS": "missing-project-workflow-test-tool"}
         result = self.run_cli("gate", "example", "--preflight", env=env)
