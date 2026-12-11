@@ -33,7 +33,7 @@ Run `select flow <id>` (or read `brief`) and follow `next`. Before the first rol
 
 1. **Delta** — `planner`: write only the delta part of `feature.md` (delta, client summary, acceptance criteria; `## Visual states` for a visual feature), no `plan.md` yet.
 2. **Prototype** (visual feature) — `prototyper`: the interactive prototype of only the screens and states the delta adds or changes, in `prototype/`.
-3. **Plan** — a new `planner` subagent: `plan.md` from the delta and the prototype, status `specified`, `verification-plan.json` with the runnable risk scenarios (and `mode: manual` rows for what only a person can check), and the visual dump command.
+3. **Plan** — a new `planner` subagent: `plan.md` from the delta and the prototype, status `specified`, `verification-plan.json` with the runnable risk scenarios (`mode: gate` rows for those the gate's tests already prove, and `mode: manual` rows for what only a person can check), and the visual dump command.
 4. **Proposal approval** — `request_approval` with gate `design`: the client summary, the plan decisions and the prototype. Feedback goes back through steps 1-3, each updating only what it changes. In session record the approval with `revision --confirm` before implementing.
 5. **Implementation** — `implementer`, one phase of `plan.md` per launch: it returns `phase` while phases remain and `implemented` after the last. Pass it the `handoff brief` output. A `replan` goes to the planner (see Delta changes).
 6. **Validation** — a fresh `validator`; for a visual feature, after its accept, a fresh `visual` validator. Pass each the `handoff brief` output and the task baseline commit.

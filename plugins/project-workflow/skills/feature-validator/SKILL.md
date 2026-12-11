@@ -66,7 +66,7 @@ The gate's test suite covers the untouched requirements that have tests. Beyond 
 
 ### 4. Mergeability
 
-Run `check-delta <id>` for an open feature and include its `revision` in the acceptance record. Run `check-tests <id>`: a test the feature added without a requirement ID or `TECH`, or a requirement the delta adds or modifies with no test that names it, is a Medium finding; a new test that repeats one that already names the same requirement and scenario in another layer is a Low finding. Implementation must not have edited `docs/specs/`. For an archived feature, review the merged spec and archive directly.
+Run `check-delta <id>` for an open feature and include its `revision` in the acceptance record. For a `gate` scenario of `verification-plan.json`, read the tests it names: they must assert the scenario's expected result, or the scenario is a Medium finding. Run `check-tests <id>`: a test the feature added without a requirement ID or `TECH`, or a requirement the delta adds or modifies with no test that names it, is a Medium finding; a new test that repeats one that already names the same requirement and scenario in another layer is a Low finding. Implementation must not have edited `docs/specs/`. For an archived feature, review the merged spec and archive directly.
 
 ### 5. Quality, scoped to the diff
 

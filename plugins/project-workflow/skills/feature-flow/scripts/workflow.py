@@ -554,6 +554,31 @@ def added_lines(base):
     return added
 
 
+def project_tests():
+    """Every test the project's test files declare, as (file, line, name)."""
+    for name in git("ls-files", "--cached", "--others", "--exclude-standard").splitlines():
+        if not TEST_PATH.search(name) or name.startswith(SPECS.as_posix() + "/"):
+            continue
+        path = Path(name)
+        if path.is_file() and not path.is_symlink():
+            for line, title in test_declarations(path):
+                yield name, line, title
+
+
+def matching_tests(reference, declared):
+    """The declared tests a reference names: a test file's stem, a suite or class the file declares, a requirement
+    ID, or part of a test's name."""
+    requirement = re.fullmatch(REQUIREMENT, reference)
+    prefix = {reference.rsplit("-", 1)[0]} if requirement else set()
+    suite = re.compile(r"\b(?:(?:class|struct|object|enum|extension)\s+|describe(?:\.\w+)?\s*\(\s*['\"`])"
+                       + re.escape(reference) + r"\b")
+    files = {name for name, _, _ in declared if suite.search(read_text(Path(name)) or "")} \
+        if re.fullmatch(r"\w+", reference) else set()
+    return [f"{name}:{line}" for name, line, title in declared
+            if Path(name).stem == reference or name in files or reference in title
+            or (prefix and reference in test_ids(title, prefix))]
+
+
 def check_tests(args):
     """Tests without a requirement ID, IDs no spec has and requirements no test names: the whole project, or the
     tests a feature added and the requirements its delta adds or modifies (exit 2 when that feature fails)."""
@@ -575,19 +600,12 @@ def check_tests(args):
         added = added_lines(map_base())
     prefixes = {req.rsplit("-", 1)[0] for req in requirements}
     tests, covered = [], {}
-    for name in git("ls-files", "--cached", "--others", "--exclude-standard").splitlines():
-        if not TEST_PATH.search(name) or name.startswith(SPECS.as_posix() + "/"):
-            continue
-        path = Path(name)
-        if not path.is_file() or path.is_symlink():
-            continue
-        for line, title in test_declarations(path):
-            ids = test_ids(title, prefixes)
-            for req in ids:
-                covered.setdefault(req, []).append(f"{name}:{line}")
-            if added is None or (name in added and (added[name] is None or line in added[name])):
-                tests.append({"file": name, "line": line, "name": title, "ids": ids,
-                              "tech": bool(TEST_TECH.search(title))})
+    for name, line, title in project_tests():
+        ids = test_ids(title, prefixes)
+        for req in ids:
+            covered.setdefault(req, []).append(f"{name}:{line}")
+        if added is None or (name in added and (added[name] is None or line in added[name])):
+            tests.append({"file": name, "line": line, "name": title, "ids": ids, "tech": bool(TEST_TECH.search(title))})
     unnamed = [test for test in tests if not test["ids"] and not test["tech"]]
     unknown = sorted(f"{test['file']}:{test['line']} cites {req}" for test in tests for req in test["ids"]
                      if req not in requirements)
@@ -2875,16 +2893,25 @@ def verification_plan(folder, entry):
     plan = json.loads(text)
     require(isinstance(plan, dict) and isinstance(plan.get("scenarios"), list) and plan["scenarios"],
             f"{source}: provide the executable risk scenarios")
-    seen = set()
+    seen, declared = set(), None
     for row in plan["scenarios"]:
         # A manual scenario (`mode: manual`) has no command: the user checks it in the final review, or it is
-        # deferred with the user's approval (`handoff defer`). Every other scenario runs its command.
-        manual = isinstance(row, dict) and row.get("mode") == "manual"
-        require(isinstance(row, dict) and all(isinstance(row.get(key), str) and row[key].strip()
-                for key in ("id", "entry", "data", "expected", "environment", *(() if manual else ("command",)))),
+        # deferred with the user's approval (`handoff defer`). A gate scenario (`mode: gate`) names in `tests` the
+        # tests of the standard gate that prove it, so it is not run a second time. Every other one runs its command.
+        mode = row.get("mode", "command") if isinstance(row, dict) else None
+        require(mode in ("command", "manual", "gate"), f"{source}: mode is command, manual or gate")
+        require(all(isinstance(row.get(key), str) and row[key].strip()
+                for key in ("id", "entry", "data", "expected", "environment", *(("command",) if mode == "command" else ()))),
                 f"{source}: each scenario needs id, entry, data, expected, environment and a command, "
-                "unless its mode is manual")
-        require(row.get("mode", "command") in ("command", "manual"), f"{source}: mode is command or manual")
+                "unless its mode is manual or gate")
+        if mode == "gate":
+            tests = row.get("tests")
+            require(isinstance(tests, list) and tests and all(isinstance(test, str) and test.strip() for test in tests)
+                    and "command" not in row, f"{source}: gate scenario {row['id']} names its gate tests in `tests` "
+                    "and has no command")
+            declared = list(project_tests()) if declared is None else declared
+            unknown = [test for test in tests if not matching_tests(test, declared)]
+            require(not unknown, f"{source}: gate scenario {row['id']} names tests no test file declares: {unknown}")
         require(row["id"] not in seen, f"{source}: duplicate scenario {row['id']}")
         seen.add(row["id"])
     delta = read_text(safe_path(folder / "feature.md")) or ""
@@ -2911,8 +2938,8 @@ def verification_input(ident, actor, partial, live=True):
     inputs = {"tree": code_tree(), "environment_key": environment_key(host, executable),
               "revision": review_delta(ident)[1], "plan": digest(encoded(plan)), "partial": partial,
               "prototype": path_hash(folder / "prototype/prototype.html")}
-    commands = [] if partial or actor == "visual" else [(row["id"], row["command"]) for row in plan["scenarios"]
-                                                         if row.get("mode") != "manual"]
+    commands = [] if partial or actor == "visual" else [(row["id"], row.get("command") or row["tests"])
+                                                         for row in plan["scenarios"] if row.get("mode") != "manual"]
     # The screen dump is the visual validator's tool: on a simulator it costs minutes, so it runs once per review
     # round in its verification and never in the implementer's or the validator's.
     dumping = not partial and visual_workflow(entry) and actor == "visual"
@@ -3148,6 +3175,13 @@ def run_verification(args):
     results = {}
 
     def run(name, command):
+        if isinstance(command, list):
+            # A gate scenario passes with the standard gate, unless one of its tests is a failure the baseline
+            # explained: the gate passed, but that test did not.
+            failing = [failure for failure in known if any(test in failure for test in command)]
+            require(not failing, f"{name}: its gate tests fail (also at the baseline): {', '.join(failing)}")
+            results[name] = 0
+            return
         if name == "screen dump":
             for path in (folder / "screenshots").glob("*.json"):
                 safe_path(path).unlink()

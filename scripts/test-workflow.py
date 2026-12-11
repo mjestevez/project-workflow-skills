@@ -962,6 +962,25 @@ class WorkflowTest(unittest.TestCase):
                       self.run_cli("verify-handoff", "example", "--actor", "visual", fails=True))
         self.assertEqual((self.root / "dump-runs.txt").read_text(encoding="utf-8"), "run\n")
 
+    def test_a_gate_scenario_passes_with_the_gate_without_running_again(self):
+        self.handoff_ready()
+        tests = self.root / "tests/test_run.py"
+        tests.parent.mkdir()
+        tests.write_text("def test_EX_001_runs():\n    pass\n\nclass RunSuite:\n    def test_again(self):\n        pass\n",
+                         encoding="utf-8")
+        path = self.folder / "verification-plan.json"
+        plan = json.loads(path.read_text(encoding="utf-8"))
+        row = {"id": "EX-001-gate", "entry": "run", "data": "none", "expected": "runs", "environment": "any",
+               "mode": "gate", "tests": ["EX-001", "test_run", "RunSuite"]}
+        verify = ("verify-handoff", "example", "--actor", "validator")
+        for broken, message in ((dict(row, tests=["EX-404"]), "no test file declares: ['EX-404']"),
+                                (dict(row, command="true"), "has no command"), (dict(row, mode="other"), "mode is")):
+            path.write_text(json.dumps(dict(plan, scenarios=plan["scenarios"] + [broken])), encoding="utf-8")
+            self.assertIn(message, self.run_cli(*verify, fails=True))
+        path.write_text(json.dumps(dict(plan, scenarios=plan["scenarios"] + [row])), encoding="utf-8")
+        result = self.run_cli(*verify)
+        self.assertEqual(result["results"], {"EX-001-run": 0, "EX-001-gate": 0})
+
     def handoff_ready(self):
         """A non-visual implemented feature with one passing scenario; returns the verify-handoff call."""
         self.plan()

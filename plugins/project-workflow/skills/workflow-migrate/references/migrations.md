@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.25.0
+
+- Released: 2026-12-11
+- Changes: a scenario of `verification-plan.json` proved by tests the standard gate already runs sets `"mode": "gate"` and names them in `tests` instead of a `command`; it passes with the gate without running them again. The planner no longer writes commands that rerun part of the gate's suite.
+- Automatic: none
+- Steps: none (existing plans keep their commands; the planner uses `gate` in new plans)
+- Ask: none
+
 ## 0.24.1
 
 - Released: 2026-12-11
