@@ -947,6 +947,21 @@ class WorkflowTest(unittest.TestCase):
                          "- Pruebas: lentas.\n")
         self.assertEqual((self.root / "docs/specs/README.md").read_text(encoding="utf-8"), "- Tests: kept\n")
 
+    def test_only_the_visual_validator_runs_the_screen_dump(self):
+        self.handoff_ready()
+        entries = self.index()
+        entries[0]["visual"] = True
+        self.index(entries)
+        plan = json.loads((self.folder / "verification-plan.json").read_text(encoding="utf-8"))
+        plan["dump"] = "echo run >> dump-runs.txt; exit 3"
+        (self.folder / "verification-plan.json").write_text(json.dumps(plan), encoding="utf-8")
+        self.assertNotIn("screen dump", self.run_cli("verify-handoff", "example", "--actor", "implementer")["results"])
+        self.assertNotIn("screen dump", self.run_cli("verify-handoff", "example", "--actor", "validator")["results"])
+        self.assertFalse((self.root / "dump-runs.txt").exists())
+        self.assertIn("screen dump exited with 3",
+                      self.run_cli("verify-handoff", "example", "--actor", "visual", fails=True))
+        self.assertEqual((self.root / "dump-runs.txt").read_text(encoding="utf-8"), "run\n")
+
     def handoff_ready(self):
         """A non-visual implemented feature with one passing scenario; returns the verify-handoff call."""
         self.plan()

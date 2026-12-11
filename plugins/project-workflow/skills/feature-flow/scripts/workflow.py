@@ -2913,7 +2913,9 @@ def verification_input(ident, actor, partial, live=True):
               "prototype": path_hash(folder / "prototype/prototype.html")}
     commands = [] if partial or actor == "visual" else [(row["id"], row["command"]) for row in plan["scenarios"]
                                                          if row.get("mode") != "manual"]
-    dumping = not partial and visual_workflow(entry) and actor != "validator"
+    # The screen dump is the visual validator's tool: on a simulator it costs minutes, so it runs once per review
+    # round in its verification and never in the implementer's or the validator's.
+    dumping = not partial and visual_workflow(entry) and actor == "visual"
     if dumping:
         commands.append(("screen dump", plan["dump"]))
     return folder, inputs, executable, commands, dumping

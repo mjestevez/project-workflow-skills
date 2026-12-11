@@ -10,6 +10,16 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.24.1
+
+- Released: 2026-12-11
+- Changes: the screen dump is the visual validator's tool: only `verify-handoff --actor visual` runs it, once per review round; the implementer's verification no longer does, and the implementer runs it only for the frames it changed. The dump stays out of the test suite, the gate and the scenarios of `verification-plan.json`.
+- Automatic: none
+- Steps:
+  - Project: if `init.sh` or the default test command runs the screen dump (a UI test that only dumps screens), move it to its own command or scheme and name it under `## Screen dumps` in `ENVIRONMENT.md`; done when the gate runs no dump.
+  - Features: none
+- Ask: none
+
 ## 0.24.0
 
 - Released: 2026-12-11
