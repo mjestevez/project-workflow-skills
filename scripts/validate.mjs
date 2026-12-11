@@ -16,7 +16,7 @@ assert.deepEqual(
   catalog.plugins.map(entry => [entry.name, entry.source.path]).sort(),
 );
 const inventories = {
-  'project-workflow': ['build-brief', 'feature-delta', 'feature-flow', 'feature-implementer', 'feature-propose', 'feature-prototyper', 'feature-validator', 'feature-visual-validator', 'harness-starter', 'spec-baseline', 'workflow-migrate'],
+  'project-workflow': ['build-brief', 'feature-delta', 'feature-flow', 'feature-implementer', 'feature-propose', 'feature-prototyper', 'feature-validator', 'feature-visual-validator', 'harness-starter', 'spec-baseline', 'test-prune', 'workflow-migrate'],
   'project-standards': ['work-standards'],
 };
 assert.deepEqual(catalog.plugins.map(entry => entry.name).sort(), Object.keys(inventories).sort());

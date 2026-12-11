@@ -1,0 +1,4 @@
+interface:
+  display_name: "Test Prune"
+  short_description: "Find the tests that check the same requirement twice and drop them with the user's approval"
+  default_prompt: "Use $test-prune to review this project's tests for redundancy, one functional area at a time."

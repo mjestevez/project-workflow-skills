@@ -10,6 +10,16 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.24.0
+
+- Released: 2026-12-11
+- Changes: every test starts its name with the requirement ID it verifies (`BEB-001 rejects an empty name`, `testBEB_001…` in an identifier), or `TECH` when it verifies none; specs no longer carry a `Tests`/`Pruebas` line and the close no longer takes `tests`. New `check-tests [<id>] [--list]`: the implementer and the validator run it per feature; without an ID it measures the whole project. New skill `test-prune` to review the tests that repeat a requirement and scenario.
+- Automatic: `spec-tests-lines` (drops the `Tests`/`Pruebas` lines of the specs' requirements; a spec without them is already done)
+- Steps:
+  - Project: rename the existing tests so each starts with its requirement ID, one functional area (spec) per commit. Run `check-tests` first: `unnamed_by_file` lists what is left and `untested` the requirements no test names yet; the step is done when `unnamed_by_file` is empty. Take the link between a requirement and its tests from the `Tests`/`Pruebas` lines the automatic step removed (`git show HEAD:docs/specs/<area>.md` before the migration commit), from the test's code and from the spec's scenarios. Change only the test's name or title (and its `@DisplayName`), never its body or what it asserts. A test that checks no requirement gets `TECH`; one that seems to check behavior no requirement describes keeps `TECH` and is listed in the output summary as a possible missing requirement, for the user to decide. Do not add, delete or merge tests here: redundancy is `test-prune`'s job. Run the project's test command after each area, as renaming can break a filter or a snapshot keyed by name.
+  - Features: none (their tests follow the new rule from the next implementer session; `check-tests <id>` reports only the tests they add).
+- Ask: none
+
 ## 0.23.0
 
 - Released: 2026-12-11

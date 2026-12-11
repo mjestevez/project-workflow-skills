@@ -1,3 +1,4 @@
+import importlib.util
 import json
 import os
 import re
@@ -46,9 +47,12 @@ class WorkflowTest(unittest.TestCase):
             return json.loads(path.read_text(encoding="utf-8"))
         path.write_text(json.dumps(items, indent=2) + "\n", encoding="utf-8")
 
-    def run_cli(self, *args, stdin=None, fails=False, env=None):
+    def run_cli(self, *args, stdin=None, fails=False, env=None, rejected=False):
         result = subprocess.run([sys.executable, str(CLI), "--root", str(self.root), *args],
                                 capture_output=True, encoding="utf-8", input=stdin, env=env)
+        if rejected:
+            self.assertEqual(result.returncode, 2, result.stderr)
+            return json.loads(result.stderr)["problems"]
         if fails:
             self.assertEqual(result.returncode, 1, result.stdout)
             return json.loads(result.stderr)["error"]
@@ -802,7 +806,7 @@ class WorkflowTest(unittest.TestCase):
         applied = self.run_cli("migrate", "--apply", "--from", "0.2.0")["applied"]
         self.assertEqual(applied, ["init-start-command", "validation-verdict-line",
                                    "agents-one-feature-per-checkout", "environment-skeleton", "environment-tool-fields",
-                                   "environment-setup-section"])
+                                   "environment-setup-section", "spec-tests-lines"])
         environment = (self.root / "ENVIRONMENT.md").read_text(encoding="utf-8")
         self.assertEqual(environment.count("## Setup"), 1)
         self.assertLess(environment.index("## Setup"), environment.index("## Services"))
@@ -864,14 +868,12 @@ class WorkflowTest(unittest.TestCase):
         workflow = importlib.util.module_from_spec(loader)
         loader.loader.exec_module(workflow)
         changes = workflow.parse_delta((self.folder / "feature.md").read_text(encoding="utf-8"))["docs/specs/example.md"][2]
-        merged = workflow.render_spec("docs/specs/example.md", spec, None, None, changes, "example",
-                                      {"EX-001": "`RunTests`, `StopTests`"}, [], "2026-12-01")
+        merged = workflow.render_spec("docs/specs/example.md", spec, None, None, changes, "example", [], "2026-12-01")
         requirement = merged.split("## Requirements")[1].split("## History")[0].strip()
         self.assertEqual(requirement, "### EX-001 — Example behavior, faster\n\nThe system runs.\n\n"
                          "- **Scenario: Run**\n  - Given a user\n  - When they start\n  - Then the system runs\n"
                          "- **Scenario: Stop**\n  - Given a run\n  - When they stop\n  - Then it stops at once\n"
-                         "- **Scenario: Restart**\n  - Given a stopped run\n  - When they start\n  - Then it runs again\n"
-                         "- Tests: `RunTests`, `StopTests`")
+                         "- **Scenario: Restart**\n  - Given a stopped run\n  - When they start\n  - Then it runs again")
         self.assertIn("| 2026-12-01 | example | ~EX-001 |", merged)
         # A new statement replaces the old one; a removal must name a scenario the requirement has.
         delta("The system runs and reports.\n\n- Removed scenario: Jump\n- Unchanged scenarios: Run; Stop; Pause\n")
@@ -882,8 +884,68 @@ class WorkflowTest(unittest.TestCase):
         delta("The system runs and reports.\n\n- Unchanged scenarios: Run; Stop; Pause\n")
         self.run_cli("check-delta", "example")
         changes = workflow.parse_delta((self.folder / "feature.md").read_text(encoding="utf-8"))["docs/specs/example.md"][2]
-        self.assertTrue(workflow.render_spec("docs/specs/example.md", spec, None, None, changes, "example", {}, [],
+        self.assertTrue(workflow.render_spec("docs/specs/example.md", spec, None, None, changes, "example", [],
                                              "2026-12-01").count("The system runs and reports.\n\n- **Scenario: Run**"))
+
+    def test_check_tests_finds_tests_without_a_requirement_id_and_requirements_without_tests(self):
+        (self.root / "docs/specs/example.md").write_text(
+            "# Example\n\n- Prefix: `EX`\n- Status: active\n\n## Requirements\n\n### EX-001 — Run\n\nIt runs.\n\n"
+            "### EX-002 — Stop\n\nIt stops.\n\n## History\n\n| Date | Source | Change |\n|---|---|---|\n",
+            encoding="utf-8")
+        for name, text in {
+                "web/e2e/run.spec.ts": "test('EX-001 runs', async () => {})\ntest.describe('group', () => {\n"
+                                       "  test.skip('loads the page', async () => {})\n})\nit(\"TECH boots\", () => {})\n",
+                "backend/src/test/RunTests.kt": "class RunTests {\n    @Test\n    fun `EX-009 runs twice`() {}\n"
+                                                "    @Test fun plain() {}\n    @Test\n    @DisplayName(\"EX-001 runs\")\n"
+                                                "    fun runs() {}\n    fun helper() {}\n}\n",
+                "App/AppTests/RunTests.swift": "@Test(\"EX-001 starts in ISO-8601\") func starts() {}\n"
+                                               "final class Old: XCTestCase {\n    func testEX_001Runs() {}\n}\n",
+                "tools/test_run.py": "def test_ex_002():\n    pass\n"}.items():
+            (self.root / name).parent.mkdir(parents=True, exist_ok=True)
+            (self.root / name).write_text(text, encoding="utf-8")
+        subprocess.run(["git", "add", "."], cwd=self.root, check=True)
+        subprocess.run(["git", "commit", "-qm", "Tests"], cwd=self.root, check=True)
+        result = self.run_cli("check-tests", "--list")
+        self.assertEqual((result["tests"], result["named"], result["untested"]), (9, 6, ["EX-002"]))
+        self.assertEqual(result["unknown"], ["backend/src/test/RunTests.kt:2 cites EX-009"])
+        self.assertEqual(result["unnamed_by_file"], {"web/e2e/run.spec.ts": 1, "backend/src/test/RunTests.kt": 1,
+                                                     "tools/test_run.py": 1})
+        self.assertIn({"file": "backend/src/test/RunTests.kt", "line": 5, "name": "EX-001 runs runs", "ids": ["EX-001"]},
+                      result["list"])
+        # A feature answers only for the tests it added and the requirements its delta adds or modifies.
+        subprocess.run(["git", "checkout", "-qb", "feature"], cwd=self.root, check=True)
+        (self.folder / "feature.md").write_text(DELTA.replace("New spec: `docs/specs/example.md`", "`docs/specs/example.md`")
+                                                .replace("- Prefix: `EX`\n- Purpose: Example spec.\n\n", "")
+                                                .replace("EX-001", "EX-003"), encoding="utf-8")
+        self.run_cli("check-delta", "example")
+        problems = self.run_cli("check-tests", "example", rejected=True)
+        self.assertEqual(problems, ["EX-003 has no test that names it"])
+        with (self.root / "web/e2e/run.spec.ts").open("a", encoding="utf-8") as tests:
+            tests.write("test('EX-003 runs again', async () => {})\ntest('stops', async () => {})\n")
+        problems = self.run_cli("check-tests", "example", rejected=True)
+        self.assertEqual(problems, ["web/e2e/run.spec.ts:7 stops names no requirement ID and is not TECH"])
+        (self.root / "web/e2e/run.spec.ts").write_text(
+            (self.root / "web/e2e/run.spec.ts").read_text(encoding="utf-8").replace("'stops'", "'EX-002 stops'"),
+            encoding="utf-8")
+        self.assertTrue(self.run_cli("check-tests", "example")["passed"])
+
+    def test_the_migration_drops_the_tests_lines_of_the_specs(self):
+        spec = ("# Example\n\n- Prefijo: `EX`\n\n## Requisitos\n\n### EX-001 — Run\n\nIt runs.\n\n"
+                "- Evidencia: `app.kt:1`\n- Pruebas: `RunTests.kt:3`,\n  `run.spec.ts:1`\n\n### EX-002 — Stop\n\n"
+                "It stops.\n\n- Tests: none\n\n## Defectos conocidos\n\n- Pruebas: lentas.\n")
+        (self.root / "docs/specs/example.md").write_text(spec, encoding="utf-8")
+        (self.root / "docs/specs/README.md").write_text("- Tests: kept\n", encoding="utf-8")
+        loader = importlib.util.spec_from_file_location("workflow_module", CLI)
+        workflow = importlib.util.module_from_spec(loader)
+        loader.loader.exec_module(workflow)
+        os.chdir(self.root)
+        self.addCleanup(os.chdir, Path(__file__).parent)
+        workflow.AUTOMATIC["spec-tests-lines"]()
+        self.assertEqual((self.root / "docs/specs/example.md").read_text(encoding="utf-8"),
+                         "# Example\n\n- Prefijo: `EX`\n\n## Requisitos\n\n### EX-001 — Run\n\nIt runs.\n\n"
+                         "- Evidencia: `app.kt:1`\n\n### EX-002 — Stop\n\nIt stops.\n\n## Defectos conocidos\n\n"
+                         "- Pruebas: lentas.\n")
+        self.assertEqual((self.root / "docs/specs/README.md").read_text(encoding="utf-8"), "- Tests: kept\n")
 
     def handoff_ready(self):
         """A non-visual implemented feature with one passing scenario; returns the verify-handoff call."""

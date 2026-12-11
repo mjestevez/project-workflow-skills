@@ -81,7 +81,8 @@ Work through the plan's implementation phases in order. When the task asks for o
 - Do not implement adjacent features from the list.
 - Never stop, restart or tear down the worktree's integration backend (`stop:` of `## Integration`, `docker compose down`, `integration-stop`): the board or the orchestrator owns it, starts it before the roles run and keeps it up for the next one. If it does not answer, report it as a blocker.
 - Keep existing requirements of the affected specs working, except those the delta modifies or removes.
-- Add regression, unit, integration or smoke tests where they fit; name tests after the requirement ID and scenario when practical (e.g. `SCO-003 rejects a photo without a scoreboard`).
+- Add regression, unit, integration or smoke tests where they fit. Every test you add or rename starts its name with the requirement ID it verifies, then the scenario (`SCO-003 rejects a photo without a scoreboard`; in an identifier, `testSCO_003RejectsPhotoWithoutScoreboard`). A test that verifies no requirement (schema, startup, protocol) starts with `TECH` instead. Before you hand off, `check-tests <id>` must pass: every test you added names an ID or `TECH`, and every requirement the delta adds or modifies has a test that names it.
+- Before adding a test, look for one that already names the same requirement and scenario (`check-tests --list`): extend it instead of repeating it in another layer. Prove a rule in the lowest layer that can; an E2E test covers the user's flow, not every case of the rule.
 - If the repo has a persistent E2E command and the feature changes user-visible behavior, auth, routing or API flows, add or update focused E2E coverage unless the plan justifies not doing so.
 - Follow `references/implementation-rules.md` for durable documentation and `init.sh`.
 

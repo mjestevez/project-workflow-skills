@@ -10,6 +10,7 @@ export const descriptions = {
   'harness-starter': 'Prepare a new or existing repository for spec-driven agent work with startup checks, agent instructions and initial specs.',
   'workflow-migrate': 'Adapt a project and its open features to the installed Project Workflow version after an upgrade.',
   'spec-baseline': 'Create or complete living functional specs for a project from discovery documents or existing code.',
+  'test-prune': 'Review a project\'s tests by requirement ID, find the ones that repeat a case another test already proves, and delete or merge them with the user\'s approval, one functional area at a time.',
 };
 
 const shared = `## Shared standards

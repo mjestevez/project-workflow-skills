@@ -2,7 +2,7 @@
 
 Run `policy <id> --review` to obtain the candidate and approval token. It requires current independent acceptance and evidence for the implementation and, for visual features, for the visual review. Obtain final human approval in manual and review modes, or record the automatic decision in automatic mode, then run `policy <id> --approve TOKEN`. If the candidate, base or evidence changed, repeat the affected validation and obtain approval of the new token.
 
-Prepare a temporary JSON input with `validation` containing the accepted record in Markdown. Optionally include `tests` mapping changed requirement IDs to one-line evidence, and `fixed_defects` mapping spec paths to exact Markdown list lines verified as fixed.
+Prepare a temporary JSON input with `validation` containing the accepted record in Markdown. Optionally include `fixed_defects` mapping spec paths to exact Markdown list lines verified as fixed. There is no `tests` key: each test names its requirement ID, and the close drops the `Tests` line of the requirements it merges.
 
 Deferred items (`handoff defer`, only with the user's approval) do not block the review or the close: `close` appends each one to `docs/PENDING.md` in the same transactional close, so stage that file with the closure changes. Include them, the manual scenarios and the `known_failures` that `check-evidence` reports in the final handoff.
 

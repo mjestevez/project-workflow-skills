@@ -35,7 +35,6 @@ _No requirements implemented yet._
   - When [action]
   - Then [observable result]
 - Evidence: `[path:line]`, `[path:line]`
-- Tests: `[test file or name]` / none
 
 ## Known Defects
 
@@ -62,6 +61,7 @@ Rules:
 - Omit "Known Defects" and "Open Questions" when empty.
 - Requirement IDs are `<PREFIX>-<NNN>` and are never reused after removal.
 - Requirements describe observable behavior. Classes, tables and endpoints stay out unless they are part of the observable contract; they belong in `Evidence`.
-- `Evidence` is required for requirements written from code. Requirements added later by closing a feature may point to the tests that verify them instead.
+- `Evidence` is required for requirements written from code. Requirements added later by closing a feature may omit it: the tests that name their ID are the evidence.
+- Specs do not list their tests. Each test starts its name with the requirement ID it verifies (`[ABC]-001 rejects an empty name`), or `TECH` when it verifies none; `check-tests` derives the coverage from the test names.
 - Every later change adds a row to "History" with the feature id as source.
 - After the baseline, the `Status` line is `active` (or `no requirements implemented yet` until the first feature closes it, which sets it to `active`).

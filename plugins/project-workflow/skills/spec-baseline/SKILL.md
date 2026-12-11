@@ -75,7 +75,7 @@ Create every `docs/specs/<area>.md` from `references/spec-template.md`: purpose,
 
 Work one area at a time, in the order agreed with the user. For each area:
 
-1. **Draft requirements** from the code: what the system does, as observable behavior. Each requirement gets the next ID of the prefix, one or more Given/When/Then scenarios (happy path, errors, limits that the code enforces), and an `Evidence` line with `file:line` references. Note existing tests that cover it.
+1. **Draft requirements** from the code: what the system does, as observable behavior. Each requirement gets the next ID of the prefix, one or more Given/When/Then scenarios (happy path, errors, limits that the code enforces), and an `Evidence` line with `file:line` references. Do not list the tests in the spec: when an existing test covers the requirement, rename it to start with the requirement ID (or leave that to `workflow-migrate`'s renaming step).
 2. **Interview** the user one question at a time, giving your reading of the code and a recommended answer. Ask only what the code cannot settle:
    - intent or defect: behavior that looks wrong or inconsistent;
    - gaps: cases the code does not handle (what *should* happen is not a requirement yet — record it as an open question or a candidate feature);

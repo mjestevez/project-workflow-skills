@@ -317,7 +317,8 @@ def parse_delta(text):
 SCENARIO = re.compile(r"^[-*]\s+\*\*Scenario:\s*(.+?)\*\*\s*$")
 REMOVED_SCENARIO = re.compile(r"^[-*]\s+Removed scenario:\s*(.+?)\s*$", re.I)
 UNCHANGED_SCENARIOS = re.compile(r"^[-*]\s+Unchanged scenarios?:\s*(.+?)\s*$", re.I)
-TESTS = re.compile(r"^[-*]\s+Tests:", re.I)
+# The Tests line older specs carry: test names cite their requirement instead, and the close drops it.
+TESTS = re.compile(r"^[-*]\s+(?:Tests|Pruebas):", re.I)
 
 
 def requirement_parts(text):
@@ -471,6 +472,144 @@ def check_delta(args):
                            "one rewrite by cutting what repeats the delta, research or code, not line by line")
     if warnings:
         result["warnings"] = warnings
+    return result
+
+
+# Every test names the requirement it verifies (`BEB-001 rejects an empty name`, `testBEB_001RejectsEmpty`), or
+# `TECH` when it verifies none (schema, startup, protocol); the specs no longer list their tests.
+TEST_ID = re.compile(r"(?<![A-Za-z0-9])([A-Z][A-Z0-9]*)[-_](\d{3,})(?![0-9])")
+TEST_TECH = re.compile(r"(?<![A-Za-z0-9])TECH(?![a-z0-9])")
+TEST_PATH = re.compile(r"(?:^|/)(?:tests?|__tests__|e2e|[\w.-]+-e2e|spec|androidTest|\w+Tests?)/"
+                       r"|\.(?:test|spec)\.[cm]?[jt]sx?$|Tests?\.(?:kt|kts|java|swift|cs)$"
+                       r"|(?:^|/)test_\w+\.py$|_test\.(?:py|go)$|_spec\.rb$")
+TEST_ANNOTATION = re.compile(r"@(?:Test|ParameterizedTest|RepeatedTest|TestFactory|TestTemplate)\b"
+                             r"|\[(?:Fact|Theory|Test|TestMethod|TestCase)\b|#\[(?:tokio::)?test\]")
+TEST_DISPLAY = re.compile(r"@(?:DisplayName|Test)\s*\(\s*\"((?:\\.|[^\"])*)\"")
+TEST_TITLE = re.compile(r"^\s*(?:test|it)(?:\.(?:only|skip|fixme|fail|failing|slow|concurrent|todo))*\s*\(\s*"
+                        r"(['\"`])((?:\\.|(?!\1).)*)\1")
+TEST_FUNCTION = re.compile(r"\b(?:fun|func|fn|void|def)\s+(`[^`]+`|\w+)\s*[(<]|\bpublic\s+(?:async\s+)?\w+\s+(\w+)\s*\(")
+TEST_PLAIN = {"python": re.compile(r"^\s*(?:async\s+)?def\s+(test\w*)\s*\("),
+              "go": re.compile(r"^func\s+(Test\w+)\s*\(\s*\w+\s+\*testing\.T"),
+              "swift": re.compile(r"^\s*func\s+(test\w*)\s*\("),
+              "ruby": re.compile(r"^\s*it\s*\(?\s*(['\"])(.+?)\1")}
+
+
+def test_declarations(path):
+    """Each test a source file declares, as (line, name): titled tests, annotated tests and naming conventions."""
+    language = LANGUAGES.get(path.suffix.lower())
+    text = read_text(path) if language else None
+    if text is None:
+        return []
+    found, pending, display = [], None, ""
+    for number, line in enumerate(text.split("\n"), 1):
+        if language in ("ts", "dart"):
+            match = TEST_TITLE.match(line)
+            if match:
+                found.append((number, match[2]))
+            continue
+        if language in ("python", "go", "ruby") or (language == "swift" and pending is None):
+            match = TEST_PLAIN[language].match(line)
+            if match:
+                found.append((number, match[match.lastindex]))
+                continue
+        if TEST_ANNOTATION.search(line):
+            pending, display = number, ""
+        if pending is not None:
+            label = TEST_DISPLAY.search(line)
+            display = label[1] if label else display
+            function = TEST_FUNCTION.search(line)
+            if function:
+                name = (function[1] or function[2]).strip("`")
+                found.append((pending, f"{display} {name}".strip()))
+                pending = None
+            elif number - pending > 8:
+                pending = None
+    return found
+
+
+def test_ids(name, prefixes):
+    """The requirement IDs a test name cites, of the project's spec prefixes only (not `ISO-8601`)."""
+    name = re.sub(r"^test_?", "", name, flags=re.I)
+    return sorted({f"{prefix}-{number}" for prefix, number in TEST_ID.findall(name) if prefix in prefixes})
+
+
+def added_lines(base):
+    """The lines added since `base` in each file (every line of an untracked one), for tests a feature wrote."""
+    added = {}
+    try:
+        diff = git("diff", "-U0", "--no-renames", "--no-color", base or "HEAD")
+        untracked = git("ls-files", "--others", "--exclude-standard")
+    except subprocess.CalledProcessError:
+        return added
+    current = None
+    for line in diff.splitlines():
+        if line.startswith("+++ "):
+            current = line[6:] if line.startswith("+++ b/") else None
+        elif line.startswith("@@") and current:
+            match = re.search(r"\+(\d+)(?:,(\d+))?", line)
+            start, count = int(match[1]), int(match[2] or 1)
+            added.setdefault(current, set()).update(range(start, start + count))
+    for name in untracked.splitlines():
+        added[name] = None
+    return added
+
+
+def check_tests(args):
+    """Tests without a requirement ID, IDs no spec has and requirements no test names: the whole project, or the
+    tests a feature added and the requirements its delta adds or modifies (exit 2 when that feature fails)."""
+    requirements = {}
+    for path in sorted(SPECS.glob("*.md")):
+        text = read_text(safe_path(path))
+        if spec_prefix(text):
+            requirements.update(dict.fromkeys(spec_requirements(text)[3], path.as_posix()))
+    scope, added = None, None
+    if args.id:
+        reviewed, _ = review_delta(args.id)
+        scope = {req for _, _, _, changes in reviewed.values() for req, (operation, _) in changes.items()
+                 if operation != "removed"}
+        removed = {req for _, _, _, changes in reviewed.values() for req, (operation, _) in changes.items()
+                   if operation == "removed"}
+        requirements.update(dict.fromkeys(scope, "delta"))
+        for req in removed:
+            requirements.pop(req, None)
+        added = added_lines(map_base())
+    prefixes = {req.rsplit("-", 1)[0] for req in requirements}
+    tests, covered = [], {}
+    for name in git("ls-files", "--cached", "--others", "--exclude-standard").splitlines():
+        if not TEST_PATH.search(name) or name.startswith(SPECS.as_posix() + "/"):
+            continue
+        path = Path(name)
+        if not path.is_file() or path.is_symlink():
+            continue
+        for line, title in test_declarations(path):
+            ids = test_ids(title, prefixes)
+            for req in ids:
+                covered.setdefault(req, []).append(f"{name}:{line}")
+            if added is None or (name in added and (added[name] is None or line in added[name])):
+                tests.append({"file": name, "line": line, "name": title, "ids": ids,
+                              "tech": bool(TEST_TECH.search(title))})
+    unnamed = [test for test in tests if not test["ids"] and not test["tech"]]
+    unknown = sorted(f"{test['file']}:{test['line']} cites {req}" for test in tests for req in test["ids"]
+                     if req not in requirements)
+    untested = sorted((req for req in (scope if scope is not None else requirements) if req not in covered),
+                      key=lambda req: (req.rsplit("-", 1)[0], int(req.rsplit("-", 1)[1])))
+    result = {"tests": len(tests), "named": len(tests) - len(unnamed), "requirements": len(requirements),
+              "untested": untested, "unknown": unknown}
+    if args.id:
+        result["unnamed"] = [f"{test['file']}:{test['line']} {test['name']}" for test in unnamed]
+        problems = [f"{entry} names no requirement ID and is not TECH" for entry in result["unnamed"]]
+        problems += [f"{req} has no test that names it" for req in untested]
+        problems += [f"{entry}, a requirement no spec or delta has" for entry in result["unknown"]]
+        if problems:
+            raise Rejected(problems)
+        result["passed"] = True
+        return result
+    files = {}
+    for test in unnamed:
+        files[test["file"]] = files.get(test["file"], 0) + 1
+    result["unnamed_by_file"] = dict(sorted(files.items(), key=lambda item: -item[1]))
+    if args.list:
+        result["list"] = [{key: test[key] for key in ("file", "line", "name", "ids")} for test in tests]
     return result
 
 
@@ -1680,9 +1819,9 @@ ROLE_RECORDS = {"validator": ("validation.md",), "visual": ("visual-review.md",)
 ROLE_COMMANDS = {
     "planner": "`revision <id>`, `check-delta <id>`, `status <id> specified --role planner`, `log <id> --title T`.",
     "prototyper": "`check-visual <id> --stage design`, `check-role <id> --role prototyper`, `log <id> --title T`.",
-    "implementer": "`verify-handoff <id> --actor implementer` (add `--partial` for interim phases), "
+    "implementer": "`verify-handoff <id> --actor implementer` (add `--partial` for interim phases), `check-tests <id>`, "
                    "`status <id> <status> --role implementer`, `log <id> --title T`.",
-    "validator": "`verify-handoff <id> --actor validator`, `check-delta <id>`, `log <id> --title T`.",
+    "validator": "`verify-handoff <id> --actor validator`, `check-delta <id>`, `check-tests <id>`, `log <id> --title T`.",
     "visual": "`verify-handoff <id> --actor visual`, `check-visual <id> --stage implementation`, `log <id> --title T`.",
 }
 
@@ -1866,7 +2005,7 @@ def scaffold(args):
     return {"paths": [str(path) for path in (agents, claude, init, ENVIRONMENT, PROJECT_VERSION, index)]}
 
 
-def render_spec(name, before, prefix, purpose, changes, ident, tests, fixed, today):
+def render_spec(name, before, prefix, purpose, changes, ident, fixed, today):
     if before is None:
         title = Path(name).stem.replace("-", " ").capitalize()
         before = (f"# {title}\n\n- Prefix: `{prefix}`\n- Status: active\n\n"
@@ -1881,13 +2020,9 @@ def render_spec(name, before, prefix, purpose, changes, ident, tests, fixed, tod
         if operation == "removed":
             del requirements[req]
             continue
-        evidence = tests.get(req, "none")
-        require(isinstance(evidence, str) and evidence.strip() and len(evidence.splitlines()) == 1,
-                f"Tests must be one line for {req}")
         if operation == "modified":
             content = merge_requirement(requirements[req], content)
-        content = re.sub(r"^[-*]\s+Tests:[^\n]*\n?", "", content, flags=re.M)
-        requirements[req] = content.rstrip() + f"\n- Tests: {evidence}"
+        requirements[req] = re.sub(r"^[-*]\s+(?:Tests|Pruebas):[^\n]*\n?", "", content, flags=re.M | re.I).rstrip()
     lead = lead.replace("_No requirements implemented yet._", "").strip()
     body = [lead] if lead else []
     body.extend(requirements[key] for key in sorted(requirements, key=lambda key: int(key.rsplit("-", 1)[1])))
@@ -1973,9 +2108,9 @@ def prepare_close(args):
     require(isinstance(extra, dict), "Expected a JSON object for close")
     record = extra.get("validation")
     require(isinstance(record, str) and record.strip(), "Provide accepted validation record in --input JSON")
-    tests = extra.get("tests", {})
+    require("tests" not in extra, "The close takes no tests: each test names its requirement ID (check-tests)")
     fixed = extra.get("fixed_defects", {})
-    require(isinstance(tests, dict) and isinstance(fixed, dict), "Use objects for tests and fixed_defects")
+    require(isinstance(fixed, dict), "Use an object for fixed_defects")
     merged = {}
     today = date.today().isoformat()
     for name, (before, prefix, purpose, changes) in reviewed.items():
@@ -1984,11 +2119,9 @@ def prepare_close(args):
         require(read_text(current) == before and path_hash(current) == initial_hash, f"Spec changed during preflight: {name}")
         defects = fixed.get(name, [])
         require(isinstance(defects, list), f"Expected list of fixed defects for {name}")
-        after = render_spec(name, before, prefix, purpose, changes, args.id, tests, defects, today)
+        after = render_spec(name, before, prefix, purpose, changes, args.id, defects, today)
         merged[name] = [initial_hash, after]
     require(not (fixed.keys() - reviewed.keys()), "Fixed defects refer to a spec outside the delta")
-    changed = {req for _, _, _, changes in reviewed.values() for req, (operation, _) in changes.items() if operation != "removed"}
-    require(not (tests.keys() - changed), "Test evidence refers to a requirement outside the merged delta")
     deferred = deferred_items(args.id)
     if deferred:
         pending = safe_path(PENDING)
@@ -3243,7 +3376,19 @@ def add_setup_section(text):
     return text.rstrip("\n") + "\n\n## Setup\n"
 
 
+def drop_spec_tests(text):
+    """Drop the `Tests`/`Pruebas` lines of a spec's requirements: each test names its requirement ID instead."""
+    if not spec_prefix(text):
+        return text
+    begin, end, _, _ = spec_requirements(text)
+    body = re.sub(r"^[-*]\s+(?:Tests|Pruebas):[^\n]*\n(?:[ \t]+\S[^\n]*\n)*", "", text[begin:end], flags=re.M | re.I)
+    if body == text[begin:end]:
+        return text
+    return text[:begin] + re.sub(r"\n{3,}", "\n\n", body) + text[end:]
+
+
 AUTOMATIC = {
+    "spec-tests-lines": lambda: [rewrite(path, drop_spec_tests) for path in sorted(SPECS.glob("*.md"))],
     "environment-skeleton": lambda: None if ENVIRONMENT.exists() else make_file(ENVIRONMENT, ENVIRONMENT_SKELETON),
     "init-start-command": lambda: rewrite("init.sh", lambda text: re.sub(
         r'^if \[ "\$\{RUN_START_COMMAND:-0\}" = "1" \]; then\r?\n[ \t]*exec \$START_CMD\r?\nfi\r?\n?', "", text, flags=re.M)),
@@ -3322,6 +3467,12 @@ def cli():
     command.add_argument("id", nargs="?")
     command.add_argument("--next-id", metavar="PREFIX")
     command.set_defaults(run=check_delta)
+
+    command = commands.add_parser("check-tests", help="tests without a requirement ID and requirements without tests")
+    command.add_argument("id", nargs="?", help="only the tests this feature added and the requirements its delta "
+                                               "adds or modifies; exit 2 when one is missing")
+    command.add_argument("--list", action="store_true", help="every test with its file, line, name and IDs")
+    command.set_defaults(run=check_tests)
 
     command = commands.add_parser("check-visual")
     command.add_argument("id")
