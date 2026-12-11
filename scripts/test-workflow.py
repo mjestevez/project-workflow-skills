@@ -929,14 +929,14 @@ class WorkflowTest(unittest.TestCase):
                                                 "    @Test fun plain() {}\n    @Test\n    @DisplayName(\"EX-001 runs\")\n"
                                                 "    fun runs() {}\n    fun helper() {}\n}\n",
                 "App/AppTests/RunTests.swift": "@Test(\"EX-001 starts in ISO-8601\") func starts() {}\n"
-                                               "final class Old: XCTestCase {\n    func testEX_001Runs() {}\n}\n",
+                                               "final class Old: XCTestCase {\n    func testEX_001Runs() {}\n    func testTECH_Dumps() {}\n}\n",
                 "tools/test_run.py": "def test_ex_002():\n    pass\n"}.items():
             (self.root / name).parent.mkdir(parents=True, exist_ok=True)
             (self.root / name).write_text(text, encoding="utf-8")
         subprocess.run(["git", "add", "."], cwd=self.root, check=True)
         subprocess.run(["git", "commit", "-qm", "Tests"], cwd=self.root, check=True)
         result = self.run_cli("check-tests", "--list")
-        self.assertEqual((result["tests"], result["named"], result["untested"]), (9, 6, ["EX-002"]))
+        self.assertEqual((result["tests"], result["named"], result["untested"]), (10, 7, ["EX-002"]))
         self.assertEqual(result["unknown"], ["backend/src/test/RunTests.kt:2 cites EX-009"])
         self.assertEqual(result["unnamed_by_file"], {"web/e2e/run.spec.ts": 1, "backend/src/test/RunTests.kt": 1,
                                                      "tools/test_run.py": 1})

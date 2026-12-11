@@ -609,7 +609,7 @@ def check_tests(args):
         for req in ids:
             covered.setdefault(req, []).append(f"{name}:{line}")
         if added is None or (name in added and (added[name] is None or line in added[name])):
-            tests.append({"file": name, "line": line, "name": title, "ids": ids, "tech": bool(TEST_TECH.search(title))})
+            tests.append({"file": name, "line": line, "name": title, "ids": ids, "tech": bool(TEST_TECH.search(re.sub(r"^test_?", "", title, flags=re.I)))})
     unnamed = [test for test in tests if not test["ids"] and not test["tech"]]
     unknown = sorted(f"{test['file']}:{test['line']} cites {req}" for test in tests for req in test["ids"]
                      if req not in requirements)
