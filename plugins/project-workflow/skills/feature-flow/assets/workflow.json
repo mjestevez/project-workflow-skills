@@ -134,6 +134,12 @@
         "{id}",
         "--static"
       ],
+      "verify-candidate": [
+        "verify-handoff",
+        "{id}",
+        "--actor",
+        "{actor}"
+      ],
       "check-role": [
         "check-role",
         "{id}",

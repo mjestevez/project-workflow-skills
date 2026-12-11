@@ -917,6 +917,17 @@ class WorkflowTest(unittest.TestCase):
     def ledger(self):
         return json.loads((self.folder / "handoff-ledger.json").read_text(encoding="utf-8"))
 
+    def test_verification_fails_on_the_static_gate_before_running_the_suites(self):
+        self.handoff_ready()
+        marker = self.root / "suite-ran"
+        (self.root / "init.sh").write_bytes(f"#!/bin/bash\ntouch {shlex.quote(marker.as_posix())}\nexit 0\n".encode())
+        environment = self.root / "ENVIRONMENT.md"
+        text = environment.read_text(encoding="utf-8") if environment.exists() else "# Environment\n"
+        environment.write_text(text + "\n## Static checks\n\n- `exit 3`\n", encoding="utf-8")
+        failed = self.run_cli("verify-handoff", "example", "--actor", "validator", fails=True)
+        self.assertIn("exit 3", failed)
+        self.assertFalse(marker.exists())
+
     def test_handoff_accept_needs_every_open_finding_closed_in_the_same_turn(self):
         self.handoff_ready()
         brief = self.run_cli("handoff", "brief", "example", "--role", "validator")

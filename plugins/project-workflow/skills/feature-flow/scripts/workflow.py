@@ -3010,17 +3010,9 @@ def run_verification(args):
     evidence = verification_record_path(folder, args.actor)
     evidence.unlink(missing_ok=True)
     known = []
-    if args.actor != "visual":
-        # A red gate passes when every failing test also fails at the baseline: the failure predates the feature.
-        result = gate(argparse.Namespace(preflight=False, static=False, fresh=True, status=False, timeout=args.timeout,
-                                         baseline=getattr(args, "baseline", None) or ""))
-        require(result["passed"] and not result.get("record_error"), result["details"] or "Standard gate failed")
-        known = result.get("known_failures", [])
-        if static_checks():
-            result = gate(argparse.Namespace(preflight=False, static=True, fresh=True, status=False, timeout=args.timeout))
-            require(result["passed"] and not result.get("record_error"), result["details"] or "Static gate failed")
     results = {}
-    for name, command in commands:
+
+    def run(name, command):
         if name == "screen dump":
             for path in (folder / "screenshots").glob("*.json"):
                 safe_path(path).unlink()
@@ -3028,9 +3020,26 @@ def run_verification(args):
         require(code is not None, f"{name} did not finish within {args.timeout} s: rerun with a longer --timeout")
         require(code == 0, f"{name} exited with {code}\n" + "\n".join(output.splitlines()[-GATE_TAIL:]))
         results[name] = code
+
+    # The cheap checks first, so a failure in them does not wait for the test suites: the static gate, then the
+    # screen dump and its comparison with the prototype, then the standard gate and the scenarios.
+    if args.actor != "visual" and static_checks():
+        result = gate(argparse.Namespace(preflight=False, static=True, fresh=True, status=False, timeout=args.timeout))
+        require(result["passed"] and not result.get("record_error"), result["details"] or "Static gate failed")
     if dumping:
+        run(*next(item for item in commands if item[0] == "screen dump"))
         visual = check_visual(argparse.Namespace(id=args.id, stage="implementation"))
         require(not visual["findings"], "\n".join(visual["findings"]))
+    if args.actor != "visual":
+        # A red gate passes when every failing test also fails at the baseline: the failure predates the feature.
+        result = gate(argparse.Namespace(preflight=False, static=False, fresh=True, status=False, timeout=args.timeout,
+                                         baseline=getattr(args, "baseline", None) or ""))
+        require(result["passed"] and not result.get("record_error"), result["details"] or "Standard gate failed")
+        known = result.get("known_failures", [])
+    for name, command in commands:
+        if name != "screen dump":
+            run(name, command)
+    results = {name: results[name] for name, _ in commands}
     require(verification_input(args.id, args.actor, args.partial)[1] == inputs,
             "The candidate or environment changed during verification")
     record = {**inputs, "actor": args.actor, "results": results, "dumps": dump_inventory(folder) if dumping else {},

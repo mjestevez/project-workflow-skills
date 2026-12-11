@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.23.0
+
+- Released: 2026-12-11
+- Changes: the manifest declares `verify-candidate` (`verify-handoff <id> --actor <actor>`), with which the board verifies itself, without agents, a candidate the principal branch updated without touching the item's files; the feature index no longer counts as a shared file. The orchestrator revalidates a moved base only as far as the reason the board gives (`conflicts`, `shared`, `static_gate`, `verification`). `verify-handoff` runs the static gate and the screen dump before the suites. Needs feature-board 0.24.0.
+- Automatic: none
+- Steps: none
+- Ask: none
+
 ## 0.22.0
 
 - Released: 2026-12-10
