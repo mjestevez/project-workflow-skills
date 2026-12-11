@@ -1,6 +1,7 @@
 """Deterministic project-workflow operations. Run with Python 3.9+."""
 
 import argparse
+import contextlib
 import hashlib
 import html
 import json
@@ -39,6 +40,9 @@ ENVIRONMENT_SECTIONS = {"required": {"required", "obligatorio"}, "optional": {"o
 STATIC_SECTIONS = {"static checks", "comprobaciones estáticas", "static"}
 # Project-local installs (dependencies, browsers) that agents may run without asking the user.
 SETUP_SECTIONS = {"setup", "preparación", "preparacion"}
+# Host-wide devices (a simulator, an emulator, a phone) that only one verification at a time may use, from any
+# checkout or repository on the host. Each item names one in backticks.
+SHARED_SECTIONS = {"shared devices", "dispositivos compartidos"}
 ENVIRONMENT_SKELETON = ("# Environment\n\nTools the checks need on every host. The preflight (`gate --preflight`) "
                         "resolves them on each host; keep host-specific paths out.\n\n## Required\n\n"
                         "## Optional\n\n## Setup\n\n## Services\n\n## Static checks\n\n## Known Issues\n")
@@ -2685,6 +2689,70 @@ def setup_commands():
     return section_commands(SETUP_SECTIONS)
 
 
+def shared_devices():
+    return sorted(set(section_commands(SHARED_SECTIONS)))
+
+
+# The run locks this process holds, with their depth: a gate inside verify-handoff takes them again.
+HELD_LOCKS = {}
+
+
+def run_locks():
+    """One lock per checkout, so two verifications never run the project's commands at once in it, and one per
+    shared device of ENVIRONMENT.md, held across checkouts and repositories of this host."""
+    paths = [Path(git("rev-parse", "--path-format=absolute", "--git-path", "workflow-gate/run.lock"))]
+    for device in shared_devices():
+        slug = re.sub(r"[^a-z0-9]+", "-", device.casefold()).strip("-") or "device"
+        paths.append(Path(tempfile.gettempdir()) / "project-workflow-locks" / f"{slug}.lock")
+    return paths
+
+
+@contextlib.contextmanager
+def exclusive_run(what, wait):
+    """Hold the run locks while the project's commands run, waiting up to `wait` seconds for another holder.
+
+    Yields the seconds waited. The lock dies with its process, so a killed run never leaves it taken."""
+    if fcntl is None:
+        yield 0
+        return
+    started, taken = time.monotonic(), []
+    try:
+        for path in run_locks():
+            if path in HELD_LOCKS:
+                HELD_LOCKS[path][1] += 1
+                taken.append(path)
+                continue
+            path.parent.mkdir(parents=True, exist_ok=True)
+            handle = path.open("a+")
+            while True:
+                try:
+                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    break
+                except BlockingIOError:
+                    if time.monotonic() - started > wait:
+                        handle.seek(0)
+                        holder = handle.read().strip() or "unknown"
+                        handle.close()
+                        raise ValueError(f"Another verification still holds {path.name} after {wait} s ({holder}): "
+                                         "wait for it to finish, never run two at once")
+                    time.sleep(1)
+            handle.seek(0)
+            handle.truncate()
+            handle.write(json.dumps({"pid": os.getpid(), "run": what, "checkout": str(Path.cwd()),
+                                     "since": time.time()}))
+            handle.flush()
+            HELD_LOCKS[path] = [handle, 1]
+            taken.append(path)
+        yield round(time.monotonic() - started)
+    finally:
+        for path in reversed(taken):
+            HELD_LOCKS[path][1] -= 1
+            if not HELD_LOCKS[path][1]:
+                handle = HELD_LOCKS.pop(path)[0]
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                handle.close()
+
+
 def section_commands(names):
     text = read_text(safe_path(ENVIRONMENT)) or ""
     for title, _, body, end in sections(text, 2):
@@ -2859,16 +2927,27 @@ def gate(args):
     if args.status:
         return {"tree": tree, "passed": False, "outcome": "not-run", "cached": False,
                 "details": "The standard gate has no successful result for this tree and environment."}
-    store.unlink(missing_ok=True)
-    started = date.today().isoformat()
-    commands = [[bash, "-c", check] for check in checks] if args.static else [[bash, str(script)]]
-    code, output = run_commands(commands, args.timeout, joined=args.static)
-    outcome = gate_outcome(code, output)
-    lines = output.splitlines()
-    result = {"tree": tree, "environment_key": key, "passed": outcome == "pass", "outcome": outcome, "exit": code,
-              "date": started, "details": "\n".join(lines[-GATE_TAIL:])}
-    if outcome == "fail" and not args.static and getattr(args, "baseline", None) is not None:
-        compare_baseline(result, output, args.baseline, args.timeout, key)
+    with exclusive_run("gate", args.timeout) as waited:
+        if waited and not args.fresh and not host["services"] and store.is_file():
+            # Another run of the same tree finished while this one waited: take its result.
+            try:
+                previous = json.loads(store.read_text(encoding="utf-8"))
+                if previous.get("passed") is True:
+                    return {**previous, "cached": True, "lock_wait": waited}
+            except ValueError:
+                pass
+        store.unlink(missing_ok=True)
+        started = date.today().isoformat()
+        commands = [[bash, "-c", check] for check in checks] if args.static else [[bash, str(script)]]
+        code, output = run_commands(commands, args.timeout, joined=args.static)
+        outcome = gate_outcome(code, output)
+        lines = output.splitlines()
+        result = {"tree": tree, "environment_key": key, "passed": outcome == "pass", "outcome": outcome, "exit": code,
+                  "date": started, "details": "\n".join(lines[-GATE_TAIL:])}
+        if waited:
+            result["lock_wait"] = waited
+        if outcome == "fail" and not args.static and getattr(args, "baseline", None) is not None:
+            compare_baseline(result, output, args.baseline, args.timeout, key)
     if outcome == "environment":
         # The host failed, not the code: report it without recording it for this tree.
         result["details"] = "The host could not run the gate (missing tool or PATH); fix the host and " \
@@ -3145,6 +3224,12 @@ def raise_exit(signum, _frame):
 
 
 def verify_handoff(args):
+    with exclusive_run(f"verify-handoff {args.id} --actor {args.actor}", getattr(args, "timeout", 1800)) as waited:
+        result = verify_attempt(args)
+        return {**result, "lock_wait": waited} if waited else result
+
+
+def verify_attempt(args):
     folder = feature_path(args.id)
     attempt = {"attempt": str(uuid.uuid4()), "actor": args.actor, "started": time.time()}
     append_attempt(folder, {**attempt, "event": "started", "partial": args.partial})

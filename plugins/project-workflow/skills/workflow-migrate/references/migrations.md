@@ -10,6 +10,16 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.26.0
+
+- Released: 2026-12-11
+- Changes: `gate` and `verify-handoff` hold a run lock per checkout, and one per device of the new `ENVIRONMENT.md` section `## Shared devices` across every checkout and repository of the host; a second run waits for the first instead of running beside it, and a gate that waited reuses the other's result for the same tree. The validators run `verify-handoff` once, in the foreground.
+- Automatic: none
+- Steps:
+  - Project: if the checks drive a host-wide device that two runs cannot share (an iOS simulator, an Android emulator, a phone), add `## Shared devices` to `ENVIRONMENT.md` before `## Known Issues` with one `` `name` `` per device (for example `` `ios-simulator` ``); done when the section is there, or when the checks use no such device.
+  - Features: none
+- Ask: none
+
 ## 0.25.0
 
 - Released: 2026-12-11

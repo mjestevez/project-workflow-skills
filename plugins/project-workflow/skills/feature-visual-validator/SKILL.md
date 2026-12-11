@@ -86,7 +86,7 @@ Return:
 This section is the only rule for what you hand off; the workflow CLI checks it inside your session.
 
 1. Run `handoff brief <id> --role visual` (the orchestrator also passes it in the task): it lists the open visual findings and the JSON format for each outcome.
-2. Before `accept`, run `verify-handoff <id> --actor visual` in your own session.
+2. Before `accept`, run `verify-handoff <id> --actor visual` in your own session, once and in the foreground. Do not start another `verify-handoff`, `gate`, build or test run while it runs, nor because it seems slow: the CLI makes a second one wait for the first, on this checkout and on the shared devices of `ENVIRONMENT.md`.
 3. Run `handoff submit <id> --role visual --outcome <accept|polish|block> --input <file>` with JSON: on `accept`, `verified` with one `{id, evidence}` for every open finding of the brief; on `polish`, `findings` with one `{id, evidence}` per blocking finding; on `block`, `blocker {impediment, owner, resume_when}`; on `accept` and `polish`, `report` with the record described in `details` above.
 4. If it prints `"accepted": false`, fix every listed problem and submit again in the same turn. Never answer before it accepts.
 5. Return its `handoff_id` in the result. `submit` writes `visual-review.md` from the data.

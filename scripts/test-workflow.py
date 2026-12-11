@@ -140,6 +140,36 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(result["environment"]["services_started"], ["backend"])
         self.assertTrue((self.root / "backend.up").is_file())
 
+    def test_two_runs_never_use_the_checkout_or_a_shared_device_at_once(self):
+        (self.root / "init.sh").write_bytes(b"#!/usr/bin/env bash\nsleep 6\nexit 0\n")
+        if not self.run_cli("gate", "example", "--preflight")["passed"]:
+            self.skipTest("No working Bash")
+        device = f"simulator-{os.getpid()}-{time.time_ns()}"
+        (self.root / "ENVIRONMENT.md").write_text(f"# Environment\n\n## Shared devices\n\n- `{device}`\n",
+                                                  encoding="utf-8")
+        first = subprocess.Popen([sys.executable, str(CLI), "--root", str(self.root), "gate", "example"],
+                                 stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8")
+        self.addCleanup(first.wait)
+        time.sleep(1)
+        # Another repository on the host waits for the device, not for the checkout.
+        other = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, other, True)
+        subprocess.run(["git", "init", "-q"], cwd=other, check=True)
+        (other / "ENVIRONMENT.md").write_text((self.root / "ENVIRONMENT.md").read_text(encoding="utf-8"),
+                                              encoding="utf-8")
+        (other / "init.sh").write_bytes(b"#!/usr/bin/env bash\nexit 0\n")
+        for args in (("add", "."), ("-c", "user.name=T", "-c", "user.email=t@example.invalid", "commit", "-qm", "S")):
+            subprocess.run(["git", *args], cwd=other, check=True)
+        result = subprocess.run([sys.executable, str(CLI), "--root", str(other), "gate", "--timeout", "1"],
+                                capture_output=True, encoding="utf-8")
+        self.assertIn(f"holds {device}.lock", result.stderr)
+        self.assertIn("Another verification still holds run.lock",
+                      self.run_cli("gate", "example", "--fresh", "--timeout", "1", fails=True))
+        # A run that waits takes the result the other one recorded for the same tree.
+        second = self.run_cli("gate", "example")
+        self.assertTrue(second["passed"] and second["cached"] and second["lock_wait"] >= 1, second)
+        self.assertEqual(first.wait(), 0)
+
     def test_gate_reuses_evidence_for_the_same_code_tree(self):
         env = {**os.environ, "PROJECT_WORKFLOW_REQUIRED_TOOLS": ""}
         (self.root / "init.sh").write_bytes(b"#!/usr/bin/env bash\nexit 0\n")
@@ -1323,6 +1353,7 @@ class AttemptsTest(unittest.TestCase):
         self.root = Path(temporary.name)
         self.folder = self.root / "docs/features/example"
         self.folder.mkdir(parents=True)
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
 
     def spawn(self, mode):
         return subprocess.Popen([sys.executable, "-c", ATTEMPT_RUNNER, str(CLI), str(self.root), mode],
