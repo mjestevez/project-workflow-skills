@@ -163,7 +163,17 @@ Cada fase es un commit en `main`, con `scripts/test-workflow.py` y los tests del
   - las comprobaciones de completitud de `handoff submit` (son el formato del informe del rol);
   - la baseline como pase cuando explica todos los fallos, que es la decisión 3 de la propuesta del 12-09: un hecho comprobable, visible en la revisión final.
 
-**Fase 3 — Tablero.** Todo el §3.3, y el tablero pasa a `--report`. Después, el informe es el comportamiento por defecto.
+**Fase 3 — Tablero.** Todo el §3.3, y el tablero pasa a `--report`. Después, el informe es el comportamiento por defecto. *Hecho en feature-board 0.25.0* (en `develop` del tablero):
+  - `base_moved` lleva hechos (`conflicts`, `brought`, `shared`, `static`) y el tablero ya no revalida ni cierra sin agentes;
+  - un backend caído va primero al orquestador (evento `environment`);
+  - un error de turno da al orquestador un turno `retry` antes de esperar a la persona, salvo cuota, ejecutor, conflicto, commits de un agente o una corrección fallida;
+  - los rechazos del checkpoint que otro rol puede arreglar vuelven como `correction`.
+
+  Se mantienen:
+  - el corte del presupuesto (tope duro de coste);
+  - `reapprove`, que aplica la aprobación que la persona ya dio.
+
+  El tablero no necesita `--report`: ya no consume veredictos de la CLI para decidir, solo las comprobaciones de puerta.
 
 **Fase 4 — Limpieza.**
 - Quitar `--report` (ya por defecto), `next_step`, `SELECTION`, `ROLE_STATUS`, `checked_role` como veredicto, `escalated` y `verify_record` como juez.

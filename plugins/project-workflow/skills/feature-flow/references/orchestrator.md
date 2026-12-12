@@ -15,7 +15,7 @@ The same flow runs on two hosts; only these operations differ.
 | `record_decision` | `workflow.py decide` | the same |
 | `close` | follow [closing.md](closing.md), then the Git delivery | end the turn with `wait: close` after the implementation approval; the board closes, commits and integrates |
 
-On the board every turn starts with an event (`start`, `answer`, `approval`, `revise`, `base_moved`, `resumed`, `adopt`, `budget`) and ends with one structured result:
+On the board every turn starts with an event (`start`, `answer`, `approval`, `revise`, `base_moved`, `environment`, `retry`, `correction`, `resumed`, `adopt`, `budget`) and ends with one structured result:
 
 - `wait`: `user`, `approval`, `close`, `blocked` or `done`;
 - `gate`: `design` or `implementation`, with `approval`;
@@ -55,7 +55,13 @@ Run `select flow <id>` (or read `brief`): its `state` says what the feature has;
 
 **Static gate.** Before a validator, run `gate <id> --static`. When it fails, send its details to a new `implementer` to fix without changing the agreed behavior; after two such fixes, ask the user.
 
-**Base moved** (event `base_moved`). The board updated the branch with the principal one and tells why the candidate needs revalidating; it verifies an update that touches none of the item's files itself, without agents. Revalidate only what the reason concerns, with the same Evidence reuse rule (a base change in a `gate` file, such as a dependency manifest or `init.sh`, reaches every criterion): `conflicts`: an `implementer` resolves the listed files keeping both sides' intent and stages them, then a `validator` checks the criteria those files affect with `verify-handoff`; `shared`: a `validator` runs `verify-handoff` and rechecks only the criteria whose code or tests are in the listed files; `static_gate`: an `implementer` fixes the static gate without changing the agreed behavior, then a `validator` runs `verify-handoff`; `verification`: the board's own `verify-handoff` failed (its details say how), so a `validator` finds the cause and, if the update broke the feature, an `implementer` repairs it. Repeat the visual review of a visual feature only when the listed files or the repair change a screen it captured. Then request the implementation approval again: the user already gave it, so the board closes the item itself once its checks pass, without the final review.
+**Base moved** (event `base_moved`). The board updated the branch with the principal one and states what the update brought: the `conflicts` the merge left, the files it changed (`brought`), those the item changed too (`shared`) and the static gate on the updated branch. It judges nothing: you decide what the update can affect, with the Evidence reuse rule.
+- Conflicts: an `implementer` resolves the listed files keeping both sides' intent and stages them, then a `validator` checks the criteria those files affect.
+- Shared files: a `validator` rechecks only the criteria whose code or tests are in them.
+- A failing static gate: an `implementer` fixes it without changing the agreed behavior, then a `validator` checks the criteria it reaches.
+- Nothing shared and the static gate passes: read `evidence <id>`. When what the base brought cannot reach the item's criteria (other features, docs), keep the acceptances with `reuse <id> --actor validator` (and `--actor visual`) and the reason. A `gate` file in `brought` (a dependency manifest, `init.sh`) reaches every criterion: a `validator` runs `verify-handoff`.
+
+Repeat the visual review of a visual feature only when the brought files or the repair change a screen it captured. Then request the implementation approval again: the user already gave it, so the board closes the item itself once its checks pass, without the final review.
 
 ## Checks
 
@@ -74,7 +80,7 @@ Classify before reacting. Record every recovery with `decide`.
 |---|---|
 | A required tool or browser is missing, and `brief`/`gate --preflight` list a `## Setup` command for it | Run that Setup command, record `decide --kind install`, relaunch the role that stopped |
 | A tool or service is missing and no Setup command provides it | `ask_user` with the exact system command (`command`) and its source; run it only after the user approves that literal command |
-| A declared service or the integration backend is down | `integration-ensure` (it starts and probes it); if it fails, read the cause and `log_tail`, retry once with the cause fixed, otherwise ask the user with what you saw |
+| A declared service or the integration backend is down (on the board, event `environment` with the blocker and the tail of start.log) | `integration-ensure` (it starts and probes it); if it fails, read the cause and `log_tail`, retry once with the cause fixed, otherwise ask the user with what you saw |
 | A command or role failed on something transient (network, a lock, a timeout) | Retry once; a `timeout` outcome reruns with a longer `--timeout`; the same failure twice is not transient |
 | The standard gate fails | `gate <id> --baseline`: when it passes as `baseline`, the failures predate the feature: continue and show `known_failures` in the final review. New failures are the feature's: repair |
 | A manual scenario or a finding cannot be checked now (deployed environment, real device, third-party access) | `ask_user` whether to defer it; on approval `handoff defer <id> --item … --approval "<the user's answer, date>" --reason …`. Always ask, also in the automatic mode |

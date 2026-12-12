@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.28.1
+
+- Released: 2026-12-12
+- Changes: the orchestrator guide follows feature-board 0.25.0: `base_moved` carries facts (`conflicts`, `brought`, `shared`, `static`) instead of a reason, and the orchestrator decides what to revalidate, keeping with `reuse` what the update leaves valid; new board events `environment` and `retry`.
+- Automatic: none
+- Steps: none
+- Ask: none
+
 ## 0.28.0
 
 - Released: 2026-12-12
