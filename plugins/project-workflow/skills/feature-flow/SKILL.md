@@ -35,18 +35,18 @@ The feature board is an optional interface in its own plugin, Feature Board. Whe
 
 Both run the same orchestrator, described in [orchestrator.md](references/orchestrator.md): on the board it is an agent session per feature that the board starts with this skill's folder, its manifest `assets/workflow.json` ([workflow-manifest.md](references/workflow-manifest.md)) and the roles defined as native subagents; in this session it is you. Only the ports differ (launching roles, asking, approvals, closing). On the board, use the `feature-board` skill and pass it the absolute path of this skill's folder; do not run roles in this session while the board drives a feature. Keep the manifest and the guide in step when roles, outcomes or checks change.
 
-The autonomy modes come from the manifest and are fixed per feature at launch: every mode keeps the prototype, the visual validator and the functional validation with their repairs; the review mode records the contract revision instead of asking for the proposal approval; the automatic mode also skips the final review. In session, run `policy <id> --mode <mode>` after selection and before the first role, read `policy <id>` on resume, and pass the pinned mode as `PROJECT_WORKFLOW_AUTO_CONFIRM` on CLI calls for review and automatic modes. At the final gate follow [closing.md](references/closing.md).
+The autonomy modes come from the manifest and are fixed per feature at launch. They differ only in the approval gates, not in the roles (which roles a feature needs is the Depth rule): the review mode records the contract revision instead of asking for the proposal approval; the automatic mode also skips the final review. In session, run `policy <id> --mode <mode>` after selection and before the first role, read `policy <id>` on resume, and pass the pinned mode as `PROJECT_WORKFLOW_AUTO_CONFIRM` on CLI calls for review and automatic modes. At the final gate follow [closing.md](references/closing.md).
 
 ## Hard Rules
 
 - Work on one feature per orchestrator, one role at a time. Independent features can run in separate worktrees on the feature board.
-- Do not skip roles unless the required artifact already exists and is current.
+- Fit the roles to the feature with the **Depth** rule of [orchestrator.md](references/orchestrator.md): a small change can skip the prototype and the visual round, and a role whose artifact already exists and is current need not run again. Record the depth with `decide --kind depth`.
 - Do not do a role's work in the main agent. Delegate every role to its subagent and do not read application code or run builds in the orchestrator, so its context stays small. The validator owns verification.
-- `implemented` is not accepted: it means the implementation is ready for independent validation. Closing requires validator `accept`, for a visual feature a visual review, and explicit user approval of the reviewed implementation.
+- `implemented` is not accepted: it means the implementation is ready for independent validation. A close usually rests on validator `accept`, for a visual feature a visual review, and explicit user approval of the reviewed implementation; the CLI reports what is missing and the call is yours with the user.
 - `revise` or `polish` → send the repair brief back to `implementer`, then validate again: the validator, and for a visual feature the visual validator after its accept.
 - `block` or `blocked` → classify the blocker and recover or ask the user, as [orchestrator.md](references/orchestrator.md) describes; record the decision.
 - Subagents never commit, never close features and never edit `docs/specs/`. The orchestrator owns closing, verified local commit checkpoints and final publication.
-- Follow the applicable Git delivery policy after acceptance and closing. With `work-standards`, push automatically only after final checks; without a configured push policy, require an explicit user request.
+- Follow the applicable Git delivery policy after acceptance and closing. With `work-standards`, push automatically only after final checks; without a configured push policy, push only when the user asks.
 
 ## Inputs To Read First
 
@@ -57,9 +57,9 @@ The autonomy modes come from the manifest and are fixed per feature at launch: e
 
 ## Feature Selection
 
-Run `python3` with the installed [workflow.py](scripts/workflow.py) from the target root. Commands below refer to this CLI and return compact JSON. Its commands and arguments are in [cli.md](references/cli.md): do not run `--help`.
+Run `python3` with the installed [workflow.py](scripts/workflow.py) from the target root. Commands below refer to this CLI and return compact JSON. Its commands and arguments are in [cli.md](references/cli.md): do not run `--help`. The CLI is a toolbox: it states facts and `problems` with exit 0 and never refuses or chooses a step; you decide with them.
 
-Run `select flow [id]`. If it returns `resume_close`, use [closing.md](references/closing.md) before starting another feature. If it returns `migration`, the project is behind the installed skills: run `workflow-migrate` before starting a role. Use `--all` to report ready IDs. Report blocked features and missing dependencies when relevant. If the backlog is exhausted, suggest `feature-propose`.
+Run `select flow [id]`. If it returns `resume_close`, an interrupted close is pending: usually finish it with [closing.md](references/closing.md) before starting another feature. If it returns `migration`, the project is behind the installed skills: run `workflow-migrate` before starting a role. Use `--all` to report ready IDs. Report blocked features and missing dependencies when relevant. If the backlog is exhausted, suggest `feature-propose`.
 
 ## Role Selection
 

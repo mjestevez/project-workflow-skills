@@ -10,6 +10,15 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.30.0
+
+- Released: 2026-12-12
+- Changes: the CLI no longer refuses or requires any step. `check-role`, `check-tests <id>`, `check-evidence`, `handoff submit/verify/defer`, `policy`, `revision`, `close`, `reuse`, `status`, `migrate --record` and `integration-stop` return `problems` (and `warnings`) with exit 0, and only unreadable input is an error. `handoff submit` always records the handoff with its problems (it prints `recorded`, no longer `accepted`), and an implementer `phase` needs no verification: it runs the focal tests of what it touched. `verify-handoff` returns `passed: false` with the cause instead of failing. `--actor visual` no longer runs the screen dump: it records the dumps the visual validator left and their findings, so `verification-plan.json` needs no `dump` and `--keep-dumps` changes nothing. Approvals are recorded as given, with any mismatch in `problems`. `--report` is accepted and changes nothing. Needs feature-board 0.26.0, which shows the `problems` of `check-evidence` in the final review and no longer stops at a spent budget.
+- Automatic: none
+- Steps:
+  - Project, visual: when a `verification-plan.json` of an open feature has a `dump` command that `ENVIRONMENT.md` does not name, add it to `ENVIRONMENT.md` under the words "screen dump", with its filter if it takes one. It is done when `ENVIRONMENT.md` names the command. The `dump` key can stay: nothing reads it.
+- Ask: none
+
 ## 0.29.1
 
 - Released: 2026-12-12

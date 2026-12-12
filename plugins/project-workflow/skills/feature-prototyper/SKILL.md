@@ -65,7 +65,7 @@ Write `prototype/prototype.html`: one self-contained page with no external reque
 
 Draw it with care: it is small, not rough, and whatever it shows the implementer may take as is.
 
-Run `check-visual <id> --stage design`, fix what it reports and look at its warnings.
+Run `check-visual <id> --stage design`, fix its `problems` (no frames or ids, states that differ from the delta's `## Visual states`) and look at its warnings and the inventory it returns.
 
 ## Output Summary
 
@@ -74,5 +74,3 @@ Return:
 - `outcome`: `done`, or `blocked` with the question in `details`.
 - `summary`: Spanish Markdown in a `### Prototipo` section: the screens and states shown and how to move between them, what is fixed and what is indicative, the assets reused or created, and what was rebuilt from code.
 - `subject`: empty. `details`: empty unless blocked.
-
-Give every frame explicit `data-screen` and `data-state` attributes, covering exactly the states listed in the delta. IDs are unique within each frame and appear in reading order. Mark literal fixed copy with `data-copy`. Run `check-visual <id> --stage design` before handing off to planning and verify the resulting inventory.

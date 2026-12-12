@@ -47,17 +47,27 @@ class WorkflowTest(unittest.TestCase):
             return json.loads(path.read_text(encoding="utf-8"))
         path.write_text(json.dumps(items, indent=2) + "\n", encoding="utf-8")
 
-    def run_cli(self, *args, stdin=None, fails=False, env=None, rejected=False):
+    def run_cli(self, *args, stdin=None, fails=False, env=None):
         result = subprocess.run([sys.executable, str(CLI), "--root", str(self.root), *args],
                                 capture_output=True, encoding="utf-8", input=stdin, env=env)
-        if rejected:
-            self.assertEqual(result.returncode, 2, result.stderr)
-            return json.loads(result.stderr)["problems"]
         if fails:
             self.assertEqual(result.returncode, 1, result.stdout)
             return json.loads(result.stderr)["error"]
         self.assertEqual(result.returncode, 0, result.stderr)
         return json.loads(result.stdout)
+
+    def problems(self, *args, **options):
+        """The problems a command states as facts, with exit 0: the CLI never refuses."""
+        result = self.run_cli(*args, **options)
+        self.assertTrue(result["problems"], result)
+        self.assertFalse(result.get("ok"), result)
+        return "\n".join(result["problems"])
+
+    def failed(self, *args, **options):
+        """The cause of a verification that did not pass, stated with exit 0."""
+        result = self.run_cli(*args, **options)
+        self.assertFalse(result["passed"], result)
+        return result["cause"]
 
     def test_specs_brought_by_a_merge_of_the_principal_branch_are_not_an_edit(self):
         def git(*args):
@@ -78,12 +88,12 @@ class WorkflowTest(unittest.TestCase):
         git("add", "app.txt")
         self.run_cli("check-role", "example", "--role", "planner", "--outcome", "block")
         (self.root / "docs/specs/other.md").write_text("# Edited\n", encoding="utf-8")
-        self.assertIn("only the close", self.run_cli("check-role", "example", "--role", "planner", "--outcome",
-                                                     "block", fails=True))
+        self.assertIn("outside the close", self.problems("check-role", "example", "--role", "planner", "--outcome",
+                                                         "block"))
         (self.root / "docs/specs/other.md").write_text("# Other\n", encoding="utf-8")
         (self.root / "docs/specs/mine.md").write_text("# Mine\n", encoding="utf-8")
-        self.assertIn("only the close", self.run_cli("check-role", "example", "--role", "planner", "--outcome",
-                                                     "block", fails=True))
+        self.assertIn("outside the close", self.problems("check-role", "example", "--role", "planner", "--outcome",
+                                                         "block"))
 
     def test_gate_preflight_reports_missing_project_tools(self):
         env = {**os.environ, "PROJECT_WORKFLOW_REQUIRED_TOOLS": "missing-project-workflow-test-tool"}
@@ -277,23 +287,23 @@ class WorkflowTest(unittest.TestCase):
         self.run_cli("revision", "example", "--confirm", revision)
         check = ("check-role", "example", "--role", "implementer", "--outcome", "implemented")
         verify = ("verify-handoff", "example", "--actor", "implementer")
-        self.assertIn("verify-handoff", self.run_cli(*check, fails=True))
+        self.assertIn("verify-handoff", self.problems(*check))
         environment = self.root / "ENVIRONMENT.md"
         environment.write_text("# Environment\n\n## Static checks\n\n- `echo typecheck failed; exit 2`\n",
                                encoding="utf-8")
-        self.assertIn("typecheck failed", self.run_cli(*verify, fails=True))
+        self.assertIn("typecheck failed", self.failed(*verify))
         environment.unlink()
         source = self.root / "stats.py"
         good = source.read_text(encoding="utf-8")
         source.write_text("def render(instant): return '<main></main>'\n", encoding="utf-8")
-        self.assertIn("stats-instant exited", self.run_cli(*verify, fails=True))
+        self.assertIn("stats-instant exited", self.failed(*verify))
         source.write_text(good, encoding="utf-8")
         self.assertTrue(self.run_cli(*verify)["passed"])
         with tempfile.TemporaryDirectory() as auxiliary:
             env = {**os.environ, "PATH": f"{auxiliary}{os.pathsep}{os.environ['PATH']}"}
-            self.run_cli(*check, env=env)
+            self.assertTrue(self.run_cli(*check, env=env)["ok"])
         source.write_text(good + "\n# A later edit\n", encoding="utf-8")
-        self.assertIn("stale implementer verification (tree)", self.run_cli(*check, fails=True))
+        self.assertIn("stale implementer verification (tree)", self.problems(*check))
         (self.root / "init.sh").unlink()
         self.assertFalse(self.run_cli("gate", "example")["passed"])
 
@@ -306,7 +316,7 @@ class WorkflowTest(unittest.TestCase):
         host = self.run_cli("gate", "example", "--preflight")["environment"]
         self.assertEqual(host["missing"], [])
         self.assertIn("ENVIRONMENT.md:6", host["invalid"][0])
-        self.assertIn("ENVIRONMENT.md:6", self.run_cli("migrate", "--record", fails=True))
+        self.assertIn("ENVIRONMENT.md:6", self.problems("migrate", "--record"))
 
     def test_visual_rejects_empty_matrix_duplicate_keys_and_invalid_geometry(self):
         self.plan()
@@ -319,14 +329,14 @@ class WorkflowTest(unittest.TestCase):
         page.write_text('<section data-screen="statistics"><h1 data-id="title">Report</h1></section>',
                         encoding="utf-8")
         design = ("check-visual", "example", "--stage", "design")
-        self.assertIn("explicit data-screen and data-state", self.run_cli(*design, fails=True))
+        self.assertIn("explicit data-screen and data-state", "\n".join(self.run_cli(*design)["problems"]))
         page.write_text('<section data-screen="statistics" data-state="state0">'
                         '<h1 data-id="title">Report</h1></section>', encoding="utf-8")
-        self.assertIn("state26", self.run_cli(*design, fails=True))
+        self.assertIn("state26", "\n".join(self.run_cli(*design)["problems"]))
         frames = "".join(f'<section data-screen="statistics" data-state="state{i}">'
                          '<h1 data-id="title">Report</h1></section>' for i in range(27))
         page.write_text(frames, encoding="utf-8")
-        self.assertEqual(len(self.run_cli(*design)["inventory"]), 27)
+        self.assertEqual((len(self.run_cli(*design)["inventory"]), self.run_cli(*design)["problems"]), (27, []))
         shots = self.folder / "screenshots"
         shots.mkdir()
         for i in range(27):
@@ -358,7 +368,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertTrue(any(finding.startswith("0-Wide.json") and "unexpected frame or size" in finding
                             for finding in findings))
         page.write_text(frames.replace("</section>", '<p data-id="title">Duplicate</p></section>', 1), encoding="utf-8")
-        self.assertIn("duplicate data-id", self.run_cli(*design, fails=True))
+        self.assertIn("duplicate data-id", "\n".join(self.run_cli(*design)["problems"]))
 
     def test_successful_gate_rechecks_tool_replacement_and_service_health_before_reusing(self):
         if os.name == "nt":
@@ -391,12 +401,15 @@ class WorkflowTest(unittest.TestCase):
         (self.root / "ENVIRONMENT.md").write_text(
             "# Environment\n\n## Integration\n\n- `backend` — start: `true` — health: `true` — stop: `touch stopped`\n"
             "- `cache` — start: `true` — health: `true`\n", encoding="utf-8")
-        refused = self.run_cli("integration-stop")
-        self.assertTrue(refused["refused"])
-        self.assertFalse((self.root / "stopped").exists())
+        # Outside the board the stop still runs: the warning states who owns the backend.
+        outside = self.run_cli("integration-stop")
+        self.assertIn("WORKFLOW_BOARD_ENV_OWNER", outside["warnings"][0])
+        self.assertEqual(outside["stopped"], ["backend"])
+        (self.root / "stopped").unlink()
         owner = {**os.environ, "WORKFLOW_BOARD_ENV_OWNER": "1"}
         result = self.run_cli("integration-stop", env=owner)
         self.assertEqual((result["stopped"], result["failed"], result["passed"]), (["backend"], [], True))
+        self.assertNotIn("warnings", result)
         self.assertTrue((self.root / "stopped").exists())
         (self.root / "ENVIRONMENT.md").write_text(
             "# Environment\n\n## Integration\n\n- `backend` — health: `true` — stop: `false`\n", encoding="utf-8")
@@ -560,7 +573,7 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("inicio.lista", visual)
         self.assertNotIn("code map", visual)
 
-    def test_status_keeps_each_role_to_its_own_statuses(self):
+    def test_status_records_what_a_role_declares_and_notes_an_unusual_one(self):
         error = self.run_cli("status", "example", "specified", "--role", "planner", fails=True)
         self.assertIn("Delta", error)
         self.plan()
@@ -568,8 +581,9 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(result, {"id": "example", "from": "draft", "status": "specified", "areas": ["example"]})
         entry = self.index()[0]
         self.assertEqual((entry["status"], entry["areas"], entry["note"]), ("specified", ["example"], "kept"))
-        self.assertIn("cannot set implemented", self.run_cli("status", "example", "implemented", "--role", "planner",
-                                                             fails=True))
+        unusual = self.run_cli("status", "example", "implemented", "--role", "planner")
+        self.assertEqual(unusual["status"], "implemented")
+        self.assertIn("usually declares specified", unusual["warnings"][0])
         self.run_cli("status", "example", "in_progress", "--role", "implementer")
         self.run_cli("status", "example", "implemented", "--role", "implementer")
         # A replan that changes the agreed behavior sends the implementation back to be redone.
@@ -599,18 +613,18 @@ class WorkflowTest(unittest.TestCase):
 
     def test_check_role_reports_what_a_role_left_undone(self):
         self.plan()
-        error = self.run_cli("check-role", "example", "--role", "planner", fails=True)
+        error = self.problems("check-role", "example", "--role", "planner")
         self.assertIn("status is draft", error)
         self.assertIn("areas are []", error)
         self.run_cli("status", "example", "specified", "--role", "planner")
         self.assertEqual(self.run_cli("check-role", "example", "--role", "planner")["status"], "specified")
-        self.assertIn("prototype", self.run_cli("check-role", "example", "--role", "prototyper", fails=True))
+        self.assertIn("prototype", self.problems("check-role", "example", "--role", "prototyper"))
         (self.folder / "prototype").mkdir()
         (self.folder / "prototype/prototype.html").write_text("<p>Hi</p>", encoding="utf-8")
-        self.assertIn("no frames", self.run_cli("check-role", "example", "--role", "prototyper", fails=True))
+        self.assertIn("no frames", self.problems("check-role", "example", "--role", "prototyper"))
         (self.folder / "prototype/prototype.html").write_text('<section data-screen="inicio">Hi</section>',
                                                              encoding="utf-8")
-        self.assertIn("explicit data-screen and data-state", self.run_cli("check-role", "example", "--role", "prototyper", fails=True))
+        self.assertIn("explicit data-screen and data-state", self.problems("check-role", "example", "--role", "prototyper"))
         (self.folder / "prototype/prototype.html").unlink()
         self.prototype()
         result = self.run_cli("check-role", "example", "--role", "prototyper")
@@ -632,18 +646,24 @@ class WorkflowTest(unittest.TestCase):
         subprocess.run(["git", "add", "."], cwd=self.root, check=True)
         subprocess.run(["git", "commit", "-qm", "Plan"], cwd=self.root, check=True)
         self.run_cli("status", "example", "implemented", "--role", "implementer")
-        self.assertIn("no new entry", self.run_cli("check-role", "example", "--role", "implementer", fails=True))
+        self.assertIn("no new entry", self.problems("check-role", "example", "--role", "implementer"))
         self.run_cli("log", "example", "--title", "Built it", stdin="- Done: EX-001\n")
-        self.run_cli("check-role", "example", "--role", "implementer")
+        self.assertTrue(self.run_cli("check-role", "example", "--role", "implementer")["ok"])
+        # An interim phase hands off without a verification: it ran the focal tests of what it touched.
+        self.run_cli("status", "example", "in_progress", "--role", "implementer")
+        revision = self.run_cli("revision", "example")["revision"]
+        self.run_cli("revision", "example", "--confirm", revision)
+        self.assertTrue(self.run_cli("check-role", "example", "--role", "implementer", "--outcome", "phase")["ok"])
+        self.run_cli("status", "example", "implemented", "--role", "implementer")
         (self.root / "docs/specs/example.md").write_text("# Early\n", encoding="utf-8")
-        self.assertIn("only the close", self.run_cli("check-role", "example", "--role", "implementer", fails=True))
+        self.assertIn("outside the close", self.problems("check-role", "example", "--role", "implementer"))
         (self.root / "docs/specs/example.md").unlink()
-        self.assertIn("Verdict: accept", self.run_cli("check-role", "example", "--role", "validator", fails=True))
+        self.assertIn("Verdict: accept", self.problems("check-role", "example", "--role", "validator"))
         (self.folder / "validation.md").write_text("- Verdict: accept\n", encoding="utf-8")
         self.run_cli("check-role", "example", "--role", "validator")
         (self.folder / "screenshots").mkdir()
         (self.folder / "visual-review.md").write_text("- Verdict: accept\n", encoding="utf-8")
-        self.assertIn("no default dump", self.run_cli("check-role", "example", "--role", "visual", fails=True))
+        self.assertIn("no default dump", self.problems("check-role", "example", "--role", "visual"))
 
         def dump(name, state, elements, size="default"):
             (self.folder / f"screenshots/{name}.json").write_text(json.dumps(
@@ -944,11 +964,11 @@ class WorkflowTest(unittest.TestCase):
                                                 .replace("- Prefix: `EX`\n- Purpose: Example spec.\n\n", "")
                                                 .replace("EX-001", "EX-003"), encoding="utf-8")
         self.run_cli("check-delta", "example")
-        problems = self.run_cli("check-tests", "example", rejected=True)
-        self.assertEqual(problems, ["EX-003 has no test that names it"])
+        result = self.run_cli("check-tests", "example")
+        self.assertEqual((result["problems"], result["passed"]), (["EX-003 has no test that names it"], False))
         with (self.root / "web/e2e/run.spec.ts").open("a", encoding="utf-8") as tests:
             tests.write("test('EX-003 runs again', async () => {})\ntest('stops', async () => {})\n")
-        problems = self.run_cli("check-tests", "example", rejected=True)
+        problems = self.run_cli("check-tests", "example")["problems"]
         self.assertEqual(problems, ["web/e2e/run.spec.ts:7 stops names no requirement ID and is not TECH"])
         (self.root / "web/e2e/run.spec.ts").write_text(
             (self.root / "web/e2e/run.spec.ts").read_text(encoding="utf-8").replace("'stops'", "'EX-002 stops'"),
@@ -973,20 +993,20 @@ class WorkflowTest(unittest.TestCase):
                          "- Pruebas: lentas.\n")
         self.assertEqual((self.root / "docs/specs/README.md").read_text(encoding="utf-8"), "- Tests: kept\n")
 
-    def test_only_the_visual_validator_runs_the_screen_dump(self):
+    def test_no_verification_runs_the_screen_dump(self):
         self.handoff_ready()
+        self.prototype()
         entries = self.index()
         entries[0]["visual"] = True
         self.index(entries)
+        # A plan from before 0.30.0 may still name the dump: nothing runs it, the visual validator does.
         plan = json.loads((self.folder / "verification-plan.json").read_text(encoding="utf-8"))
         plan["dump"] = "echo run >> dump-runs.txt; exit 3"
         (self.folder / "verification-plan.json").write_text(json.dumps(plan), encoding="utf-8")
-        self.assertNotIn("screen dump", self.run_cli("verify-handoff", "example", "--actor", "implementer")["results"])
-        self.assertNotIn("screen dump", self.run_cli("verify-handoff", "example", "--actor", "validator")["results"])
+        for actor in ("implementer", "validator"):
+            self.assertNotIn("screen dump", self.run_cli("verify-handoff", "example", "--actor", actor)["results"])
+        self.assertIn("No screen dumps", self.failed("verify-handoff", "example", "--actor", "visual"))
         self.assertFalse((self.root / "dump-runs.txt").exists())
-        self.assertIn("screen dump exited with 3",
-                      self.run_cli("verify-handoff", "example", "--actor", "visual", fails=True))
-        self.assertEqual((self.root / "dump-runs.txt").read_text(encoding="utf-8"), "run\n")
 
     def test_the_validator_judges_the_implementers_gate_without_running_it_again(self):
         self.handoff_ready()
@@ -1018,12 +1038,10 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(record["differs"], ["tree"])
         self.assertEqual(record["changed"], {"presentation": ["app.css"], "code": ["app.py"],
                                              "tests": ["tests/test_app.py"]})
-        # The verdicts stay with the commands that judge; --report states them and leaves the call to the caller.
+        # The checks state what is stale with exit 0 and leave the call to the caller; --report changes nothing.
         check = ("check-role", "example", "--role", "implementer", "--outcome", "implemented")
-        self.assertIn("stale implementer verification (tree)", self.run_cli(*check, fails=True))
-        report = self.run_cli(*check, "--report")
-        self.assertFalse(report["ok"])
-        self.assertTrue(any("stale implementer verification (tree)" in item for item in report["problems"]))
+        self.assertIn("stale implementer verification (tree)", self.problems(*check))
+        self.assertEqual(self.run_cli(*check, "--report"), self.run_cli(*check))
 
     def test_the_orchestrator_carries_a_verification_over_a_presentation_change(self):
         self.handoff_ready()
@@ -1031,7 +1049,7 @@ class WorkflowTest(unittest.TestCase):
         (self.root / "app.css").write_text("a {}\n", encoding="utf-8")
         self.run_cli("verify-handoff", "example", "--actor", "implementer")
         (self.root / "app.css").write_text("a { color: red }\n", encoding="utf-8")
-        check = ("check-role", "example", "--role", "implementer", "--outcome", "implemented", "--report")
+        check = ("check-role", "example", "--role", "implementer", "--outcome", "implemented")
         stale = lambda: [item for item in self.run_cli(*check)["problems"] if "stale" in item]
         self.assertTrue(stale())
         reused = self.run_cli("reuse", "example", "--actor", "implementer", "--reason", "only the stylesheet changed")
@@ -1042,12 +1060,15 @@ class WorkflowTest(unittest.TestCase):
         # Another change of code is not covered by that decision.
         (self.root / "app.css").write_text("a { color: blue }\n", encoding="utf-8")
         self.assertTrue(stale())
-        # A changed agreement is never carried over.
+        # Carrying it over a changed agreement is the orchestrator's call too: the reuse names it and warns.
         plan = json.loads((self.folder / "verification-plan.json").read_text(encoding="utf-8"))
         plan["scenarios"][0]["expected"] = "exit 0, quickly"
         (self.folder / "verification-plan.json").write_text(json.dumps(plan), encoding="utf-8")
-        self.assertIn("plan changed", self.run_cli("reuse", "example", "--actor", "implementer", "--reason", "x",
-                                                   fails=True))
+        self.assertTrue(stale())
+        carried = self.run_cli("reuse", "example", "--actor", "implementer", "--reason", "only the wording changed")
+        self.assertEqual(sorted(carried["differs"]), ["plan", "tree"])
+        self.assertIn("plan", carried["warnings"][0])
+        self.assertEqual(stale(), [])
 
     def test_a_visual_recheck_keeps_the_frames_it_did_not_refresh(self):
         self.handoff_ready()
@@ -1076,15 +1097,14 @@ class WorkflowTest(unittest.TestCase):
             "            'viewport': {'width': 390, 'height': 844}, 'run': n,\n"
             "            'elements': [{'id': i, 'frame': f} for i, f in elements]}))\n"
             "        (out / (name + '.png')).write_bytes(b'png%d' % n)\n", encoding="utf-8")
-        python = shlex.quote(Path(sys.executable).as_posix())
-        plan = json.loads((self.folder / "verification-plan.json").read_text(encoding="utf-8"))
-        plan["dump"] = f"{python} {shlex.quote(script.as_posix())}"
-        (self.folder / "verification-plan.json").write_text(json.dumps(plan), encoding="utf-8")
+        # The visual validator runs its dump; the verification records what it left, once, without running it.
+        subprocess.run([sys.executable, str(script)], cwd=self.root, check=True)
         first = self.run_cli("verify-handoff", "example", "--actor", "visual")
         self.assertEqual({item["tree"] for item in first["dumps"].values()}, {first["tree"]})
+        self.assertEqual(first["findings"], [])
         (self.root / "app.css").write_text("a { color: red }\n", encoding="utf-8")
         subprocess.run([sys.executable, str(script), "lleno"], cwd=self.root, check=True)
-        second = self.run_cli("verify-handoff", "example", "--actor", "visual", "--keep-dumps")
+        second = self.run_cli("verify-handoff", "example", "--actor", "visual")
         runs = (self.folder / "screenshots/runs.txt").read_text(encoding="utf-8").count("run")
         self.assertEqual(runs, 2)
         self.assertEqual({name: item["tree"] == second["tree"] for name, item in second["dumps"].items()},
@@ -1109,8 +1129,13 @@ class WorkflowTest(unittest.TestCase):
         row = {"id": "EX-001-gate", "entry": "run", "data": "none", "expected": "runs", "environment": "any",
                "mode": "gate", "tests": ["EX-001", "test_run", "RunSuite"]}
         verify = ("verify-handoff", "example", "--actor", "validator")
-        for broken, message in ((dict(row, tests=["EX-404"]), "no test file declares: ['EX-404']"),
-                                (dict(row, command="true"), "has no command"), (dict(row, mode="other"), "mode is")):
+        # A scenario naming tests nobody declares cannot pass; a malformed plan is input the CLI cannot read.
+        path.write_text(json.dumps(dict(plan, scenarios=plan["scenarios"] + [dict(row, tests=["EX-404"])])),
+                        encoding="utf-8")
+        self.assertIn("no test file declares: ['EX-404']", self.failed(*verify))
+        self.assertIn("no test file declares: ['EX-404']",
+                      self.problems("check-role", "example", "--role", "planner", "--outcome", "design"))
+        for broken, message in ((dict(row, command="true"), "has no command"), (dict(row, mode="other"), "mode is")):
             path.write_text(json.dumps(dict(plan, scenarios=plan["scenarios"] + [broken])), encoding="utf-8")
             self.assertIn(message, self.run_cli(*verify, fails=True))
         path.write_text(json.dumps(dict(plan, scenarios=plan["scenarios"] + [row])), encoding="utf-8")
@@ -1156,40 +1181,49 @@ class WorkflowTest(unittest.TestCase):
         environment = self.root / "ENVIRONMENT.md"
         text = environment.read_text(encoding="utf-8") if environment.exists() else "# Environment\n"
         environment.write_text(text + "\n## Static checks\n\n- `exit 3`\n", encoding="utf-8")
-        failed = self.run_cli("verify-handoff", "example", "--actor", "validator", fails=True)
-        self.assertIn("exit 3", failed)
+        failed = self.run_cli("verify-handoff", "example", "--actor", "validator")
+        self.assertEqual((failed["passed"], failed["steps"]["static"]["outcome"]), (False, "fail"))
+        self.assertIn("exit 3", failed["cause"])
         self.assertFalse(marker.exists())
+        self.assertEqual(self.run_cli("attempts", "example")[-1]["outcome"], "failed")
 
-    def test_handoff_accept_needs_every_open_finding_closed_in_the_same_turn(self):
+    def test_handoff_submit_records_what_the_role_gives_and_states_what_differs_from_the_contract(self):
         self.handoff_ready()
         brief = self.run_cli("handoff", "brief", "example", "--role", "validator")
         self.assertEqual(brief["open_findings"], [])
         self.assertEqual(brief["criteria"], ["EX-001-run"])
-        # revise opens EXP-VAL-01 and writes validation.md from the data
-        rejected = self.submit("validator", "revise", {"findings": []}, code=2)
-        self.assertFalse(rejected["accepted"])
+        # revise opens EXP-VAL-01 and writes validation.md from the data; one without findings is recorded as given
+        empty = self.submit("validator", "revise", {"findings": []})
+        self.assertEqual((empty["recorded"], empty["ok"]), (True, False))
+        self.assertIn("revise needs findings", " ".join(empty["problems"]))
         opened = self.submit("validator", "revise", {"findings": [{"id": "EXP-VAL-01", "evidence": "CSV vacío"}],
                                                     "report": "## Repair brief\n\nExporta las filas."})
-        self.assertTrue(opened["accepted"])
+        self.assertTrue(opened["ok"])
         self.assertIn("- Finding: EXP-VAL-01 | CSV vacío", (self.folder / "validation.md").read_text(encoding="utf-8"))
         self.assertEqual(self.ledger()["findings"]["functional:EXP-VAL-01"]["state"], "open")
         brief = self.run_cli("handoff", "brief", "example", "--role", "validator")
         self.assertEqual([item["id"] for item in brief["open_findings"]], ["EXP-VAL-01"])
         self.assertTrue(self.run_cli("verify-handoff", "example", "--actor", "validator")["passed"])
         criteria = [{"id": "EX-001-run", "result": "exit 0"}]
-        # E5: accept without the closure is rejected inside the session with the exact missing ID
-        rejected = self.submit("validator", "accept", {"criteria": criteria, "report": "ok"}, code=2)
-        self.assertIn("missing closures: ['EXP-VAL-01']", " ".join(rejected["problems"]))
-        rejected = self.submit("validator", "accept", {"verified": [{"id": "EXP-VAL-01", "evidence": "x"},
-                                                                    {"id": "OTHER-1", "evidence": "y"}],
-                                                       "criteria": criteria}, code=2)
-        self.assertIn("OTHER-1", " ".join(rejected["problems"]))
-        rejected = self.submit("validator", "accept", {"verified": [{"id": "EXP-VAL-01", "evidence": "7 filas"}]}, code=2)
-        self.assertIn("EX-001-run", " ".join(rejected["problems"]))
-        self.assertEqual(len(self.ledger()["handoffs"]), 1)
+        # An accept without the closure is recorded; the finding stays open and the problem names it
+        partial = self.submit("validator", "accept", {"criteria": criteria, "report": "ok"})
+        self.assertIn("still open: ['EXP-VAL-01']", " ".join(partial["problems"]))
+        self.assertEqual((partial["open"], self.ledger()["handoffs"][-1]["problems"]),
+                         (["functional:EXP-VAL-01"], partial["problems"]))
+        extra = self.submit("validator", "accept", {"verified": [{"id": "OTHER-1", "evidence": "y"}],
+                                                    "criteria": criteria})
+        self.assertIn("OTHER-1", " ".join(extra["problems"]))
+        self.assertNotIn("functional:OTHER-1", self.ledger()["findings"])
+        missing = self.submit("validator", "accept", {"verified": [{"id": "EXP-VAL-01", "evidence": "x"}]})
+        self.assertIn("EX-001-run", " ".join(missing["problems"]))
+        self.assertEqual(len(self.ledger()["handoffs"]), 5)
+        # The verified closure of that last one closed the finding; reopen it to close it again below
+        ledger = self.ledger()
+        ledger["findings"]["functional:EXP-VAL-01"]["state"] = "open"
+        (self.folder / "handoff-ledger.json").write_text(json.dumps(ledger), encoding="utf-8")
         accepted = self.submit("validator", "accept", {"verified": [{"id": "EXP-VAL-01", "evidence": "7 filas"}],
                                                        "criteria": criteria, "report": "Todo correcto"})
-        self.assertTrue(accepted["accepted"])
+        self.assertEqual((accepted["recorded"], accepted["problems"]), (True, []))
         finding = self.ledger()["findings"]["functional:EXP-VAL-01"]
         self.assertEqual((finding["state"], finding["closure"]), ("closed", "7 filas"))
         record = (self.folder / "validation.md").read_text(encoding="utf-8")
@@ -1198,40 +1232,50 @@ class WorkflowTest(unittest.TestCase):
         self.run_cli("check-role", "example", "--role", "validator", "--outcome", "accept")
         verify = ("handoff", "verify", "example", "--handoff", accepted["handoff_id"], "--role", "validator",
                   "--outcome", "accept")
-        self.assertEqual(self.run_cli(*verify)["open"], [])
-        # A forged, stale or mismatched handoff_id never passes
+        checked = self.run_cli(*verify)
+        self.assertEqual((checked["valid"], checked["open"], checked["submit_problems"]), (True, [], []))
+        # A forged, stale or mismatched handoff_id is stated as such, with exit 0
         for args, problem in (((*verify[:4], "h-99"), "not a sealed handoff"),
                               ((*verify[:4], opened["handoff_id"]), "not the role's latest"),
                               ((*verify, "--since", str(time.time() + 60)), "before this turn")):
-            result = subprocess.run([sys.executable, str(CLI), "--root", str(self.root), *args],
-                                    capture_output=True, encoding="utf-8")
-            self.assertEqual(result.returncode, 2, result.stderr)
-            self.assertIn(problem, " ".join(json.loads(result.stdout)["problems"]))
+            result = self.run_cli(*args)
+            self.assertFalse(result["valid"])
+            self.assertIn(problem, " ".join(result["problems"]))
+        self.assertIn("still open", " ".join(self.run_cli(*verify[:4], partial["handoff_id"])["submit_problems"]))
         ledger = self.ledger()
         ledger["handoffs"][-1]["verified"][0]["evidence"] = "edited by hand"
         (self.folder / "handoff-ledger.json").write_text(json.dumps(ledger), encoding="utf-8")
-        result = subprocess.run([sys.executable, str(CLI), "--root", str(self.root), *verify], capture_output=True,
-                                encoding="utf-8")
-        self.assertEqual(result.returncode, 2)
-        self.assertIn("seal", result.stdout)
+        self.assertIn("seal", " ".join(self.run_cli(*verify)["problems"]))
 
     def test_handoff_block_implementer_and_legacy_markdown(self):
         self.handoff_ready()
-        rejected = self.submit("validator", "block", {"blocker": {"impediment": "VPN caída", "owner": "IT"}}, code=2)
-        self.assertIn("resume_when", " ".join(rejected["problems"]))
+        incomplete = self.submit("validator", "block", {"blocker": {"impediment": "VPN caída", "owner": "IT"}})
+        self.assertIn("resume_when", " ".join(incomplete["problems"]))
         self.assertTrue(self.submit("validator", "block", {"blocker": {
-            "impediment": "VPN caída", "owner": "IT", "resume_when": "ping ok"}})["accepted"])
-        rejected = self.submit("implementer", "implemented", {"summary": "hecho"}, code=2)
-        self.assertIn("verify-handoff", " ".join(rejected["problems"]))
-        self.assertIn("not one of", " ".join(self.submit("implementer", "accept", {}, code=2)["problems"]))
+            "impediment": "VPN caída", "owner": "IT", "resume_when": "ping ok"}})["ok"])
+        unverified = self.submit("implementer", "implemented", {"summary": "hecho"})
+        self.assertIn("verify-handoff", " ".join(unverified["problems"]))
+        # An interim phase needs no verification: the implementer ran the focal tests of what it touched.
+        self.run_cli("status", "example", "in_progress", "--role", "implementer")
+        self.run_cli("log", "example", "--title", "Phase 1", stdin="- Done: phase 1\n")
+        phase = self.submit("implementer", "phase", {"summary": "fase 1"})
+        self.assertFalse([item for item in phase["problems"] if "verif" in item], phase["problems"])
+        self.run_cli("status", "example", "implemented", "--role", "implementer")
+        # An outcome outside the role's vocabulary is input the CLI cannot record.
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        (Path(outside.name) / "empty.json").write_text("{}", encoding="utf-8")
+        self.assertIn("not one of", self.run_cli("handoff", "submit", "example", "--role", "implementer", "--outcome",
+                                                 "accept", "--input", str(Path(outside.name) / "empty.json"),
+                                                 fails=True))
         # For one version a markdown report is accepted and parsed with the old lines
         self.submit("validator", "revise", "# Validation\n\n- Verdict: revise\n- Finding: EXP-VAL-01 | vacío\n")
         self.run_cli("verify-handoff", "example", "--actor", "validator")
-        rejected = self.submit("validator", "accept", "- Verdict: accept\n- Criterion: EX-001-run | ok\n", code=2)
-        self.assertIn("EXP-VAL-01", " ".join(rejected["problems"]))
+        partial = self.submit("validator", "accept", "- Verdict: accept\n- Criterion: EX-001-run | ok\n")
+        self.assertIn("EXP-VAL-01", " ".join(partial["problems"]))
         accepted = self.submit("validator", "accept", "- Verdict: accept\n- Criterion: EX-001-run | ok\n"
                                                       "- Verified: EXP-VAL-01 | 7 filas\n")
-        self.assertTrue(accepted["accepted"])
+        self.assertEqual((accepted["recorded"], accepted["open"]), (True, []))
         self.assertTrue(self.ledger()["handoffs"][-1]["legacy_markdown"])
 
     def test_handoff_migrate_imports_contract_7_findings_mid_revalidation(self):
@@ -1246,7 +1290,7 @@ class WorkflowTest(unittest.TestCase):
         state.write_text(json.dumps({"findings": {"visual:VIS-02": {"id": "VIS-02", "category": "visual",
                                                                     "evidence": "solape", "state": "closed"}},
                                      "repair_counts": {"functional": 2}}), encoding="utf-8")
-        self.assertIn("revision", self.run_cli("policy", "example", "--review", fails=True) + "revision")
+        self.assertTrue(self.run_cli("policy", "example", "--review")["problems"])
         result = self.run_cli("handoff", "migrate", "example", "--input", str(state), "--contract", "7")
         self.assertEqual(result["open"], ["functional:EXP-VAL-01"])
         again = self.run_cli("handoff", "migrate", "example", "--input", str(state), "--contract", "7")
@@ -1257,11 +1301,11 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(ledger["migrated"]["from_contract"], 7)
         brief = self.run_cli("handoff", "brief", "example", "--role", "validator")
         self.assertEqual([item["id"] for item in brief["open_findings"]], ["EXP-VAL-01"])
-        self.assertIn("Open findings", self.run_cli("policy", "example", "--review", fails=True))
+        self.assertIn("Open findings", self.problems("policy", "example", "--review"))
         self.run_cli("verify-handoff", "example", "--actor", "validator")
         accepted = self.submit("validator", "accept", {"verified": [{"id": "EXP-VAL-01", "evidence": "7 filas"}],
                                                        "criteria": [{"id": "EX-001-run", "result": "ok"}]})
-        self.assertTrue(accepted["accepted"])
+        self.assertEqual((accepted["recorded"], accepted["open"]), (True, []))
         self.assertEqual(self.ledger()["findings"]["functional:EXP-VAL-01"]["state"], "closed")
 
     def bash_ready(self):
@@ -1341,8 +1385,10 @@ class WorkflowTest(unittest.TestCase):
                                   "expected": "the banner shows", "environment": "staging"})
         (self.folder / "verification-plan.json").write_text(json.dumps(plan), encoding="utf-8")
         self.submit("validator", "revise", {"findings": [{"id": "EX-VAL-01", "evidence": "copy unclear"}]})
-        self.assertIn("approval", self.run_cli("handoff", "defer", "example", "--item", "functional:EX-VAL-01",
-                                               "--reason", "copy review", fails=True))
+        # A deferral without the user's approval is recorded as given, and the problem says what it lacks.
+        self.assertIn("no --approval", self.problems("handoff", "defer", "example", "--item", "functional:EX-VAL-01",
+                                                     "--reason", "copy review"))
+        self.assertEqual(self.ledger()["findings"]["functional:EX-VAL-01"]["deferred"]["approval"], "")
         self.assertIn("not a manual scenario", self.run_cli(
             "handoff", "defer", "example", "--item", "manual:EX-001-run", "--approval", "user", "--reason", "x",
             fails=True))
@@ -1369,7 +1415,7 @@ class WorkflowTest(unittest.TestCase):
         self.run_cli("policy", "example")
         self.commit("Implementation")
         close = ("close", "example", "--approved-revision", revision, "--input", str(source))
-        self.assertIn("changed after final approval", self.run_cli(*close, "--check", fails=True))
+        self.assertIn("final approval is not for the current candidate", self.problems(*close, "--check"))
         checked = self.run_cli(*close, "--check", "--board-approved")
         self.assertEqual(checked["pending"], ["functional:EX-VAL-01", "manual:EX-001-deploy"])
         applied = self.run_cli(*close, "--apply", "--board-approved")
@@ -1380,6 +1426,9 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("`example` manual:EX-001-deploy: only checkable on staging", pending)
         self.assertEqual(self.run_cli("close", "--resume")["closed"], "example")
         self.assertEqual(pending, (self.root / "docs/PENDING.md").read_text(encoding="utf-8"))
+        # Before the commit the journal stays: --finish states it and keeps the way to resume.
+        early = self.run_cli("close", "--finish")
+        self.assertEqual((early["finished"], early["problems"]), (None, ["The close has not been committed"]))
         self.commit("Close")
         self.assertEqual(self.run_cli("close", "--finish")["finished"], "example")
 

@@ -51,7 +51,7 @@ For each open feature, apply the steps for its status in the worktree the CLI re
 
 ### 5. Record And Deliver
 
-Run `migrate --record`. Check the main checkout with `gate --preflight` when a migration touched the environment. Commit the main checkout following the applicable Git delivery policy, as one task (`chore: migrate to project-workflow <version>`). Leave the changes in board worktrees uncommitted: the board takes them into the feature's next commit.
+Run `migrate --record`; its `problems` list the `ENVIRONMENT.md` entries that are still invalid: fix them now, or tell the user which remain. Check the main checkout with `gate --preflight` when a migration touched the environment. Commit the main checkout following the applicable Git delivery policy, as one task (`chore: migrate to project-workflow <version>`). Leave the changes in board worktrees uncommitted: the board takes them into the feature's next commit.
 
 ## Output Summary
 

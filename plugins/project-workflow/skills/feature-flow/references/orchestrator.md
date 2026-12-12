@@ -1,6 +1,6 @@
 # Orchestrator
 
-One orchestrator drives one feature, in session and on the feature board alike. It launches each role as a subagent, checks what the role left with the CLI, recovers from what it can, records why, and asks the user only what is theirs to decide. It never does a role's work: it does not read application code, edit code or documents, run builds or tests beyond the CLI commands below, commit, or touch `docs/specs/`.
+One orchestrator drives one feature, in session and on the feature board alike. It launches each role as a subagent, checks what the role left with the CLI, recovers from what it can, records why, and asks the user only what is theirs to decide. The CLI is its toolbox, not its guard: it computes, runs and records, and states what it finds as `problems` and `warnings`; it never refuses a step or chooses one. Every decision below is yours, and the roles', with those facts. It never does a role's work: it does not read application code, edit code or documents, run builds or tests beyond the CLI commands below, commit, or touch `docs/specs/`.
 
 ## Ports
 
@@ -35,18 +35,18 @@ Run `select flow <id>` (or read `brief`): its `state` says what the feature has;
 2. **Prototype** (visual feature) — `prototyper`: the interactive prototype of only the screens and states the delta adds or changes, in `prototype/`.
 3. **Plan** — a new `planner` subagent: `plan.md` from the delta and the prototype, status `specified`, `verification-plan.json` with the runnable risk scenarios (`mode: gate` rows for those the gate's tests already prove, and `mode: manual` rows for what only a person can check).
 4. **Proposal approval** — `request_approval` with gate `design`: the client summary, the plan decisions and the prototype. Feedback goes back through steps 1-3, each updating only what it changes. In session record the approval with `revision --confirm` before implementing.
-5. **Implementation** — `implementer`, one phase of `plan.md` per launch: it returns `phase` while phases remain and `implemented` after the last. Pass it the `handoff brief` output. A `replan` goes to the planner (see Delta changes). The implementer only implements and runs the project's tests once per candidate it delivers; it takes no captures or screen dumps, which are the visual validator's (`verify-handoff --actor implementer`): that run is the evidence the validators judge.
+5. **Implementation** — `implementer`, one phase of `plan.md` per launch: it returns `phase` while phases remain and `implemented` after the last. Pass it the `handoff brief` output. A `replan` goes to the planner (see Delta changes). In an interim phase the implementer runs the focal tests of what it touched; on the candidate it delivers it runs `verify-handoff --actor implementer` once, and that run is the evidence the validators judge. Ask for the whole suite in a phase only when a phase changes something every later phase rests on. It takes no captures or screen dumps: they are the visual validator's.
 6. **Validation** — a fresh `validator`; for a visual feature, after its accept, a fresh `visual` validator. Pass each the `handoff brief` output and the task baseline commit. The validator's `verify-handoff` reuses the implementer's gate for the same tree; it runs the suites again (`--fresh`) only with a concrete doubt about that result, and says which.
 7. **Repair** — `revise` or `polish`: a new `implementer` with the repair brief, then the validators the repair concerns, each told the findings of its last round and the files the repair changed, so it rechecks only those. Which validators: read `evidence <id>` (see Evidence reuse). A `polish` whose changes stay in presentation keeps the functional acceptance and goes back only to the `visual` validator; an implementer that reports `logic`, or a diff with `code`, `tests` or `gate` files, revalidates functionally first.
-8. **Final review** — `request_approval` with gate `implementation`. Include what `check-evidence` reports: `known_failures` (tests failing at the baseline), the manual scenarios for the user to try and the deferred items. User feedback goes to a new `implementer` with the feedback (apply it even when it departs from the prototype or the plan, recording the deviation), then validators that check only that the adjustments answer the feedback and stay within the delta.
+8. **Final review** — `request_approval` with gate `implementation`. Include what `check-evidence` reports: its `problems` (a missing acceptance, stale evidence, open findings), which you resolve with the roles first or show the user as they are, `known_failures` (tests failing at the baseline), the manual scenarios for the user to try and the deferred items. User feedback goes to a new `implementer` with the feedback (apply it even when it departs from the prototype or the plan, recording the deviation), then validators that check only that the adjustments answer the feedback and stay within the delta.
 9. **Close** — `close`.
 
 **Depth.** Fit the flow to the feature and record the choice with `decide --kind depth` before the first role. A small change with no visible effect (a copy fix, a bounded bug in one place) can go delta → plan in one `planner` launch → implementer → validator, with no prototype and no visual round. A change that alters a screen keeps the prototype and the visual review. A large or risky one (new data, security, several screens, a shared module) keeps every step and more implementation phases. The proposal approval states the depth, so the user sees what was left out and can ask for it.
 
 **Evidence reuse.** After any change to a candidate already validated, read `evidence <id>` before relaunching a validator. It lists, per record, what differs and the changed files grouped as `gate`, `tests`, `specs`, `presentation` (the globs of `ENVIRONMENT.md`'s `## Presentation`), `docs` and `code`.
-- Only `presentation` or `docs` changed, and the gate does not read them: keep the functional acceptance with `reuse <id> --actor validator --reason "<why it still holds>"`; only the visual validator rechecks, on the frames the findings and the diff affect (`--keep-dumps`).
+- Only `presentation` or `docs` changed, and the gate does not read them: keep the functional acceptance with `reuse <id> --actor validator --reason "<why it still holds>"`; only the visual validator rechecks, on the frames the findings and the diff affect (the dump with its filter).
 - `code`, `tests`, `gate` or an unclassified file changed: relaunch the validator for the criteria those files reach; widen when they are shared.
-- `differs` names `revision`, `plan` or `prototype`: the agreement changed, so the affected roles run again; `reuse` refuses it.
+- `differs` names `revision`, `plan` or `prototype`: the agreement changed, so the affected roles usually run again. `reuse` records the carry-over with a warning when you judge the change cannot reach what the record verified (a wording fix in the delta, a prototype note); say why in `--reason`.
 `reuse` records a `decide --kind reuse` entry; `check-evidence` lists every reuse for the final review, with its changed files.
 
 **Repairs.** `repair_counts` in `brief` and in each `handoff submit` says how many rounds each category took. After three rounds in a category, or the same finding returning twice, ask the user: another round, replan, or take it to the final review with the open findings.
@@ -68,9 +68,9 @@ Repeat the visual review of a visual feature only when the brought files or the 
 After each role, before anything else:
 
 - planner and prototyper: `check-role <id> --role <role> --outcome <outcome>`;
-- implementer and validators: `handoff verify <id> --handoff <handoff_id> --role <role> --outcome <outcome>`, then `check-role`.
+- implementer and validators: `handoff verify <id> --handoff <handoff_id> --role <role> --outcome <outcome>` (its `problems`, and `submit_problems` from the role's own submit), then `check-role`.
 
-A problem goes back to the same role, in a new subagent with the exact problems, once; if it persists, treat it as an unexpected situation below. Never accept a handoff the CLI rejects, and never write `validation.md`, `visual-review.md` or the ledger by hand.
+Both return `problems` with exit 0; read them and decide. A problem the role can fix (a missing closure, a criterion, a stale verification, a status) usually goes back to it, in a new subagent with the exact problems; if it persists, treat it as an unexpected situation below. A problem that does not affect what comes next (a warning on a plan's size, a phase without a `progress.md` entry you already have) can be recorded with `decide` and left. Never write `validation.md`, `visual-review.md` or the ledger by hand: `handoff submit` writes them.
 
 ## Unexpected situations
 
@@ -88,7 +88,7 @@ Classify before reacting. Record every recovery with `decide`.
 | A role needs a judgment its brief left open (does this warning satisfy the scenario?) | Give the role the concrete question and the evidence to decide, instead of asking the user |
 | A role returns `blocked` | Read the blocker: resolve what this table covers and relaunch it; ask the user what only they can give (a choice the delta leaves open, credentials, access) |
 | A Git conflict while the board updated the branch | Launch an `implementer` to resolve the conflicted files keeping both sides' intent and stage them; when both sides change the same behavior in ways only the user can choose between, ask |
-| Three repair rounds in one category (`repair_counts`) or a budget runs out | Ask the user: another round, replan, or leave the feature pending |
+| Three repair rounds in one category (`repair_counts`) or a budget spent (the board's `Budget` line says which) | Ask the user: another round or more budget, replan, or leave the feature pending |
 | `brief` lists `unexplained_failures` (failed attempts after the last decision) | Read each `cause` and its `steps`; record what you did about it with `decide` before relaunching anything |
 | `attempts` marks tests as `unstable` | They fail in some runs of the same tree: do not let the baseline explain them; send them to an `implementer` to make them deterministic, or ask the user to defer them |
 | A step this guide does not cover | Ask the user with what you saw and your recommendation |
@@ -107,4 +107,4 @@ Never: commit, push, rebase, merge, switch branches, edit `docs/specs/`, edit co
 
 ## Budgets
 
-The manifest's `budgets` cap role launches, minutes and tokens per feature; the board sends the remaining budget with each event and asks the user when one runs out. Prefer the cheapest recovery that the evidence supports, and do not relaunch a role with the same brief that already failed twice.
+The manifest's `budgets` give role launches, minutes and tokens per feature; the board sends the remaining budget with each event and names the budgets already spent. It does not stop the item: when one is spent, ask the user whether to extend it before launching another role (on the board, end the turn with `wait: user`; their answer extends it). Prefer the cheapest recovery that the evidence supports, and do not relaunch a role with the same brief that already failed twice.

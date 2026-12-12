@@ -13,9 +13,9 @@ La tesis se sostiene. Todos los costes que mide la auditoría salen de reglas qu
 
 El agente no podía saltarse ninguna de esas reglas, aunque viera que no aportaban nada.
 
-Hay un matiz. No toda la lógica de la CLI es flujo, y no conviene borrarla toda. Una parte son **invariantes de integridad**: lo que el usuario aprueba es lo que se integra, el cierre es atómico y nadie escribe `docs/specs/` fuera del cierre. Esas reglas no deciden el camino. Impiden que un error del agente corrompa datos o que llegue a la rama algo que nadie aprobó. La regla que propongo es:
+Hay un matiz. No toda la lógica de la CLI es flujo, y no conviene borrarla toda. Una parte es **integridad de datos**: escritura atómica, sellos, locks y el journal del cierre. Esas reglas no deciden nada. Solo impiden que una herramienta escriba algo corrupto. La regla, tal como quedó en 0.30.0, es:
 
-> La CLI **calcula, ejecuta y registra hechos**, y sale con 0 aunque esos hechos sean malos. Solo **rechaza** (exit ≠ 0) cuando la acción pedida corrompería datos o rompería un invariante que el usuario fijó. Nunca decide qué toca después, qué hay que repetir, cuándo una evidencia ya no vale ni cuántas vueltas se permiten.
+> La CLI **calcula, ejecuta y registra hechos**, y sale con 0 aunque esos hechos sean malos: lo que encuentra va en `problems` y `warnings`. Solo falla (exit 1) con una entrada que no puede procesar: un JSON roto, una ruta fuera del repositorio, un delta ilegible o un journal que ya no cuadra con los ficheros. Nunca rechaza un paso, nunca obliga a uno y nunca decide qué toca después, qué hay que repetir, cuándo una evidencia ya no vale ni cuántas vueltas se permiten. **Tampoco protege las aprobaciones rechazando**: las registra tal como se dieron e informa de la discrepancia.
 
 Con esa regla, la integridad deja de basarse en que la CLI obligue a todo y pasa a basarse en la **trazabilidad**. Cada resultado queda ligado al árbol en el que se produjo. Cuando el orquestador reutiliza una evidencia en un árbol distinto, lo registra con `decide` y la revisión final lo muestra junto al diff.
 
@@ -58,6 +58,8 @@ La propuesta del 2026-12-09 ya se ha cumplido en lo que toca a los roles. El run
 | 9 | **Contradicción en las skills.** El implementador «deja el gate a los validadores» (implementer:33) y a la vez debe ejecutar `verify-handoff` tras cada reparación (implementer:99). Al validador se le promete reutilizar el gate (validator:52), pero `verify-handoff` lo vuelve a ejecutar (validator:114) | skills | Ningún agente puede resolverlo |
 
 ## 2. Qué se queda mecánico
+
+> **Actualizado en 0.30.0.** Esta tabla era la propuesta inicial. Por decisión del usuario, las filas de aprobación (`revision --confirm`, aprobación final ligada al token, `handoff defer` con aprobación, `docs/specs/` solo en el cierre y el tope de presupuesto) ya no bloquean. Ahora son hechos informados (ver fase 5). Solo se mantienen como errores el sello, la escritura atómica, los locks, el journal del cierre y que el árbol no cambie durante una verificación (que pasa a ser la causa del intento).
 
 | Invariante | Dónde | Por qué |
 |---|---|---|
@@ -186,6 +188,14 @@ Cada fase es un commit en `main`, con `scripts/test-workflow.py` y los tests del
 - `ROLE_STATUS` queda reducido a quién declara cada estado (invariante). `SELECTION` queda como el orden en que `select` lista las features: no elige rol.
 - **Sin contrato 11.** Solo se retiraron campos opcionales que nadie lee: el tablero acepta el manifiesto igual y no hay nada que migrar en las features abiertas.
 
+**Fase 5 — Ninguna imposición.** *Hecho en 0.30.0* (y en el tablero, en `develop`). Tras la fase 4 seguían bloqueando `check-role`, `check-tests <id>`, `check-evidence`, `handoff submit/verify`, `close`, `policy`, `revision`, `status`, `reuse` y `verify-handoff`. Ahora todos devuelven `problems` con exit 0:
+- `handoff submit` registra siempre el handoff tal como lo da el rol y sella sus `problems`. Una fase intermedia del implementador ya no necesita verificación: pasa los tests focales de lo que tocó, y la suite completa corre una vez sobre el candidato final.
+- `verify-handoff` devuelve `passed: false` con la causa y los pasos. La verificación visual ya no ejecuta el volcado: registra los que dejó el validador visual (el comando vive en `ENVIRONMENT.md`, no en `verification-plan.json`) y sus hallazgos medidos.
+- Las aprobaciones se registran tal como se dieron, con la discrepancia en `problems`: `revision --confirm` con otro digest, `--amend` sin aprobación previa, `policy --approve` con otro token, `close` sin aprobación del candidato actual o con otra revisión, `handoff defer` sin aprobación, un cambio de modo de autonomía, `integration-stop` fuera del tablero y un cambio en `docs/specs/` fuera del cierre.
+- `reuse` traslada también un cambio de contrato, plan, prototipo, escenarios o volcados, con un aviso.
+- El tablero ya no se para al agotar el presupuesto: se lo dice al orquestador, que pregunta al usuario. Muestra los `problems` de `check-evidence` en la revisión final.
+- `--report` se acepta sin efecto.
+
 ### Criterios de aceptación (sobre un caso equivalente al portal)
 
 - Cada candidato funcional entregado tiene **una** ejecución de suite (del implementador) y **cero** del validador. Cada escenario conserva su prueba y su veredicto.
@@ -210,7 +220,7 @@ Cada fase es un commit en `main`, con `scripts/test-workflow.py` y los tests del
 
 ## 6. Decisiones que necesito
 
-1. **La frontera.** ¿Aceptas que los invariantes del §2 sigan bloqueando, o quieres que también se conviertan en informes?
+1. **La frontera.** ¿Aceptas que los invariantes del §2 sigan bloqueando, o quieres que también se conviertan en informes? *Decidido (0.30.0): también son informes; solo fallan las entradas ilegibles.*
 2. **Quién ejecuta las pruebas.** El implementador una vez y el validador juzga sobre su resultado (recomendado, como propone la auditoría). La alternativa es que el validador ejecute y el implementador no.
 3. **Rutas de presentación.** ¿Se declaran por proyecto en `ENVIRONMENT.md` (recomendado), o el orquestador las juzga en cada caso sin lista?
 4. **Profundidad por tamaño.** ¿El orquestador puede saltarse prototipo o ronda visual en tareas pequeñas sin preguntar (lo verías en la aprobación de la propuesta), o lo pregunta siempre?

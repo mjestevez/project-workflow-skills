@@ -191,8 +191,15 @@ def select(args):
     if args.role == "flow":
         recovery = journal_path()
         if recovery.exists():
-            require(not args.id or args.id == json.loads(recovery.read_bytes())["id"], "Another feature close is pending")
-            return {"resume_close": json.loads(recovery.read_bytes())["id"]}
+            # An interrupted close is a fact: the caller decides whether to resume it before anything else.
+            pending = json.loads(recovery.read_bytes())["id"]
+            if not args.id or args.id == pending:
+                return {"resume_close": pending}
+            return {**selected(args), "resume_close": pending}
+    return selected(args)
+
+
+def selected(args):
     entries = load_index()
     if args.id:
         require(args.id in entries, f"Unknown feature: {args.id}")
@@ -586,7 +593,7 @@ def matching_tests(reference, declared):
 
 def check_tests(args):
     """Tests without a requirement ID, IDs no spec has and requirements no test names: the whole project, or the
-    tests a feature added and the requirements its delta adds or modifies (exit 2 when that feature fails)."""
+    tests a feature added and the requirements its delta adds or modifies, with their `problems` as facts."""
     requirements = {}
     for path in sorted(SPECS.glob("*.md")):
         text = read_text(safe_path(path))
@@ -623,9 +630,8 @@ def check_tests(args):
         problems = [f"{entry} names no requirement ID and is not TECH" for entry in result["unnamed"]]
         problems += [f"{req} has no test that names it" for req in untested]
         problems += [f"{entry}, a requirement no spec or delta has" for entry in result["unknown"]]
-        if problems:
-            raise Rejected(problems)
-        result["passed"] = True
+        result["problems"] = problems
+        result["passed"] = not problems
         return result
     files = {}
     for test in unnamed:
@@ -661,12 +667,17 @@ def images(folder):
 def check_prototype(folder):
     """The frames and element ids of an interactive prototype, and what makes it costly to read."""
     page = folder / "prototype/prototype.html"
-    require(page.is_file(), f"A visual feature needs its prototype: {page}")
+    if not page.is_file():
+        return {"visual": True, "frames": [], "ids": 0, "inventory": {}, "problems": [f"No prototype: {page}"]}
     text = read_text(page)
-    frames, copies = prototype_inventory(folder)
+    try:
+        frames, copies = prototype_inventory(folder)
+    except ValueError as error:
+        return {"visual": True, "frames": [], "ids": 0, "inventory": {}, "problems": [str(error)]}
     ids = {ident for frame in frames.values() for ident in frame}
-    require(frames, f"{page} has no frames: give each screen and state a <section data-screen=... data-state=...>")
-    require(ids, f"{page} has no element ids: give every fixed element a data-id")
+    problems = []
+    if not ids:
+        problems.append(f"{page} has no element ids: give every fixed element a data-id")
     warnings = []
     renders = images(folder / "prototype")
     if renders:
@@ -682,10 +693,10 @@ def check_prototype(folder):
         warnings.append("prototype.html inlines data: URIs; reference the files in prototype/assets/ instead")
     declared = visual_states(folder)
     expected = declared or []
-    require(not expected or len(expected) == len(set(expected)) and set(expected) == frames.keys(),
-            f"{page}: prototype states differ from feature.md; missing {sorted(set(expected) - frames.keys())}, "
-            f"unexpected {sorted(frames.keys() - set(expected))}")
-    result = {"visual": True, "frames": list(frames), "ids": len(ids),
+    if expected and (len(expected) != len(set(expected)) or set(expected) != frames.keys()):
+        problems.append(f"{page}: prototype states differ from feature.md; missing "
+                        f"{sorted(set(expected) - frames.keys())}, unexpected {sorted(frames.keys() - set(expected))}")
+    result = {"visual": True, "frames": list(frames), "ids": len(ids), "problems": problems,
               "inventory": {key: [{"id": ident, **({"text": copies[key][ident]} if ident in copies.get(key, {}) else {})}
                                   for ident in frame] for key, frame in frames.items()}}
     if warnings:
@@ -938,9 +949,11 @@ def set_status(args):
     require(entry, f"Unknown feature: {args.id}")
     allowed = ROLE_STATUS[args.role]
     previous = entry["status"]
-    require(args.status in allowed, f"The {args.role} cannot set {args.status}; it may set {', '.join(sorted(allowed))}")
-    require(previous != "done", f"{args.id} is closed; only a new feature changes it")
+    # A closed feature is archived: its index entry points to the archive, and only `done` keeps that consistent.
+    require(previous != "done", f"{args.id} is closed and archived; only a new feature changes it")
     result = {"id": args.id, "from": previous, "status": args.status}
+    if args.status not in allowed:
+        result["warnings"] = [f"The {args.role} usually declares {', '.join(sorted(allowed))}, not {args.status}"]
     if args.role == "planner":
         review_delta(args.id)
         entry["areas"] = result["areas"] = delta_areas(args.id)
@@ -1014,6 +1027,8 @@ def check_role(args):
 
 
 def checked_role(args):
+    """What a role left, as facts: `problems` lists where its artifacts, statuses and evidence differ from what its
+    outcome usually leaves. It decides nothing: the orchestrator reads them and chooses what to do."""
     index = load_index()
     entry = index.get(args.id)
     require(entry, f"Unknown feature: {args.id}")
@@ -1032,11 +1047,17 @@ def checked_role(args):
         except (OSError, ValueError) as error:
             problems.append(str(error))
 
-    check(not changed(SPECS), f"{SPECS}/ changed; only the close may edit it")
+    def evidence(actor):
+        found = attempt(lambda: verification_status(args.id, actor))
+        if found:
+            problems.extend(found[1])
+            return found[0]
+        return None
+
+    check(not changed(SPECS), f"{SPECS}/ changed outside the close")
     outcome = getattr(args, "outcome", None)
     if outcome in {"block", "blocked", "replan"}:
-        require(not problems, "; ".join(problems))
-        return result
+        return {**result, "problems": problems, "ok": not problems}
     if args.role == "planner":
         allowed = ("draft", "specified") if outcome == "drafted" else ("specified",)
         check(outcome == "amended" or status in allowed, f"status is {status}, expected {' or '.join(allowed)}")
@@ -1049,10 +1070,13 @@ def checked_role(args):
         if outcome == "drafted" and visual_workflow(entry):
             check(visual_states(folder), "feature.md needs a Visual states section with the explicit screen/state pairs")
         if outcome == "design":
-            attempt(lambda: verification_plan(folder, entry))
+            plan = attempt(lambda: verification_plan(folder, entry))
+            if plan:
+                problems.extend(plan_problems(folder, plan))
     elif args.role == "prototyper":
         found = attempt(lambda: check_visual(argparse.Namespace(id=args.id, stage="design")))
         if found:
+            problems.extend(found.pop("problems", []))
             result.update(found)
     elif args.role == "implementer":
         check(status in ROLE_STATUS["implementer"], f"status is {status}, expected in_progress, implemented or blocked")
@@ -1062,7 +1086,10 @@ def checked_role(args):
             check(status == expected, f"status is {status}, expected {expected}")
             check(revision(argparse.Namespace(id=args.id, confirm=None, amend=None))["confirmed"],
                   "feature.md changed after the user approved it")
-            attempt(lambda: verify_record(args.id, "implementer", outcome == "phase"))
+        # An interim phase runs the focal tests of what it touched; the verification is for the candidate it
+        # delivers at the end.
+        if outcome in {"implemented", "logic"}:
+            evidence("implementer")
     else:
         check(status == "implemented", f"status is {status}, expected implemented")
         if args.role == "validator":
@@ -1070,7 +1097,7 @@ def checked_role(args):
                 check(verdict(folder / "validation.md") == "accept",
                       "validation.md needs exactly one `- Verdict: accept` line")
             if outcome == "accept":
-                verified = attempt(lambda: verify_record(args.id, "validator"))
+                verified = evidence("validator")
                 if verified:
                     text = read_text(folder / "validation.md") or ""
                     criteria = re.findall(r"^- Criterion: ([\w.-]+) \| (\S.*)$", text, re.M)
@@ -1086,9 +1113,8 @@ def checked_role(args):
             if outcome in (None, "accept") and verdict(folder / "visual-review.md") == "accept":
                 check(found and not found["findings"], f"Open visual findings: {(found or {}).get('findings')}")
             if outcome == "accept":
-                attempt(lambda: verify_record(args.id, "visual"))
-    require(not problems, "; ".join(problems))
-    return result
+                evidence("visual")
+    return {**result, "problems": problems, "ok": not problems}
 
 
 # Handoff contract v8: the workflow owns the findings ledger and the sealed handoffs. A role submits its handoff
@@ -1099,14 +1125,6 @@ HANDOFF_ROLES = {"implementer": ("implemented", "phase", "logic", "replan", "blo
 CATEGORY = {"validator": "functional", "visual": "visual"}
 REPORT = {"validator": "validation.md", "visual": "visual-review.md"}
 BLOCKER_FIELDS = ("impediment", "owner", "resume_when")
-
-
-class Rejected(ValueError):
-    """A handoff the contract does not accept: the role corrects it in the same turn (exit 2)."""
-
-    def __init__(self, problems):
-        super().__init__("; ".join(problems))
-        self.problems = problems
 
 
 def ledger_path(ident):
@@ -1273,8 +1291,8 @@ def handoff_submit(args):
     data = handoff_input(args.input)
     problems = []
     outcome, category = args.outcome, CATEGORY.get(args.role)
-    if outcome not in HANDOFF_ROLES[args.role]:
-        raise Rejected([f"outcome {outcome} is not one of {', '.join(HANDOFF_ROLES[args.role])} for {args.role}"])
+    require(outcome in HANDOFF_ROLES[args.role],
+            f"outcome {outcome} is not one of {', '.join(HANDOFF_ROLES[args.role])} for {args.role}")
     with ledger_lock(args.id):
         ledger = read_ledger(args.id)
         candidate = code_tree()
@@ -1293,14 +1311,13 @@ def handoff_submit(args):
             expected = {item["id"] for item in open_findings(ledger, category)}
             given = {str(item.get("id")) for item in verified}
             if expected - given:
-                problems.append(f"missing closures: {sorted(expected - given)}; add a verified entry with evidence "
-                                "for each open finding")
-            if given - expected and data.get("legacy_markdown"):
-                # A legacy report may recheck findings already closed: only the missing closures matter.
-                verified = [item for item in verified if str(item.get("id")) in expected]
-            elif given - expected:
+                problems.append(f"open {category} findings without a verified entry, still open: "
+                                f"{sorted(expected - given)}")
+            if given - expected and not data.get("legacy_markdown"):
                 problems.append(f"verified IDs that are not open {category} findings: {sorted(given - expected)}")
+            # Only open findings can close: the other verified entries stay in the handoff as the role wrote them.
             handoff["verified"] = verified
+            verified = [item for item in verified if str(item.get("id")) in expected]
             if args.role == "validator":
                 criteria = entries(data, "criteria", "result", problems)
                 handoff["criteria"] = criteria
@@ -1310,28 +1327,24 @@ def handoff_submit(args):
                 problems.append(f"{outcome} needs findings: a list of {{id, evidence}}")
             handoff["findings"] = findings
         report = REPORT.get(args.role)
-        if report and outcome in ("accept", "revise", "polish") and not problems:
+        if report and outcome in ("accept", "revise", "polish"):
             atomic_write(safe_path(folder / report), render_report(args.role, outcome, data).encode())
-        if not problems:
-            try:
-                checked_role(argparse.Namespace(id=args.id, role=args.role, outcome=outcome, input=None))
-            except ValueError as error:
-                problems.extend(str(error).split("; "))
-        actor = args.role
-        if not problems and outcome in ("implemented", "phase", "logic", "accept"):
-            try:
-                record = verify_record(args.id, actor, outcome == "phase")
+        problems.extend(checked_role(argparse.Namespace(id=args.id, role=args.role, outcome=outcome,
+                                                        input=None))["problems"])
+        # An interim phase hands off without a verification: it ran the focal tests of what it touched.
+        if outcome in ("implemented", "logic", "accept"):
+            record, _ = verification_status(args.id, args.role)
+            if record:
                 handoff["evidence_record"] = digest(encoded(record))
                 if record.get("tree") != candidate:
-                    problems.append("the candidate changed after the evidence was recorded; run verify-handoff again")
+                    problems.append("the candidate changed after the evidence was recorded")
                 if args.role == "validator":
                     missing = set(record.get("results", {})) - {str(item.get("id")) for item in handoff["criteria"]}
                     if missing:
-                        problems.append(f"criteria needs one {{id, result}} per verified scenario: {sorted(missing)}")
-            except ValueError as error:
-                problems.append(str(error))
-        if problems:
-            raise Rejected(problems)
+                        problems.append(f"criteria has no {{id, result}} for the verified scenarios {sorted(missing)}")
+        # The handoff is recorded as the role gave it, with what differs from the contract: the orchestrator decides.
+        problems = list(dict.fromkeys(problems))
+        handoff["problems"] = problems
         if category and outcome == "accept":
             for item in verified:
                 ledger["findings"][f"{category}:{item['id']}"].update(
@@ -1348,16 +1361,17 @@ def handoff_submit(args):
         ledger["handoffs"].append(handoff)
         atomic_write(ledger_path(args.id), encoded(ledger))
     # How many repair rounds each category took is a fact; when that is too many is the orchestrator's call.
-    return {"accepted": True, "handoff_id": handoff["id"], "seal": handoff["seal"],
-            "repair_counts": ledger["repair_counts"]}
+    return {"recorded": True, "handoff_id": handoff["id"], "seal": handoff["seal"], "problems": problems,
+            "ok": not problems, "repair_counts": ledger["repair_counts"],
+            "open": [key for key, item in ledger["findings"].items() if item["state"] == "open"]}
 
 
 def handoff_verify(args):
     ledger = read_ledger(args.id)
     handoff = next((item for item in ledger["handoffs"] if item["id"] == args.handoff), None)
     if handoff is None:
-        raise Rejected([f"handoff_id {args.handoff!r} is not a sealed handoff of {args.id}; run handoff submit and "
-                        "return the handoff_id it prints"])
+        return {"valid": False, "problems": [f"handoff_id {args.handoff!r} is not a sealed handoff of {args.id}"],
+                "handoff": None, "open": [key for key, item in ledger["findings"].items() if item["state"] == "open"]}
     problems = []
     if handoff.get("seal") != handoff_seal(handoff):
         problems.append(f"handoff {args.handoff} does not match its seal")
@@ -1372,10 +1386,11 @@ def handoff_verify(args):
         problems.append(f"handoff {args.handoff} is not the role's latest handoff")
     current = args.candidate or code_tree()
     if handoff["candidate"] != current:
-        problems.append(f"the candidate changed after handoff {args.handoff}; run verify-handoff and handoff submit again")
-    if problems:
-        raise Rejected(problems)
-    return {"valid": True, "handoff": handoff, "findings": ledger["findings"],
+        problems.append(f"the candidate changed after handoff {args.handoff}")
+    # `valid` says whether this is the role's sealed, latest handoff for the current candidate; what its submit
+    # found differs from the contract stays apart, in `submit_problems`.
+    return {"valid": not problems, "problems": problems, "submit_problems": handoff.get("problems") or [],
+            "handoff": handoff, "findings": ledger["findings"],
             "open": [key for key, item in ledger["findings"].items() if item["state"] == "open"]}
 
 
@@ -1405,13 +1420,15 @@ def manual_scenarios(ident):
 
 
 def handoff_defer(args):
-    """Defer an open finding or a manual scenario that cannot be checked now, with the user's recorded approval.
+    """Defer an open finding or a manual scenario that cannot be checked now, with the approval and reason given.
 
-    A deferred item no longer blocks the final review or the close; the close appends it to docs/PENDING.md."""
+    A deferred item is no longer open; the close appends it to docs/PENDING.md with its approval. A deferral
+    without an approval or a reason is recorded as given, and `problems` says what it lacks."""
     require(args.item and ":" in args.item, "handoff defer needs --item CATEGORY:ID (functional, visual or manual)")
-    require((args.approval or "").strip(), "handoff defer needs --approval: who approved deferring it and when")
-    require((args.reason or "").strip(), "handoff defer needs --reason: what is pending and why it cannot be checked")
     category, ident = args.item.split(":", 1)
+    approval, reason = (" ".join((value or "").split()) for value in (args.approval, args.reason))
+    problems = [message for value, message in ((approval, "no --approval: the deferral records no approval"),
+                                               (reason, "no --reason: the deferral records no reason")) if not value]
     with ledger_lock(args.id):
         ledger = read_ledger(args.id)
         if category == "manual":
@@ -1420,11 +1437,12 @@ def handoff_defer(args):
                                                              "evidence": "manual scenario"})
         else:
             item = ledger["findings"].get(args.item)
-            require(item and item["state"] == "open", f"{args.item} is not an open finding")
-        item.update(state="deferred", deferred={"approval": " ".join(args.approval.split()),
-                                                "reason": " ".join(args.reason.split()), "at": time.time()})
+            require(item, f"{args.item} is not a finding of {args.id}")
+            if item["state"] != "open":
+                problems.append(f"{args.item} was {item['state']}, not open")
+        item.update(state="deferred", deferred={"approval": approval, "reason": reason, "at": time.time()})
         atomic_write(ledger_path(args.id), encoded(ledger))
-    return {"deferred": args.item, "pending_doc": PENDING.as_posix()}
+    return {"deferred": args.item, "pending_doc": PENDING.as_posix(), "problems": problems, "ok": not problems}
 
 
 def deferred_items(ident):
@@ -1916,21 +1934,30 @@ def revision(args):
     approved = re.findall(rf"^\s*- {approval} {STAMP}[ \t]*$", log, re.M)
     matches = re.findall(rf"^\s*- (?:{approval}|{AMENDED}) {STAMP}(?:[ \t]+—.*)?[ \t]*$", log, re.M)
     confirmed = bool(matches and matches[-1] == current)
+    problems = []
     if args.confirm:
-        require(args.confirm == current, "Contract changed since it was presented")
-        if not confirmed:
+        # The approval is recorded for the revision the user saw. When feature.md changed since, that is not the
+        # current one: the contract stays unconfirmed and `problems` says so.
+        require(re.fullmatch(r"[a-f0-9]{64}", args.confirm), "--confirm takes the revision digest that was presented")
+        if not (approved and approved[-1] == args.confirm and matches[-1] == args.confirm):
             with progress.open("a", encoding="utf-8") as output:
-                output.write(f"\n- {automatic or APPROVED} ({date.today()}): `{current}`\n")
-        confirmed = True
+                output.write(f"\n- {automatic or APPROVED} ({date.today()}): `{args.confirm}`\n")
+        confirmed = args.confirm == current
+        if not confirmed:
+            problems.append("The contract changed since it was presented: the approval is for an earlier revision")
     if args.amend:
         reason = " ".join(args.amend.split())
         require(reason, "Give the reason for the amendment")
-        require(approved, "Only a contract the user approved can be amended")
+        if not approved:
+            problems.append("No user approval on record: the amendment is of a contract the user never approved")
         if not confirmed:
             with progress.open("a", encoding="utf-8") as output:
                 output.write(f"\n- {AMENDED} ({date.today()}): `{current}` — {reason}\n")
         confirmed = True
-    return {"revision": current, "confirmed": confirmed}
+    result = {"revision": current, "confirmed": confirmed}
+    if args.confirm or args.amend:
+        result["problems"] = problems
+    return result
 
 
 def make_file(path, contents, mode=None):
@@ -2123,17 +2150,28 @@ def prepare_close(args):
     index = load_index(index_path)
     require(path_hash(index_path) == original_index, "Feature index changed during preflight")
     entry = index.get(args.id)
-    require(entry and entry["status"] == "implemented", "Close requires an implemented feature")
-    require(not prerequisites(entry, index), "Feature dependencies are not done")
+    require(entry, f"Unknown feature: {args.id}")
+    # What a close usually rests on and is not there is a fact for the caller, who decided to close.
+    problems = []
+    if entry["status"] != "implemented":
+        problems.append(f"status is {entry['status']}, not implemented")
+    waiting = prerequisites(entry, index)
+    if waiting:
+        problems.append(f"dependencies not done: {', '.join(waiting)}")
     reviewed, fingerprint = review_delta(args.id)
-    require(args.approved_revision == fingerprint, "Delta or specs changed since independent acceptance")
+    if args.approved_revision != fingerprint:
+        problems.append("the delta or specs changed since independent acceptance (--approved-revision is "
+                        f"{args.approved_revision or 'missing'}, the current revision is {fingerprint})")
+    open_findings = ledger_open(args.id)
+    if open_findings:
+        problems.append(f"open findings: {', '.join(open_findings)}")
     policy_path = safe_path(source / "workflow-policy.json")
-    if policy_path.is_file():
-        policy = json.loads(policy_path.read_bytes())
-        require(not ledger_open(args.id), "Open findings prevent close")
+    if policy_path.is_file() and not args.board_approved:
         # The board records the final approval itself and checks the approved candidate before it closes.
-        require(args.board_approved or policy.get("approved") == review_candidate(args.id, entry),
-                "The candidate or its evidence changed after final approval")
+        policy = json.loads(policy_path.read_bytes())
+        if policy.get("approved") != review_candidate(args.id, entry)[0]:
+            problems.append("the final approval is not for the current candidate (none recorded, or the candidate "
+                            "or its evidence changed after it)")
     extra = json.loads(args.input.read_bytes()) if args.input else {}
     require(isinstance(extra, dict), "Expected a JSON object for close")
     record = extra.get("validation")
@@ -2156,15 +2194,15 @@ def prepare_close(args):
     if deferred:
         pending = safe_path(PENDING)
         text = read_text(pending) or "# Pending\n\nVerifications and findings deferred when their feature closed.\n"
-        lines = [f"- [ ] {today} `{args.id}` {key}: {item['deferred']['reason']} "
-                 f"(approved: {item['deferred']['approval']})" for key, item in deferred]
+        lines = [f"- [ ] {today} `{args.id}` {key}: {item['deferred']['reason'] or 'no reason given'} "
+                 f"(approved: {item['deferred']['approval'] or 'no approval recorded'})" for key, item in deferred]
         merged[PENDING.as_posix()] = [path_hash(pending), text.rstrip("\n") + "\n" + "\n".join(lines) + "\n"]
     files = inventory(source)
     record = record.rstrip() + "\n"
     require(read_text(source / "validation.md") in (None, record), "Existing validation.md differs from the accepted record")
     entry.update({"status": "done", "closed": today, "path": destination.as_posix()})
     return {
-        "id": args.id, "head": git("rev-parse", "HEAD"), "revision": fingerprint,
+        "id": args.id, "head": git("rev-parse", "HEAD"), "revision": fingerprint, "problems": problems,
         "specs": merged, "files": files, "validation": record,
         "index": [original_index, encoded(list(index.values())).decode()],
     }
@@ -2218,8 +2256,10 @@ def apply_close(plan):
     folder, moved, pending = inspect_close(plan)
     require(moved and not pending, "Close is incomplete")
     require(not any((folder / name).exists() for name in REVIEW_ONLY), "Review artifacts survived the close")
+    problems = plan.get("problems") or []
     return {"closed": plan["id"], "specs": [name for name in plan["specs"] if name != PENDING.as_posix()],
-            "pending": PENDING.as_posix() in plan["specs"], "awaiting_commit": True}
+            "pending": PENDING.as_posix() in plan["specs"], "awaiting_commit": True, "problems": problems,
+            "ok": not problems}
 
 
 def close(args):
@@ -2235,18 +2275,22 @@ def close(args):
         if args.resume:
             return apply_close(plan)
         _, moved, pending = inspect_close(plan)
-        require(moved and not pending and git("rev-parse", "HEAD") != plan["head"], "Close has not been committed")
         paths = [INDEX.as_posix(), *plan["specs"], str(feature_path(plan["id"])), str(feature_path(plan["id"], True))]
-        require(not git("status", "--porcelain", "--", *paths), "Closing artifacts are not committed")
+        # The journal is the only way to resume an uncommitted close: it stays until the close is in a commit.
+        if not (moved and not pending and git("rev-parse", "HEAD") != plan["head"]):
+            return {"finished": None, "pending": plan["id"], "problems": ["The close has not been committed"]}
+        if git("status", "--porcelain", "--", *paths):
+            return {"finished": None, "pending": plan["id"], "problems": ["Closing artifacts are not committed"]}
         journal.unlink()
         return {"finished": plan["id"]}
     require(not journal.exists(), "Resume the pending close first")
-    require(args.id and args.approved_revision, "Supply a feature ID and the validator's --approved-revision")
+    require(args.id, "Supply a feature ID")
     plan = prepare_close(args)
     inspect_close(plan)
     if args.check:
         return {"feature": args.id, "specs": [name for name in plan["specs"] if name != PENDING.as_posix()],
-                "pending": [key for key, _ in deferred_items(args.id)], "ready": True}
+                "pending": [key for key, _ in deferred_items(args.id)], "ready": True,
+                "problems": plan["problems"], "ok": not plan["problems"]}
     journal.parent.mkdir(parents=True, exist_ok=True)
     # Publish a complete journal without replacing a concurrently prepared close.
     with tempfile.TemporaryDirectory(dir=journal.parent) as temporary:
@@ -2562,12 +2606,12 @@ def integration_ensure(args):
 
 def integration_stop(args):
     """Stop this worktree's integration backend with the `stop:` command of each `## Integration` item, so a removed
-    worktree leaves no containers, volumes or networks behind. Only the board may, passing WORKFLOW_BOARD_ENV_OWNER=1:
-    an agent session that tries is refused and the backend stays up for the next role."""
-    if os.environ.get(ENV_OWNER) != "1":
-        return {"stopped": [], "passed": False, "refused": True, "failed": [{"item": "integration", "details":
-                f"Only the board stops the integration backend ({ENV_OWNER}=1); it stays up for the next role."}]}
+    worktree leaves no containers, volumes or networks behind. The board owns the backend and passes
+    WORKFLOW_BOARD_ENV_OWNER=1; without it the stop still runs, and `warnings` says the board did not ask for it."""
     result = {"stopped": [], "failed": []}
+    if os.environ.get(ENV_OWNER) != "1":
+        result["warnings"] = [f"Stopped without {ENV_OWNER}=1: the board owns the backend and the next role "
+                              "expects it up"]
     for item in (item for item in integration_items() if item["stop"]):
         command = command_arguments(item["stop"])
         path = resolved_tool(command[0])
@@ -3044,43 +3088,51 @@ def verification_plan(folder, entry):
             require(isinstance(tests, list) and tests and all(isinstance(test, str) and test.strip() for test in tests)
                     and "command" not in row, f"{source}: gate scenario {row['id']} names its gate tests in `tests` "
                     "and has no command")
-            declared = list(project_tests()) if declared is None else declared
-            unknown = [test for test in tests if not matching_tests(test, declared)]
-            require(not unknown, f"{source}: gate scenario {row['id']} names tests no test file declares: {unknown}")
         require(row["id"] not in seen, f"{source}: duplicate scenario {row['id']}")
         seen.add(row["id"])
+    return plan
+
+
+def plan_problems(folder, plan):
+    """What the verification plan leaves uncovered, as facts: risks of the delta without a scenario, and gate
+    scenarios naming tests that no test file declares."""
+    source = folder / "verification-plan.json"
+    problems, declared = [], None
+    for row in plan["scenarios"]:
+        if row.get("mode") == "gate":
+            declared = list(project_tests()) if declared is None else declared
+            unknown = [test for test in row["tests"] if not matching_tests(test, declared)]
+            if unknown:
+                problems.append(f"{source}: gate scenario {row['id']} names tests no test file declares: {unknown}")
+    seen = {row["id"] for row in plan["scenarios"]}
     delta = read_text(safe_path(folder / "feature.md")) or ""
     for title, _, start, end in sections(delta, 2):
         if title.casefold() in ("verification risks", "riesgos de verificación"):
             expected = set(re.findall(r"^\s*[-*]\s+`([\w.-]+)`", delta[start:end], re.M))
-            require(expected and expected <= seen, f"{source}: missing required risk scenarios {sorted(expected - seen)}")
-    if visual_workflow(entry):
-        require(isinstance(plan.get("dump"), str) and plan["dump"].strip(),
-                f"{source}: supply an executable screen dump command")
-    return plan
+            if not expected <= seen:
+                problems.append(f"{source}: risks without a scenario {sorted(expected - seen)}")
+    return problems
 
 
 def verification_input(ident, actor, partial, live=True):
+    """The inputs a verification rests on, the scenario commands it runs and whether it records screen dumps.
+    The host's state goes with them: whether it can run the commands is a fact for the run, not a refusal."""
     folder = feature_path(ident)
     entry = load_index().get(ident)
     require(entry, f"Unknown feature: {ident}")
     plan = verification_plan(folder, entry)
     executable = gate_bash()
-    require(executable, "The verification commands require a working Bash")
     host = environment(live=live)
-    require(not any(host[key] for key in ("invalid", "missing", "outdated", "services_down")),
-            "The verification environment is unavailable. Run gate --preflight.")
-    inputs = {"tree": code_tree(), "environment_key": environment_key(host, executable),
+    inputs = {"tree": code_tree(), "environment_key": environment_key(host, executable) if executable else None,
               "revision": review_delta(ident)[1], "plan": digest(encoded(plan)), "partial": partial,
               "prototype": path_hash(folder / "prototype/prototype.html")}
     commands = [] if partial or actor == "visual" else [(row["id"], row.get("command") or row["tests"])
                                                          for row in plan["scenarios"] if row.get("mode") != "manual"]
-    # The screen dump is the visual validator's tool: on a simulator it costs minutes, so it runs once per review
-    # round in its verification and never in the implementer's or the validator's.
+    # The screen dump is the visual validator's tool: it runs it itself (whole, or with its filter on a recheck) and
+    # this verification records the dumps it left and their comparison with the prototype, without running it again.
     dumping = not partial and visual_workflow(entry) and actor == "visual"
-    if dumping:
-        commands.append(("screen dump", plan["dump"]))
-    return folder, inputs, executable, commands, dumping
+    host["bash"] = bool(executable)
+    return folder, inputs, executable, commands, dumping, host
 
 
 def verification_record_path(folder, actor):
@@ -3321,6 +3373,10 @@ def raise_exit(signum, _frame):
     raise SystemExit(128 + signum)
 
 
+class StepFailed(ValueError):
+    """A verification step that did not pass: a fact of the attempt, not an error of the tool."""
+
+
 def verify_handoff(args):
     with exclusive_run(f"verify-handoff {args.id} --actor {args.actor}", getattr(args, "timeout", 1800)) as waited:
         result = verify_attempt(args)
@@ -3339,6 +3395,12 @@ def verify_attempt(args):
         result = run_verification(args, steps)
         finished.update(outcome="passed", tree=result["tree"])
         return result
+    except StepFailed as error:
+        # A step that did not pass is the attempt's result: the role reads the cause and decides what to do.
+        cause = " ".join(str(error).split())[:500]
+        finished.update(outcome="failed", error=type(error).__name__, cause=cause)
+        return {"actor": args.actor, "passed": False, "cause": str(error), "steps": steps,
+                "attempt": attempt["attempt"]}
     except (KeyboardInterrupt, SystemExit) as error:
         finished.update(outcome="cancelled", error=type(error).__name__)
         raise
@@ -3365,55 +3427,56 @@ def gate_step(result):
     return {key: result[key] for key in keys if result.get(key) is not None}
 
 
+def step(condition, message):
+    if not condition:
+        raise StepFailed(message)
+
+
 def run_verification(args, steps=None):
     steps = {} if steps is None else steps
-    folder, inputs, executable, commands, dumping = verification_input(args.id, args.actor, args.partial)
+    folder, inputs, executable, commands, dumping, host = verification_input(args.id, args.actor, args.partial)
+    step(executable, "The verification commands need a working Bash. Run gate --preflight.")
+    step(not any(host[key] for key in ("invalid", "missing", "outdated", "services_down")),
+         "The verification environment is unavailable. Run gate --preflight.")
     evidence = verification_record_path(folder, args.actor)
     previous_dumps = (json.loads(read_text(evidence) or "{}").get("dumps") or {}) if dumping else {}
     evidence.unlink(missing_ok=True)
-    keep = bool(getattr(args, "keep_dumps", False))
     known = []
     results = {}
+    declared = list(project_tests()) if any(isinstance(command, list) for _, command in commands) else []
 
     def run(name, command):
         if isinstance(command, list):
             # A gate scenario passes with the standard gate, unless one of its tests is a failure the baseline
             # explained: the gate passed, but that test did not.
+            unknown = [test for test in command if not matching_tests(test, declared)]
+            step(not unknown, f"{name}: gate scenario names tests no test file declares: {unknown}")
             failing = [failure for failure in known if any(test in failure for test in command)]
-            require(not failing, f"{name}: its gate tests fail (also at the baseline): {', '.join(failing)}")
+            step(not failing, f"{name}: its gate tests fail (also at the baseline): {', '.join(failing)}")
             results[name] = 0
             return
-        if name == "screen dump":
-            if keep:
-                # The role refreshed the frames it judged with the dump's filter: keep the others as they are.
-                results[name] = 0
-                return
-            for path in (folder / "screenshots").glob("*.json"):
-                safe_path(path).unlink()
         code, output = run_commands([[executable, "-c", command]], args.timeout)
-        require(code is not None, f"{name} did not finish within {args.timeout} s: rerun with a longer --timeout")
-        require(code == 0, f"{name} exited with {code}\n" + "\n".join(output.splitlines()[-GATE_TAIL:]))
+        step(code is not None, f"{name} did not finish within {args.timeout} s: rerun with a longer --timeout")
+        step(code == 0, f"{name} exited with {code}\n" + "\n".join(output.splitlines()[-GATE_TAIL:]))
         results[name] = code
 
     # The cheap checks first, so a failure in them does not wait for the test suites: the static gate, then the
-    # screen dump and its comparison with the prototype, then the standard gate and the scenarios.
-    # A gate already recorded for this tree and host is reused, whoever ran it: the role judges that result instead
-    # of running the suites again. --fresh runs them anyway; the record says which result it rests on.
+    # standard gate and the scenarios. A gate already recorded for this tree and host is reused, whoever ran it: the
+    # role judges that result instead of running the suites again. --fresh runs them anyway; the record says which
+    # result it rests on. The visual verification runs no command: it records the dumps the visual validator left
+    # and their comparison with the prototype.
     fresh = bool(getattr(args, "fresh", False))
-    gates = {}
+    gates, findings = {}, []
     if args.actor != "visual" and static_checks():
         result = gate(argparse.Namespace(preflight=False, static=True, fresh=fresh, status=False, timeout=args.timeout))
         steps["static"] = gate_step(result)
         gates["static"] = {"seal": gate_seal(result), "cached": result.get("cached", False)}
-        require(result["passed"] and not result.get("record_error"), result["details"] or "Static gate failed")
+        step(result["passed"] and not result.get("record_error"), result["details"] or "Static gate failed")
     if dumping:
-        clock = time.monotonic()
-        try:
-            run(*next(item for item in commands if item[0] == "screen dump"))
-        finally:
-            steps["dump"] = {"seconds": round(time.monotonic() - clock)}
         visual = check_visual(argparse.Namespace(id=args.id, stage="implementation"))
-        require(not visual["findings"], "\n".join(visual["findings"]))
+        step(visual["dumps"], f"No screen dumps in {folder / 'screenshots'}: run the screen dump command first")
+        findings = visual["findings"]
+        steps["dump"] = {"dumps": len(visual["dumps"]), "findings": len(findings)}
     if args.actor != "visual":
         # A red gate passes when every failing test also fails at the baseline: the failure predates the feature.
         result = gate(argparse.Namespace(preflight=False, static=False, fresh=fresh, status=False, timeout=args.timeout,
@@ -3421,58 +3484,79 @@ def run_verification(args, steps=None):
         steps["gate"] = gate_step(result)
         gates["standard"] = {"seal": gate_seal(result), "cached": result.get("cached", False),
                              "outcome": result.get("outcome")}
-        require(result["passed"] and not result.get("record_error"), result["details"] or "Standard gate failed")
+        step(result["passed"] and not result.get("record_error"), result["details"] or "Standard gate failed")
         known = result.get("known_failures", [])
     clock = time.monotonic()
     try:
         for name, command in commands:
-            if name != "screen dump":
-                run(name, command)
+            run(name, command)
     finally:
-        if any(name != "screen dump" for name, _ in commands):
+        if commands:
             steps["scenarios"] = {"seconds": round(time.monotonic() - clock)}
     results = {name: results[name] for name, _ in commands}
-    require(verification_input(args.id, args.actor, args.partial)[1] == inputs,
-            "The candidate or environment changed during verification")
+    step(verification_input(args.id, args.actor, args.partial)[1] == inputs,
+         "The candidate or environment changed during verification")
     record = {**inputs, "actor": args.actor, "results": results,
               "dumps": dump_inventory(folder, previous_dumps, inputs["tree"]) if dumping else {},
               "gate": args.actor != "visual", "gates": gates, "passed": True, "known_failures": known,
               "at": time.time()}
+    if dumping:
+        # The measured findings are facts of this candidate's screens: the visual validator judges them.
+        record["findings"] = findings
     atomic_write(evidence, encoded(record))
     return record
 
 
-def verify_record(ident, actor, partial=False):
+def verification_status(ident, actor, partial=False):
+    """The actor's verification record and what makes it stale for the current candidate, as facts: the record
+    (None when there is none) and the problems. A reuse the orchestrator recorded for the current inputs counts."""
     # The recorded environment_key carries the host the evidence was made with: the backend need not be up now.
-    folder, inputs, _, commands, dumping = verification_input(ident, actor, partial, live=False)
+    folder, inputs, _, commands, dumping, _ = verification_input(ident, actor, partial, live=False)
     text = read_text(verification_record_path(folder, actor))
-    require(text, f"Run verify-handoff {ident} --actor {actor} before handing off")
+    if not text:
+        return None, [f"No {actor} verification: verify-handoff {ident} --actor {actor} has not recorded one"]
     record = json.loads(text)
     expected = {**inputs, "actor": actor, "passed": True, "gate": actor != "visual",
                 "results": {name: 0 for name, _ in commands}}
     stale = [key for key, value in expected.items() if record.get(key) != value]
     recorded = record.get("dumps") or {}
     legacy = any(isinstance(item, str) for item in recorded.values())
-    if dump_hashes(recorded, legacy) != (dump_hashes(dump_inventory(folder), legacy) if dumping else {}):
+    dumps = dump_hashes(dump_inventory(folder), legacy) if dumping else {}
+    if dump_hashes(recorded, legacy) != dumps:
         stale.append("dumps")
-    # The orchestrator may carry a record over to a new code tree or host (`reuse`); never over a change of the
-    # contract, the plan, the prototype or the dumps the user will see.
-    if stale and set(stale) <= REUSABLE and any(all(item.get(key) == inputs[key] for key in REUSABLE)
-                                                  for item in record.get("reused_for", [])):
-        return record
-    require(not stale, f"Missing or stale {actor} verification ({', '.join(stale)})")
-    return record
+    if stale and any(reuse_covers(record, item, inputs, commands, dumps if dumping else None)
+                     for item in record.get("reused_for", [])):
+        return record, []
+    return record, [f"Missing or stale {actor} verification ({', '.join(stale)})"] if stale else []
+
+
+def reuse_covers(record, item, inputs, commands, dumps):
+    """Whether a reuse entry carries the record over to the current inputs. Entries from before 0.30.0 kept only
+    the tree and host: the rest of the record's inputs held for them."""
+    carried = item.get("inputs") or {**{key: record.get(key) for key in inputs},
+                                      **{key: item.get(key) for key in REUSABLE}}
+    scenarios = item.get("scenarios", sorted(record.get("results") or {}))
+    if carried != inputs or scenarios != sorted(name for name, _ in commands):
+        return False
+    if dumps is None:
+        return True
+    before = item.get("dumps", None)
+    if before is None:
+        recorded = record.get("dumps") or {}
+        before = dump_hashes(recorded, any(isinstance(value, str) for value in recorded.values()))
+    return before == dumps
 
 
 REUSABLE = {"tree", "environment_key"}
 
 
 def reuse(args):
-    """Record the orchestrator's decision that a verification still holds for the current code tree and host: the
-    record keeps the tree it was made on and gains this one, with the files that changed and the reason. Only a
-    change of tree or host can be carried over: a new contract, plan, prototype or dump needs a new verification."""
+    """Record the orchestrator's decision that a verification still holds for the current candidate: the record
+    keeps the inputs it was made with and gains the current ones, with what differs, the files that changed and
+    the reason. Carrying it over a new contract, plan, prototype, scenarios or dumps is the orchestrator's call
+    too: the entry names them, and `warnings` says so."""
     require((args.reason or "").strip(), "reuse needs --reason: why the change leaves this verification valid")
-    folder, inputs, _, commands, dumping = verification_input(args.id, args.actor, False, live=False)
+    folder, inputs, _, commands, dumping, _ = verification_input(args.id, args.actor, False, live=False)
     path = verification_record_path(folder, args.actor)
     text = read_text(path)
     require(text, f"No {args.actor} verification to reuse: run verify-handoff {args.id} --actor {args.actor}")
@@ -3480,29 +3564,30 @@ def reuse(args):
     differs = [key for key, value in inputs.items() if record.get(key) != value]
     if sorted(record.get("results") or {}) != sorted(name for name, _ in commands):
         differs.append("scenarios")
-    if dumping:
-        before = record.get("dumps") or {}
-        legacy = any(isinstance(item, str) for item in before.values())
-        if dump_hashes(before, legacy) != dump_hashes(dump_inventory(folder), legacy):
-            differs.append("dumps")
-    require(set(differs) <= REUSABLE,
-            f"Only a change of code tree or host can be carried over; {', '.join(sorted(set(differs) - REUSABLE))} "
-            f"changed: run verify-handoff {args.id} --actor {args.actor}")
+    before = record.get("dumps") or {}
+    legacy = any(isinstance(item, str) for item in before.values())
+    dumps = dump_hashes(dump_inventory(folder), legacy) if dumping else None
+    if dumping and dump_hashes(before, legacy) != dumps:
+        differs.append("dumps")
     if not differs:
         return {"reused": False, "details": "The record already matches the current candidate."}
     try:
         changed = classify_paths(git("diff", "--name-only", record["tree"], inputs["tree"]).splitlines())
     except subprocess.CalledProcessError:
         changed = None
-    entry = {"tree": inputs["tree"], "environment_key": inputs["environment_key"], "changed": changed,
-             "reason": " ".join(args.reason.split()), "at": time.time()}
+    entry = {"tree": inputs["tree"], "environment_key": inputs["environment_key"], "inputs": inputs,
+             "scenarios": sorted(name for name, _ in commands), **({"dumps": dumps} if dumping else {}),
+             "differs": differs, "changed": changed, "reason": " ".join(args.reason.split()), "at": time.time()}
     record.setdefault("reused_for", []).append(entry)
     atomic_write(path, encoded(record))
     decide(argparse.Namespace(id=args.id, kind="reuse", trigger=f"{args.actor} verification of {record['tree'][:12]}"
                               f" kept for {inputs['tree'][:12]}: changed {json.dumps(changed, ensure_ascii=False)}",
                               choice=entry["reason"], evidence=f"evidence {args.id} --actor {args.actor}",
                               approval=None))
-    return {"reused": True, **entry}
+    beyond = sorted(set(differs) - REUSABLE)
+    warnings = [f"Carried over a change of {', '.join(beyond)}, not only of code tree or host"] if beyond else []
+    return {"reused": True, **{key: value for key, value in entry.items() if key not in ("inputs", "dumps")},
+            **({"warnings": warnings} if warnings else {})}
 
 
 # Files that change what the gate runs or with what, whatever they contain.
@@ -3560,8 +3645,8 @@ def evidence(args):
         record = json.loads(text)
         item = {key: record.get(key) for key in ("at", "tree", "partial", "known_failures", "gates")}
         try:
-            _, inputs, _, commands, dumping = verification_input(args.id, actor, record.get("partial", False),
-                                                                  live=False)
+            _, inputs, _, commands, dumping, _ = verification_input(args.id, actor, record.get("partial", False),
+                                                                     live=False)
             item["differs"] = [key for key, value in inputs.items() if record.get(key) != value]
             if sorted(record.get("results") or {}) != sorted(name for name, _ in commands):
                 item["differs"].append("scenarios")
@@ -3585,28 +3670,41 @@ def evidence(args):
 
 
 def review_candidate(ident, entry):
+    """The candidate a final review shows (base, tree, contract revision, the verification records it rests on and
+    the validators' records), and what a final review usually expects and it lacks, as problems."""
     folder = feature_path(ident)
-    require(entry["status"] == "implemented", "Final review requires an implemented feature")
-    require(verdict(folder / "validation.md") == "accept", "Final review requires functional acceptance")
+    problems = []
+    if entry["status"] != "implemented":
+        problems.append(f"status is {entry['status']}, not implemented")
+    if verdict(folder / "validation.md") != "accept":
+        problems.append("validation.md has no functional accept")
     actors = ["validator"]
     if visual_workflow(entry):
-        require(verdict(folder / "visual-review.md") == "accept", "Final review requires visual acceptance")
+        if verdict(folder / "visual-review.md") != "accept":
+            problems.append("visual-review.md has no visual accept")
         actors.append("visual")
-    records = {actor: digest(encoded(verify_record(ident, actor))) for actor in actors}
+    records = {}
+    for actor in actors:
+        record, stale = verification_status(ident, actor)
+        records[actor] = digest(encoded(record)) if record else None
+        problems += stale
     branch = os.environ.get("PROJECT_WORKFLOW_BASE")
     if not branch:
         branch = next((name for name in ("develop", "main", "master") if subprocess.run(
             ["git", "show-ref", "--verify", "--quiet", f"refs/heads/{name}"],
             creationflags=BACKGROUND_FLAGS).returncode == 0), "HEAD")
+    open_findings = ledger_open(ident)
+    if open_findings:
+        problems.append(f"Open findings: {', '.join(open_findings)}")
     return {"base": git("rev-parse", branch), "tree": code_tree(), "revision": review_delta(ident)[1],
             "evidence": records, "validation": path_hash(folder / "validation.md"),
-            "visual_review": path_hash(folder / "visual-review.md")}
+            "visual_review": path_hash(folder / "visual-review.md")}, problems
 
 
 def check_evidence(args):
     entry = load_index().get(args.id)
     require(entry, f"Unknown feature: {args.id}")
-    candidate = review_candidate(args.id, entry)
+    candidate, problems = review_candidate(args.id, entry)
     known = sorted({name for actor in ("validator", "implementer") for name in
                     json.loads(read_text(verification_record_path(feature_path(args.id), actor)) or "{}")
                     .get("known_failures", [])})
@@ -3617,7 +3715,8 @@ def check_evidence(args):
                                                   or "{}").get("reused_for", []) if item.get("tree") == candidate["tree"]]
               for actor in ("validator", "visual")}
     return {**candidate, "known_failures": known, "deferred": deferred, "manual": manual_scenarios(args.id),
-            "reused": {actor: items for actor, items in reused.items() if items}}
+            "reused": {actor: items for actor, items in reused.items() if items},
+            "problems": problems, "ok": not problems}
 
 
 def policy(args):
@@ -3627,25 +3726,35 @@ def policy(args):
     require(entry, f"Unknown feature: {args.id}")
     path = safe_path(feature_path(args.id) / "workflow-policy.json")
     known = read_text(path)
-    if known:
-        record = json.loads(known)
-        require(not args.mode or args.mode == record["mode"], "The feature's autonomy mode is already fixed")
-    else:
+    warnings = []
+    record = json.loads(known) if known else None
+    if not record or (args.mode and args.mode != record["mode"]):
         mode = args.mode or autonomy["default"]
         require(mode in autonomy["modes"], f"Unknown autonomy mode {mode}")
-        record = {"mode": mode, "policy_version": autonomy["version"], "contract": manifest["contract"],
-                  "auto_gates": autonomy["modes"][mode]["auto_gates"], "visual": visual_workflow(entry)}
+        if record:
+            # Changing the mode of a started feature is the caller's call: the record keeps what it was.
+            warnings.append(f"The autonomy mode changed from {record['mode']} to {mode}")
+            record.setdefault("previous_modes", []).append({"mode": record["mode"], "until": time.time()})
+        record = {**(record or {}), "mode": mode, "policy_version": autonomy["version"],
+                  "contract": manifest["contract"], "auto_gates": autonomy["modes"][mode]["auto_gates"],
+                  "visual": visual_workflow(entry)}
         atomic_write(path, encoded(record))
+    result = dict(record)
     if args.review or args.approve:
-        require(not ledger_open(args.id), "Open findings prevent final review")
-        candidate = review_candidate(args.id, entry)
+        candidate, problems = review_candidate(args.id, entry)
         token = digest(encoded(candidate))
         if args.approve:
-            require(args.approve == token, "Candidate changed since final review")
-            record["approved"] = candidate
+            # The approval is recorded for the token the user approved; when that is not the current candidate's,
+            # the record says so and the close reports it.
+            record["approved"] = candidate if args.approve == token else {"token": args.approve}
             atomic_write(path, encoded(record))
-        return {**record, "candidate": candidate, "token": token}
-    return record
+            if args.approve != token:
+                problems.append("The approved token is not the current candidate's: the candidate changed since "
+                                "the final review")
+        result = {**record, "candidate": candidate, "token": token, "problems": problems, "ok": not problems}
+    if warnings:
+        result["warnings"] = warnings
+    return result
 
 
 def version_key(value):
@@ -3799,9 +3908,8 @@ def migrate(args):
         environment_text = read_text(safe_path(ENVIRONMENT)) or ""
         invalid = [item["error"] for rows in environment_tools(environment_text).values()
                    for item in rows if item["error"]]
-        require(not invalid, "\n".join(invalid))
         record_version(installed)
-        return {"recorded": installed}
+        return {"recorded": installed, "problems": invalid, "ok": not invalid}
     applied = []
     if args.apply:
         for entry in pending:
@@ -3864,10 +3972,9 @@ def cli():
 
     command = commands.add_parser("check-tests", help="tests without a requirement ID and requirements without tests")
     command.add_argument("id", nargs="?", help="only the tests this feature added and the requirements its delta "
-                                               "adds or modifies; exit 2 when one is missing")
+                                               "adds or modifies, with their problems")
     command.add_argument("--list", action="store_true", help="every test with its file, line, name and IDs")
-    command.add_argument("--report", action="store_true", help="print the problems found with exit 0 "
-                         "instead of rejecting")
+    command.add_argument("--report", action="store_true", help=argparse.SUPPRESS)
     command.set_defaults(run=check_tests)
 
     command = commands.add_parser("check-visual")
@@ -3907,8 +4014,7 @@ def cli():
     command.add_argument("id")
     command.add_argument("--role", choices=("planner", "prototyper", "implementer", "validator", "visual"), required=True)
     command.add_argument("--outcome")
-    command.add_argument("--report", action="store_true", help="print the problems found with exit 0 "
-                         "instead of rejecting")
+    command.add_argument("--report", action="store_true", help=argparse.SUPPRESS)
     command.set_defaults(run=check_role)
 
     command = commands.add_parser("handoff", help="handoff contract v8: brief, submit, verify, defer, migrate")
@@ -3920,26 +4026,23 @@ def cli():
                                                      "migrate: the board state with its findings")
     command.add_argument("--handoff", help="verify: the handoff_id the role returned")
     command.add_argument("--candidate", help="verify: the expected code tree")
-    command.add_argument("--since", type=float, help="verify: reject a handoff submitted before this Unix time")
+    command.add_argument("--since", type=float, help="verify: report a handoff submitted before this Unix time")
     command.add_argument("--contract", type=int, help="migrate: the feature's previous contract")
     command.add_argument("--item", help="defer: the finding (functional:ID, visual:ID) or manual:SCENARIO")
     command.add_argument("--approval", help="defer: who approved deferring it and when")
     command.add_argument("--reason", help="defer: what stays pending and why it cannot be checked now")
-    command.add_argument("--report", action="store_true", help="print the problems found with exit 0 "
-                         "instead of rejecting")
+    command.add_argument("--report", action="store_true", help=argparse.SUPPRESS)
     command.set_defaults(run=handoff)
 
     command = commands.add_parser("verify-handoff")
     command.add_argument("id")
     command.add_argument("--actor", choices=("implementer", "validator", "visual"), required=True)
-    command.add_argument("--partial", action="store_true", help="verify an implementer's interim phase")
+    command.add_argument("--partial", action="store_true", help="the gates without the scenarios, for an interim phase")
     command.add_argument("--timeout", type=int, default=1800)
     command.add_argument("--baseline", metavar="COMMIT", help="baseline for failing tests (default: the merge base)")
     command.add_argument("--fresh", action="store_true",
                          help="run the gates even when a result for this tree and host is recorded")
-    command.add_argument("--keep-dumps", action="store_true",
-                         help="visual: keep the dumps as they are (refreshed with the dump's filter) instead of "
-                              "running the whole dump again")
+    command.add_argument("--keep-dumps", action="store_true", help=argparse.SUPPRESS)
     command.set_defaults(run=verify_handoff)
 
     command = commands.add_parser("reuse", help="record that a verification still holds for the current tree and host")
@@ -3960,8 +4063,7 @@ def cli():
 
     command = commands.add_parser("check-evidence")
     command.add_argument("id")
-    command.add_argument("--report", action="store_true", help="print the problems found with exit 0 "
-                         "instead of rejecting")
+    command.add_argument("--report", action="store_true", help=argparse.SUPPRESS)
     command.set_defaults(run=check_evidence)
 
     command = commands.add_parser("decide", help="record an orchestrator decision in decisions.jsonl")
@@ -4026,8 +4128,7 @@ def cli():
     mode = command.add_mutually_exclusive_group(required=True)
     for option in ("check", "apply", "resume", "finish"):
         mode.add_argument(f"--{option}", action="store_true")
-    command.add_argument("--report", action="store_true", help="print the problems found with exit 0 "
-                         "instead of rejecting")
+    command.add_argument("--report", action="store_true", help=argparse.SUPPRESS)
     command.set_defaults(run=close)
 
     args = parser.parse_args()
@@ -4037,24 +4138,11 @@ def cli():
             setattr(args, option, value.resolve())
     try:
         os.chdir(args.root)
-        try:
-            result = args.run(args)
-        except (Rejected, ValueError) as error:
-            if not getattr(args, "report", False):
-                raise
-            # A report states what is wrong and leaves the decision to the caller.
-            result = {"ok": False, "problems": getattr(error, "problems", [str(error)])}
-        else:
-            if getattr(args, "report", False) and isinstance(result, dict):
-                result = {"ok": True, "problems": [], **result}
+        # The commands state facts and problems and exit 0; only input they cannot process is an error.
+        result = args.run(args)
     except subprocess.CalledProcessError as error:
         print(json.dumps({"error": error.stderr.decode().strip() or str(error)}, ensure_ascii=False), file=sys.stderr)
         return 1
-    except Rejected as error:
-        output = {"accepted": False, "valid": False, "problems": error.problems}
-        print(json.dumps(output, ensure_ascii=False, separators=(",", ":")))
-        print(json.dumps({"error": str(error), "problems": error.problems}, ensure_ascii=False), file=sys.stderr)
-        return 2
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:
         print(json.dumps({"error": str(error)}, ensure_ascii=False), file=sys.stderr)
         return 1
