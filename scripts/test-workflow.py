@@ -360,7 +360,7 @@ class WorkflowTest(unittest.TestCase):
         page.write_text(frames.replace("</section>", '<p data-id="title">Duplicate</p></section>', 1), encoding="utf-8")
         self.assertIn("duplicate data-id", self.run_cli(*design, fails=True))
 
-    def test_successful_gate_rechecks_tool_replacement_and_service_health(self):
+    def test_successful_gate_rechecks_tool_replacement_and_service_health_before_reusing(self):
         if os.name == "nt":
             self.skipTest("Exercise executable replacement on the Linux deployment host")
         (self.root / "init.sh").write_bytes(b"#!/bin/bash\nfixture-tool --version\n")
@@ -381,7 +381,9 @@ class WorkflowTest(unittest.TestCase):
         with config.open("a", encoding="utf-8") as file:
             file.write(f"\n## Services\n\n- `engine` — check: `test -f {health}`\n")
         self.assertTrue(self.run_cli("gate", "example", env=env)["passed"])
-        self.assertFalse(self.run_cli("gate", "example", env=env)["cached"])
+        # The services are checked before the recorded result is reused, which names them.
+        again = self.run_cli("gate", "example", env=env)
+        self.assertEqual((again["cached"], again["services"]), (True, ["engine"]))
         health.unlink()
         self.assertEqual(self.run_cli("gate", "example", env=env)["outcome"], "environment")
 

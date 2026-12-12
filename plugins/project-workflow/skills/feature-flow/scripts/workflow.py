@@ -2982,13 +2982,15 @@ def gate(args):
                 return previous
         return None
 
-    if not args.fresh and (args.status or not host["services"]) and recorded():
+    # A result recorded for this tree and host is reused, services or not: it names the services it ran with, and
+    # whoever doubts it because of them runs it again with --fresh.
+    if not args.fresh and recorded():
         return {**recorded(), "cached": True}
     if args.status:
         return {"tree": tree, "passed": False, "outcome": "not-run", "cached": False,
                 "details": "The standard gate has no successful result for this tree and environment."}
     with exclusive_run("gate", args.timeout) as waited:
-        if waited and not args.fresh and not host["services"] and recorded():
+        if waited and not args.fresh and recorded():
             # Another run of the same tree finished while this one waited: take its result.
             return {**recorded(), "cached": True, "lock_wait": waited}
         for path in stores:
@@ -2998,7 +3000,8 @@ def gate(args):
         code, output = run_commands(commands, args.timeout, joined=args.static)
         outcome = gate_outcome(code, output)
         lines = output.splitlines()
-        result = {"tree": tree, "environment_key": key, "passed": outcome == "pass", "outcome": outcome, "exit": code,
+        result = {"tree": tree, "environment_key": key, "services": host["services"], "passed": outcome == "pass",
+                  "outcome": outcome, "exit": code,
                   "date": started, "seconds": round(time.monotonic() - clock), "details": "\n".join(lines[-GATE_TAIL:])}
         if waited:
             result["lock_wait"] = waited

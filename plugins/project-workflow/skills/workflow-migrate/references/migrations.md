@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.29.0
+
+- Released: 2026-12-12
+- Changes: `gate` and `verify-handoff` reuse the result recorded for the same tree and host also when the project declares services, and each result names the `services` it ran with; the manifest drops `verify-candidate`, which feature-board 0.25.0 no longer runs.
+- Automatic: none
+- Steps: none
+- Ask: none
+
 ## 0.28.1
 
 - Released: 2026-12-12

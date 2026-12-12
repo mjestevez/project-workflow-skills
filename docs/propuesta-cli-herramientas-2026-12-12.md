@@ -179,6 +179,13 @@ Cada fase es un commit en `main`, con `scripts/test-workflow.py` y los tests del
 - Quitar `--report` (ya por defecto), `next_step`, `SELECTION`, `ROLE_STATUS`, `checked_role` como veredicto, `escalated` y `verify_record` como juez.
 - Contrato 11 y migración.
 
+*Hecho en 0.29.0*, con lo que la limpieza dejó claro:
+- Retirados `next_step`, `escalated` y los límites del manifiesto (fase 2), la revalidación propia del tablero y `verify-candidate`.
+- `gate` reutiliza también en proyectos con servicios. Era otra regla general: ahora el resultado nombra los servicios y el validador decide si usa `--fresh`.
+- **Se quedan como veredicto por defecto** `check-role`, `check-tests <id>`, `check-evidence`, `handoff verify` y `close`. Tras las fases 1-3 ya no deciden el camino: comprueban invariantes que fijó la persona (evidencia ligada al candidato que aprueba, informe completo del rol, contrato aprobado), y el tablero los usa en sus puertas. Volver el informe el comportamiento por defecto haría pasar esas puertas en falso. El orquestador los consulta con `--report`, y con `reuse` decide cuándo una evidencia sigue valiendo.
+- `ROLE_STATUS` queda reducido a quién declara cada estado (invariante). `SELECTION` queda como el orden en que `select` lista las features: no elige rol.
+- **Sin contrato 11.** Solo se retiraron campos opcionales que nadie lee: el tablero acepta el manifiesto igual y no hay nada que migrar en las features abiertas.
+
 ### Criterios de aceptación (sobre un caso equivalente al portal)
 
 - Cada candidato funcional entregado tiene **una** ejecución de suite (del implementador) y **cero** del validador. Cada escenario conserva su prueba y su veredicto.
