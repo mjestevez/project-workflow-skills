@@ -1000,6 +1000,7 @@ def feature_state(entry):
     ledger = read_ledger(ident)
     last = ledger["handoffs"][-1] if ledger["handoffs"] else None
     state["last_handoff"] = {key: last.get(key) for key in ("role", "outcome", "at")} if last else None
+    state["recurring_findings"] = recurring_findings(ledger)
     state["repair_counts"] = ledger["repair_counts"]
     state["open_findings"] = [key for key, item in ledger["findings"].items() if item["state"] == "open"]
     return state
@@ -1215,6 +1216,23 @@ def scenario_ids(ident):
         return []
 
 
+def recurring_findings(ledger):
+    """Open findings reported on distinct deliveries, even when the evidence text changed."""
+    deliveries = {}
+    delivery = 0
+    for row in ledger["handoffs"]:
+        if row.get("problems") or row.get("duplicate_of"):
+            continue
+        if row.get("role") == "implementer" and row.get("outcome") in ("implemented", "logic"):
+            delivery += 1
+        if row.get("outcome") in ("revise", "polish"):
+            for finding in row.get("findings", []):
+                key = f"{CATEGORY.get(row.get('role'))}:{finding['id']}"
+                deliveries.setdefault(key, set()).add(delivery)
+    return sorted(key for key, rounds in deliveries.items()
+                  if len(rounds) >= 2 and ledger["findings"].get(key, {}).get("state") == "open")
+
+
 def handoff_brief(args):
     require(args.role in HANDOFF_ROLES, f"Unknown handoff role {args.role}")
     ledger = read_ledger(args.id)
@@ -1235,6 +1253,7 @@ def handoff_brief(args):
     except (OSError, subprocess.CalledProcessError):
         candidate = None
     return {"id": args.id, "role": args.role, "category": category, "candidate": candidate,
+            "recurring_findings": recurring_findings(ledger),
             "open_findings": [{"id": item["id"], "evidence": item.get("evidence", "")}
                               for item in open_findings(ledger, category)] if category else [],
             "criteria": scenario_ids(args.id) if args.role == "validator" else [],
@@ -1374,6 +1393,7 @@ def handoff_submit(args):
         atomic_write(ledger_path(args.id), encoded(ledger))
     # How many repair rounds each category took is a fact; when that is too many is the orchestrator's call.
     return {"recorded": True, "handoff_id": handoff["id"], "seal": handoff["seal"], "problems": problems,
+            "recurring_findings": recurring_findings(ledger),
             "ok": not problems, "repair_counts": ledger["repair_counts"],
             "open": [key for key, item in ledger["findings"].items() if item["state"] == "open"]}
 

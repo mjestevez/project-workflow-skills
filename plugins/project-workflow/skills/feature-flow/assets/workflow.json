@@ -507,6 +507,39 @@
           "model": "haiku",
           "effort": "medium"
         }
+      },
+      "intensive": {
+        "codex": {
+          "model": "gpt-6.1-terra",
+          "effort": "high"
+        },
+        "claude": {
+          "model": "sonnet",
+          "effort": "high"
+        }
+      }
+    },
+    "operator": "light",
+    "variants": {
+      "complex-planner": {
+        "role": "planner",
+        "profile": "strong",
+        "label": "Planner de plan complejo"
+      },
+      "recurring-implementer": {
+        "role": "implementer",
+        "profile": "strong",
+        "label": "Implementador de reparación recurrente"
+      },
+      "focused-validator": {
+        "role": "validator",
+        "profile": "standard",
+        "label": "Validador funcional focalizado"
+      },
+      "focused-visual": {
+        "role": "visual",
+        "profile": "standard",
+        "label": "Validador visual focalizado"
       }
     }
   },
@@ -522,7 +555,7 @@
       ],
       "max_read_lines": 250,
       "task_suffix": "Judge it independently: you did not implement it. The task baseline is commit {baseline}.",
-      "profile": "visual",
+      "profile": "intensive",
       "report": "outcome: accept (no blocking finding), polish or block. summary: Spanish Markdown in a `### Revisión visual` section: the verdict, each check with its result, the blocking findings, the suggestions, the dumps taken and the captures looked at for contrast. subject: empty. details: on accept or polish, the record you submitted (the checks, the blocking findings with their fixes and the suggestions; `handoff submit` writes visual-review.md from it); on block, the reason. handoff_id: the handoff_id that `handoff submit` printed in this turn."
     },
     "validator": {
@@ -541,7 +574,7 @@
       ],
       "max_read_lines": 250,
       "task_suffix": "Judge it independently: you did not implement it. The task baseline is commit {baseline}.",
-      "profile": "standard",
+      "profile": "intensive",
       "report": "outcome: accept, revise or block. summary: on accept, Spanish Markdown for the user's final review in these sections: `### Qué cambia para el usuario` (what was actually built, in plain words, and any difference from the confirmed client summary), `### Criterios de aceptación` (each criterion with its result) and `### Validación` (verdict, checks rerun and evidence). subject: empty. details: on revise, the repair brief with the findings you submitted; on block, the blocker; on accept, the record you submitted (`handoff submit` writes validation.md from it). handoff_id: the handoff_id that `handoff submit` printed in this turn."
     },
     "implementer": {
@@ -560,7 +593,7 @@
       ],
       "max_read_lines": 250,
       "node": "implementacion",
-      "profile": "standard",
+      "profile": "intensive",
       "report": "outcome: implemented (status implemented, evidence in progress.md), phase (one phase of plan.md done and checked with more pending: status in_progress, the next phase as the next step in progress.md), logic (only when the task offers it: a visual repair that also changed behavior code), replan (the delta must change: you never edit feature.md; details has the proposed change, its reason and the options, and application code is left as it is for it) or blocked. summary: Spanish Markdown covering the whole feature so far, not only this round, in these sections: `### Qué se ha hecho a nivel técnico` (components, files and approach), `### Decisiones de implementación` (decisions and deviations from the plan, each with its reason) and `### Cómo probarlo` (command, route and steps). subject: {subject_rule}. details: the reason when replanning or the question when blocked. handoff_id: the handoff_id that `handoff submit` printed in this turn."
     },
     "planner": {

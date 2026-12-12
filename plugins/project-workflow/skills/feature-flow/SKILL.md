@@ -63,7 +63,7 @@ Run `select flow [id]`. If it returns `resume_close`, an interrupted close is pe
 
 ## Role Selection
 
-`select flow [id]` returns the feature's `state` as facts: `status`, `visual`, whether the `delta` (with its client summary), the `prototype` (visual features) and `plan.md` exist, whether the user `approved` the current revision, the recorded `verdicts`, the `last_handoff`, the `repair_counts` and the `open_findings`. It does not choose the role: you do, from these facts, the latest `progress.md` entry and [orchestrator.md](references/orchestrator.md). The usual reading:
+`select flow [id]` returns the feature's `state` as facts: `status`, `visual`, whether the `delta` (with its client summary), the `prototype` (visual features) and `plan.md` exist, whether the user `approved` the current revision, the recorded `verdicts`, the `last_handoff`, `repair_counts`, `recurring_findings` and `open_findings`. It does not choose the role: you do, from these facts, the latest `progress.md` entry and [orchestrator.md](references/orchestrator.md). The usual reading:
 
 - No `visual` field in the entry → settle it with `feature-propose` first.
 - No delta → `planner` for the delta; then, for a visual feature without a prototype, `prototyper`; then, without `plan.md` or with status other than `specified`, `planner` for the plan; then the proposal approval.
@@ -76,7 +76,7 @@ Run `select flow [id]`. If it returns `resume_close`, an interrupted close is pe
 
 Launch the subagents configured for the active runtime for each role. If none are configured, launch a general-purpose subagent instructed to follow the role's skill (`../<skill>/SKILL.md`).
 
-Use fresh validators independent from the implementation agent. Launch one role at a time: planner for the delta, prototyper (visual feature), planner for the plan in a new subagent (its own context, and the stronger model where profiles apply), and after implementation the validator and then the visual validator. Resolve the packaged role skill path before delegation. If the runtime cannot launch independent subagents, stop and explain the requirement; the individual skills remain usable directly.
+For every launch apply the model selection rules in [orchestrator.md](references/orchestrator.md), including recurring repairs and focused reviews. Use fresh validators independent from the implementation agent. Launch one role at a time: planner for the delta, prototyper (visual feature), planner for the plan in a new subagent (its own context, and the strong profile only for complex implementation plans), and after implementation the validator and then the visual validator. Resolve the packaged role skill path before delegation. If the runtime cannot launch independent subagents, stop and explain the requirement; the individual skills remain usable directly.
 
 Send only dynamic handoff context: repository path, feature id, role, the feature folder path, the validator's repair brief when applicable, the task baseline revision, any verified local task commit, expected existing task changes, applicable project exceptions and the expected output summary. Do not duplicate the role instructions here.
 

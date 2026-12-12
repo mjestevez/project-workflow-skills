@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.33.0
+
+- Released: 2026-12-12
+- Changes: intensive implementation and validation, strong complex planning and recurring repairs, standard focused reviews and a light operator. The ledger reports recurring open findings across deliveries.
+- Automatic: none
+- Steps: use Workflow Board 0.31.0 or later for native role variants and operator selection. Review local model overrides. Existing ledgers need no conversion.
+- Ask: none
+
 ## 0.32.0
 
 - Released: 2026-12-12

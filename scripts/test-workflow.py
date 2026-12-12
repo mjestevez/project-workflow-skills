@@ -1212,8 +1212,16 @@ CASES
         first = self.submit("validator", "revise", data)
         self.assertEqual(self.submit("validator", "revise", data)["repair_counts"], {"functional": 1})
         self.assertEqual(self.ledger()["handoffs"][-1]["duplicate_of"], first["handoff_id"])
-        self.submit("implementer", "implemented", {"summary": "updated"})
-        self.assertEqual(self.submit("validator", "revise", data)["repair_counts"], {"functional": 2})
+        self.assertEqual(first["recurring_findings"], [])
+        self.assertEqual(self.run_cli("handoff", "brief", "example", "--role", "implementer")["recurring_findings"], [])
+        self.run_cli("verify-handoff", "example", "--actor", "implementer")
+        self.assertTrue(self.submit("implementer", "implemented", {"summary": "updated"})["ok"])
+        data["findings"][0]["evidence"] = "CSV aún vacío"
+        second = self.submit("validator", "revise", data)
+        self.assertEqual(second["repair_counts"], {"functional": 2})
+        self.assertEqual(second["recurring_findings"], ["functional:EXP-VAL-01"])
+        self.assertEqual(self.run_cli("handoff", "brief", "example", "--role", "implementer")["recurring_findings"],
+                         second["recurring_findings"])
 
     def test_handoff_submit_records_what_the_role_gives_and_states_what_differs_from_the_contract(self):
         self.handoff_ready()

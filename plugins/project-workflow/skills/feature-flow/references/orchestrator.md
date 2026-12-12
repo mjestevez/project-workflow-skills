@@ -8,7 +8,7 @@ The same flow runs on two hosts; only these operations differ.
 
 | Port | In session | On the board |
 |---|---|---|
-| `launch_role` | the host's subagent (Codex, Claude Code or OpenCode), one at a time, waiting for it | the role's native subagent the board defined (`planner`, `prototyper`, `implementer`, `validator`, `visual`), one at a time, in the foreground: never in the background |
+| `launch_role` | the host's subagent (Codex, Claude Code or OpenCode), one at a time, waiting for it | the role's native subagent the board defined (`planner`, `prototyper`, `implementer`, `validator`, `visual` or the variant below), one at a time, in the foreground: never in the background |
 | `place_step` | nothing | before each `launch_role` and whenever the work moves to another step, run the `activity … --step` command the board gives with the node of that step (the planner's `delta` or `plan`, the validator's, a repair's return to implementation): the board shows the item there, and a launch keeps it there |
 | `ask_user` | the host's question dialog (see the skill's User decisions) | end the turn with `wait: user` |
 | `request_approval` | present the proposal or the final review and ask with the dialog; for the final review of a visual feature, run `captures <id>` first and give the page's path | end the turn with `wait: approval` and the `gate`; the board runs the gate's checks first |
@@ -26,6 +26,14 @@ On the board every turn starts with an event (`start`, `answer`, `approval`, `re
 - `details`: what the user needs to know.
 
 A new session gets `workflow.py brief <id>` in its first message: resume from it, not from memory. Pass the feature ID, the absolute repository and skill paths and only the dynamic context to each role: its skill and the board rules reach it already.
+
+## Model selection for each launch
+
+Apply these substitutions to the normal flow, including on resume. On the board use the exact native name when offered. In session use the same profile from `assets/workflow.json` where supported. Otherwise use the base agent. Keep the original CLI role, checks and handoff format. Record the reason for a variant with the decision.
+
+- Delta and ordinary plan use `planner`. For the implementation plan only, use `complex-planner` for cross-component contracts, migrations, concurrency or architectural changes.
+- Implementation and first repairs use `implementer`. Before each repair read `handoff brief <id> --role implementer`. Use `recurring-implementer` if the repair includes a key in `recurring_findings` (same category and finding ID on distinct deliveries). Keep IDs stable. Different findings in one category do not qualify. Respect the escalation and budget rules below before launching.
+- Initial or full reviews use `validator` and `visual`. Only when evidence reuse allows review limited to previous findings and the affected files, launch a fresh `focused-validator` or `focused-visual` respectively. A first review of either kind always gets the full profile.
 
 ## Normal flow
 
@@ -52,7 +60,7 @@ Run `select flow <id>` (or read `brief`): its `state` says what the feature has;
 - `differs` names `revision`, `plan` or `prototype`: the agreement changed, so the affected roles usually run again. `reuse` records the carry-over with a warning when you judge the change cannot reach what the record verified (a wording fix in the delta, a prototype note); say why in `--reason`.
 `reuse` records a `decide --kind reuse` entry; `check-evidence` lists every reuse for the final review, with its changed files.
 
-**Repairs.** `repair_counts` in `brief` and in each `handoff submit` says how many rounds each category took. After three rounds in a category, or the same finding returning twice, ask the user: another round, replan, or take it to the final review with the open findings.
+**Repairs.** `repair_counts` in `brief` and in each `handoff submit` says how many rounds each category took. After three rounds in a category, or the same finding returning twice after its initial report (three deliveries), ask the user: another round, replan, or take it to the final review with the open findings.
 
 **Delta changes.** When the implementer needs the delta to change, send its details to the planner. The planner amends it itself (`revision --amend`) when the agreed behavior stays or the change is exactly the user's review feedback; then resume the implementer. Otherwise the planner revises delta, summary and plan, sets `specified`, and the feature returns to the proposal approval. After three amendments in one stage, ask the user.
 
