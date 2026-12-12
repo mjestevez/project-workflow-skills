@@ -721,6 +721,23 @@ class WorkflowTest(unittest.TestCase):
         (self.folder / "visual-review.md").write_text("- Score: 9/10\n- Verdict: accept\n", encoding="utf-8")
         self.assertEqual(self.run_cli("check-visual", "example", "--stage", "implementation")["verdict"], "accept")
 
+    def test_harness_routes_ui_work_to_existing_inventory(self):
+        design = self.root / "DESIGN.md"
+        agents = self.root / "AGENTS.md"
+        design.write_text("# UI\n\nSee Storybook.\n", encoding="utf-8")
+        args = ("scaffold", "harness", "--summary", "Demo", "--pre-bootstrap")
+        self.run_cli(*args, "--language", "es")
+        instructions = agents.read_text(encoding="utf-8")
+        self.assertIn("`DESIGN.md` — Reutiliza el inventario visual", instructions)
+        self.run_cli(*args)
+        self.assertEqual(agents.read_text(encoding="utf-8"), instructions)
+        self.assertEqual(design.read_text(encoding="utf-8"), "# UI\n\nSee Storybook.\n")
+
+    def test_harness_without_ui_needs_no_inventory(self):
+        self.run_cli("scaffold", "harness", "--summary", "CLI", "--pre-bootstrap")
+        self.assertNotIn("DESIGN.md", (self.root / "AGENTS.md").read_text(encoding="utf-8"))
+        self.assertFalse((self.root / "DESIGN.md").exists())
+
     def test_scaffold_writes_the_agreed_scope(self):
         data = {"title": "Pagos", "summary": "Pagar con tarjeta.", "motivation": "MVP.", "impact": "New area.",
                 "scope": "- Puedes pagar con tarjeta.\n- Fuera: pagos a plazos."}
@@ -756,7 +773,8 @@ class WorkflowTest(unittest.TestCase):
             DELTA.replace("## Client Summary", "## Motivation\n\nWhy.\n\n## Acceptance Criteria\n\n- Works.\n\n"
                           "## Client Summary"), encoding="utf-8")
         (self.folder / "plan.md").write_text(
-            "# Plan\n\n## Technical Approach\n\n- Reuse the exporter\n\n## Visual Design Impact\n\n- Screens: inicio\n\n"
+            "# Plan\n\n## Technical Approach\n\n- Reuse the exporter\n\n## Visual Design Impact\n\n- Screens: inicio\n"
+            "- Inventory: reuse ui/Button danger variant\n\n"
             "## Implementation Phases\n\n- Order: backend first\n\n### Phase 1 — Backend\n\n- [ ] Add the field\n\n"
             "### Phase 2 — Screen\n\n- [ ] Draw the list\n\n## Verification Plan\n\n- `./init.sh`\n", encoding="utf-8")
 
@@ -776,6 +794,8 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("only for the implementer", self.run_cli("context", "example", "--role", "visual", "--phase", "1",
                                                                fails=True))
         visual = context("--role", "visual")
+        for delivery in (phase, context("--role", "validator"), visual):
+            self.assertIn("Inventory: reuse ui/Button danger variant", delivery)
         self.assertIn("Screens: inicio", visual)
         self.assertIn("- Works.", visual)
         for text in ("Reuse the exporter", "Phase 1", "EX-001", "Why."):

@@ -2004,6 +2004,10 @@ def harness_agents(summary, language):
     docs = [name for name in ("CONTEXT.md", "docs/build-brief.md", "docs/domain-model.md",
                              "docs/specs/", "DESIGN.md") if Path(name).exists() or name == "docs/specs/"]
     links = "\n".join(f"- `{name}`" for name in docs)
+    if "DESIGN.md" in docs:
+        links += (" — Reutiliza el inventario visual y actualízalo al cambiar componentes, variantes o estilos compartidos."
+                  if language == "es" else
+                  " — Reuse the visual inventory and update it when shared components, variants or styles change.")
     if language == "es":
         return f"""# Instrucciones del proyecto
 

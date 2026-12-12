@@ -1,6 +1,6 @@
 # Project Workflow Skills
 
-**Project Workflow** reúne ocho skills de Codex para descubrir un producto, preparar el repositorio y entregar features verificadas. Cada feature se especifica como un delta sobre las specs funcionales. Las specs se actualizan al cerrar la feature, cuando el comportamiento ya se ha implementado y validado. Consulta la versión del plugin en [el manifiesto](plugins/project-workflow/plugin.json).
+**Project Workflow** reúne doce skills de Codex para descubrir un producto, preparar el repositorio y entregar features verificadas. Cada feature se especifica como un delta sobre las specs funcionales. Las specs se actualizan al cerrar la feature, cuando el comportamiento ya se ha implementado y validado. Consulta la versión del plugin en [el manifiesto](plugins/project-workflow/plugin.json).
 
 El tablero web opcional se instala desde su propio marketplace. [Feature Board](https://github.com/mjestevez/project-workflow-board)
 
@@ -71,13 +71,21 @@ Para usar las confirmaciones del workflow, abre un cliente que admita el diálog
 | [`spec-baseline`](plugins/project-workflow/skills/spec-baseline/SKILL.md) | Crea o completa las specs por área. Parte del descubrimiento cuando el producto aún se está preparando y usa el código como evidencia cuando ya existe una implementación. |
 | [`feature-propose`](plugins/project-workflow/skills/feature-propose/SKILL.md) | Revisa impacto, duplicados y dependencias. Decide con el usuario si la feature tiene cambios visibles (`visual`). Tras confirmar la propuesta, registra una o más features como `draft`. También puede dividir una feature y actualizar las dependencias acordadas. |
 | [`feature-delta`](plugins/project-workflow/skills/feature-delta/SKILL.md) | Define qué requisitos se añaden, cambian o eliminan, escribe el resumen para el cliente y el plan y deja la feature en `specified`. Presenta todo junto (con el prototipo si lo hay) para confirmar la revisión del delta. |
-| [`feature-prototyper`](plugins/project-workflow/skills/feature-prototyper/SKILL.md) | En una feature visual, a la vez que el planner, captura las pantallas actuales y monta un prototipo fiel (`prototype.html` e imágenes) para aprobarlo antes de implementar. |
+| [`feature-prototyper`](plugins/project-workflow/skills/feature-prototyper/SKILL.md) | En una feature visual, prepara el prototipo a partir del alcance acordado, el inventario y el código existente. Sus notas distinguen los componentes reutilizados de las propuestas nuevas. |
 | [`feature-implementer`](plugins/project-workflow/skills/feature-implementer/SKILL.md) | Pasa la feature a `in_progress`, implementa el plan y registra comprobaciones y desviaciones. Cuando termina su verificación, la deja en `implemented`. |
 | [`feature-validator`](plugins/project-workflow/skills/feature-validator/SKILL.md) | Revisa de forma independiente los cambios, las regresiones y la evidencia frente al delta y las specs. Devuelve `accept`, `revise` con reparaciones concretas o `block` con el motivo. |
 | [`feature-visual-validator`](plugins/project-workflow/skills/feature-visual-validator/SKILL.md) | En una feature visual, tras el `accept` del validador, vuelca el árbol de elementos de las pantallas reales, lo compara con los `data-id` del prototipo, mide solapes, recortes y cobertura, y mira unas pocas capturas solo para el contraste. Devuelve `accept`, `polish` con los arreglos o `block`. |
 | [`workflow-migrate`](plugins/project-workflow/skills/workflow-migrate/SKILL.md) | Tras actualizar las skills, adapta el proyecto y las features en curso (también las del tablero, en su worktree) al diseño nuevo, siguiendo las notas de cada versión. Aplica sola lo mecánico, pregunta solo lo que cambia el contrato y registra la versión en `.project-workflow.json`. |
 | [`test-prune`](plugins/project-workflow/skills/test-prune/SKILL.md) | Agrupa los tests por el ID de requisito que nombran y, área por área, propone borrar o fusionar los que repiten un caso que otro test ya prueba (la misma regla en varias capas, o datos distintos con la misma comprobación). Solo aplica lo que apruebas y deja un commit por área. |
 | [`feature-flow`](plugins/project-workflow/skills/feature-flow/SKILL.md) | Lleva las features por planificación, implementación y validación independiente, y las cierra. Si tienes instalado Feature Board, te pregunta si quieres usar el tablero web (modo interactivo) o seguir en la sesión (modo CLI). |
+
+## Inventario visual
+
+En proyectos con interfaz, `DESIGN.md` indica dónde consultar los componentes, estilos, iconos y ejemplos reales. Si ya hay un catálogo, enlázalo con su ruta o comando de previsualización. La [guía del inventario](plugins/project-workflow/skills/feature-flow/references/visual-inventory.md) incluye un formato mínimo para proyectos que aún no tienen uno.
+
+`build-brief` recoge la dirección aprobada y `harness-starter` identifica lo que ya existe. Para adoptar el inventario en proyectos con un harness anterior, utiliza `workflow-migrate`. La migración conserva el catálogo existente y no modifica la aplicación.
+
+En cada cambio de interfaz, el prototipo y el plan identifican qué reutilizar, ampliar o crear. Quien implementa mantiene el inventario y los ejemplos junto al código. El validador de código comprueba la reutilización y el impacto sobre otros consumidores. El validador visual usa el plan para medir los estados afectados. La revisión de código también se aplica a ajustes sin prototipo. Las tareas sin interfaz no necesitan inventario.
 
 ## Ciclo de una feature
 

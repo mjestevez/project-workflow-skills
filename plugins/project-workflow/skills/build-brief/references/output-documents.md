@@ -261,6 +261,10 @@ components:
 
 ## Components
 
+### Visual inventory
+
+[Link the canonical catalog and its preview command, or list purpose, source, variants, states and a real example per family. Label planned components separately.]
+
 ## Core Screens
 
 ## Responsive Baseline

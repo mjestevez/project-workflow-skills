@@ -149,6 +149,7 @@ If paths are provisional because the app is not bootstrapped yet, say so.
 
 - UI involved: yes/no (the entry's `visual` field)
 - Design source: `DESIGN.md` / design asset / not applicable
+- Inventory (UI only): [source → reuse / extend / add / retire, rationale, affected consumers and checks]
 - Screens or states affected: [list]
 - Prototype: `docs/features/<id>/prototype/prototype.html`, the layout approved with this plan: its notes say what is fixed and what is indicative, and its `data-id`s are the accessibility identifiers (`data-testid` on web) the implementation gives those elements. Write here in full any visual decision the implementation must keep, because the prototype is deleted at close.
 - Visual review: how each frame of the prototype is reached (route, launch arguments or fixtures), so the visual validator dumps the screens the implementer built with its screen dump command. The dump is not a scenario of `verification-plan.json` nor part of the gate.
@@ -157,6 +158,7 @@ If UI is involved, follow `DESIGN.md` and list the feature-specific visual state
 
 ## Durable Documentation Impact
 
+- `DESIGN.md` and linked catalog or examples: create/update/not needed — [affected entries or reuse only]
 - `AGENTS.md`: update/not needed — [reason]
 - `ARCHITECTURE.md`: create/update/not needed — [reason]
 - `CONSTRAINTS.md`: create/update/not needed — [reason]

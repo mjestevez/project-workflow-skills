@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.34.0
+
+- Released: 2026-12-12
+- Changes: UI work reuses and maintains the project's visual inventory throughout planning, implementation and review.
+- Automatic: none
+- Steps: in UI projects only, follow the [visual inventory](../feature-flow/references/visual-inventory.md). If missing, add a pointer in `AGENTS.md` to reuse and maintain the inventory in `DESIGN.md`. Link an existing catalog there or seed missing entries from current shared UI. Preserve existing guidance, approved plans and prototypes. No application changes.
+- Ask: none
+
 ## 0.33.0
 
 - Released: 2026-12-12

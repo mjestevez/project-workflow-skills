@@ -24,6 +24,7 @@ It owns the repo-level files and orchestrates the rest:
 | Piece | Owner |
 |---|---|
 | `AGENTS.md`, `CLAUDE.md` symlink, `init.sh`, `ENVIRONMENT.md`, empty `docs/features/feature_list.json` | this skill |
+| `DESIGN.md` visual inventory (UI projects only) | this skill |
 | `docs/specs/<area>.md` | `spec-baseline` |
 | Initial backlog in `feature_list.json` and `docs/features/<id>/` | `feature-propose` (new projects only) |
 
@@ -42,7 +43,7 @@ All paths are relative to the repository root.
 
 - Do not implement product code, initialize frameworks, install dependencies or modify application source.
 - Do not reopen product discovery unless the discovery docs are missing (new project) or contradictory enough to block the harness.
-- This skill itself writes only `AGENTS.md`, the `CLAUDE.md` symlink, `init.sh`, `ENVIRONMENT.md` and `docs/features/feature_list.json` (as `[]` when it does not exist). Everything else is written by the delegated skills.
+- This skill itself writes only `AGENTS.md`, the `CLAUDE.md` symlink, `init.sh`, `ENVIRONMENT.md`, the visual inventory in `DESIGN.md` for UI projects and `docs/features/feature_list.json` (as `[]` when it does not exist). Everything else is written by the delegated skills.
 - `AGENTS.md` is the single source of truth for agent instructions; `CLAUDE.md` is always a symlink to it, never a separate file.
 - Do not create a root `PROGRESS.md`, `ARCHITECTURE.md`, implementation plans or extra docs unless the user explicitly asks after this skill finishes.
 - Keep `AGENTS.md` short and routing-oriented. It is a landing page, not an encyclopedia.
@@ -65,6 +66,8 @@ Check which target files exist (`AGENTS.md`, `CLAUDE.md`, `init.sh`, `docs/specs
 If `CLAUDE.md` exists as a regular file, do not delete it: merge its useful content into `AGENTS.md`, show the user what was moved, and ask before replacing it with the symlink.
 
 ### 3. Write The Repo-Level Files
+
+Before scaffolding a UI project, establish the [visual inventory](../feature-flow/references/visual-inventory.md) in `DESIGN.md` from the existing interface or agreed brief. Preserve existing guidance and link the canonical catalog. When merging existing or custom agent instructions, include a short pointer to reuse the inventory and keep it current. Skip this for projects without a UI.
 
 When the runner exposes case results, append actual outcomes to PROJECT_WORKFLOW_GATE_REPORT when set, using the JSONL format in the feature-flow CLI reference. Document the exact environment label in ENVIRONMENT.md. Check a passing selection, a skip and an empty filter. Never infer case success from suite exit alone. Without reporting, use focused commands that reject empty selections for risk scenarios.
 

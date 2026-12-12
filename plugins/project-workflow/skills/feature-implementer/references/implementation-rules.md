@@ -14,6 +14,7 @@ All paths are relative to the repository root.
 | `AGENTS.md` | Rarely | Only if the agent workflow, startup path, verification path or repo-wide rules change. Keep it short. |
 | `ARCHITECTURE.md` | Yes | Create/update when layers, runtime surfaces, dependency direction, adapters or architectural boundaries are established or changed. |
 | `ENVIRONMENT.md` | Yes | Add a tool the feature needs, a service it needs running (`## Services`, with check and start commands) or a new environment problem and its fix. Never host-specific paths: the preflight resolves them. |
+| `DESIGN.md` and linked visual inventory | Yes | Keep the affected UI entries and examples aligned with implementation. |
 | `CONSTRAINTS.md` | Yes | Create/update when a durable MUST / MUST NOT rule appears that future agents must obey, with a short reason. |
 
 Functional behavior never goes into `ARCHITECTURE.md` or `CONSTRAINTS.md`: it reaches `docs/specs/` through the delta. Do not create docs just to look complete.
