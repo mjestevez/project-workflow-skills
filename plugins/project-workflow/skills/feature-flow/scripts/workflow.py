@@ -26,6 +26,10 @@ try:
     import fcntl
 except ImportError:  # Windows
     fcntl = None
+try:
+    import msvcrt
+except ImportError:  # POSIX
+    msvcrt = None
 
 BACKGROUND_FLAGS = subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0
 FEATURES = Path("docs/features")
@@ -1151,20 +1155,57 @@ def read_ledger(ident):
     return ledger
 
 
+# On Windows the lock is one byte far past the end of the file: a locked region cannot be read through another
+# handle, even of the same process, and the data the lock guards must stay readable.
+LOCK_OFFSET = 1 << 30
+
+
+def lock_file(handle, block=True):
+    """Take an exclusive lock on an open file, on POSIX and on Windows. Without `block`, False when another
+    process holds it. The lock dies with its process."""
+    if fcntl:
+        try:
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX | (0 if block else fcntl.LOCK_NB))
+            return True
+        except BlockingIOError:
+            return False
+    if msvcrt:
+        while True:
+            handle.seek(LOCK_OFFSET)
+            try:
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                return True
+            except OSError:
+                if not block:
+                    return False
+                time.sleep(0.1)
+    return True
+
+
+def unlock_file(handle):
+    if fcntl:
+        fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+    elif msvcrt:
+        handle.seek(LOCK_OFFSET)
+        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+
+
 class ledger_lock:
-    """Exclusive lock for a read-modify-write of the ledger; the write itself is atomic."""
+    """Exclusive lock for a read-modify-write of the ledger; the write itself is atomic. The lock file lives in
+    the checkout's Git directory, so it never enters the feature folder, its commit or its archive."""
 
     def __init__(self, ident):
-        self.path = safe_path(feature_path(ident) / (LEDGER + ".lock"))
+        self.path = Path(git("rev-parse", "--path-format=absolute", "--git-path",
+                             f"workflow-gate/ledger-{feature_path(ident).name}.lock"))
 
     def __enter__(self):
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.file = self.path.open("ab")
-        if fcntl:
-            fcntl.flock(self.file.fileno(), fcntl.LOCK_EX)
+        lock_file(self.file)
         return self
 
     def __exit__(self, *_):
+        unlock_file(self.file)
         self.file.close()
 
 
@@ -2712,7 +2753,7 @@ def exclusive_run(what, wait):
     """Hold the run locks while the project's commands run, waiting up to `wait` seconds for another holder.
 
     Yields the seconds waited. The lock dies with its process, so a killed run never leaves it taken."""
-    if fcntl is None:
+    if fcntl is None and msvcrt is None:
         yield 0
         return
     started, taken = time.monotonic(), []
@@ -2724,18 +2765,14 @@ def exclusive_run(what, wait):
                 continue
             path.parent.mkdir(parents=True, exist_ok=True)
             handle = path.open("a+")
-            while True:
-                try:
-                    fcntl.flock(handle.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-                    break
-                except BlockingIOError:
-                    if time.monotonic() - started > wait:
-                        handle.seek(0)
-                        holder = handle.read().strip() or "unknown"
-                        handle.close()
-                        raise ValueError(f"Another verification still holds {path.name} after {wait} s ({holder}): "
-                                         "wait for it to finish, never run two at once")
-                    time.sleep(1)
+            while not lock_file(handle, block=False):
+                if time.monotonic() - started > wait:
+                    handle.seek(0)
+                    holder = handle.read().strip() or "unknown"
+                    handle.close()
+                    raise ValueError(f"Another verification still holds {path.name} after {wait} s ({holder}): "
+                                     "wait for it to finish, never run two at once")
+                time.sleep(1)
             handle.seek(0)
             handle.truncate()
             handle.write(json.dumps({"pid": os.getpid(), "run": what, "checkout": str(Path.cwd()),
@@ -2749,7 +2786,7 @@ def exclusive_run(what, wait):
             HELD_LOCKS[path][1] -= 1
             if not HELD_LOCKS[path][1]:
                 handle = HELD_LOCKS.pop(path)[0]
-                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+                unlock_file(handle)
                 handle.close()
 
 
@@ -2768,11 +2805,30 @@ def executable_identity(path):
     return [str(Path(path).resolve())]
 
 
+def executor_probe(bash):
+    """Run in the gate's Bash, with the gate's environment, the commands every gate and verification needs: Git in
+    this checkout, and this interpreter with this workflow script. A Bash that only runs `exit 0` can still fail
+    them (a GIT_CONFIG_* variable, a BASH_ENV that breaks, a PATH without Python), and the long gate would fail late.
+    Returns the failing probes with their output."""
+    probes = {"git": "git rev-parse --show-toplevel",
+              "python": f"{shlex.quote(Path(sys.executable).as_posix())} -I -c 'import sys; print(sys.version)'",
+              "workflow": f"test -r {shlex.quote(Path(__file__).resolve().as_posix())}"}
+    failures = []
+    for name, command in probes.items():
+        code, output = run_commands([[bash, "-c", command]], 20)
+        if code != 0:
+            failures.append(f"{name} (`{command}` exit {code}: {' '.join(output.split())[:300]})")
+    return failures
+
+
 def environment_key(host, bash):
     # Not SHELL: the commands run with the resolved bash, and an agent's shell sets SHELL where the board's service
     # does not, so the board would never accept evidence an agent recorded.
+    # BASH_ENV runs before every gate command: its content changes the results as much as its path.
     tools = [(item["tool"], executable_identity(item["path"]), item["version"]) for item in host["present"]]
-    return digest(encoded([sys.platform, os.environ.get("BASH_ENV", ""), executable_identity(bash), tools]))
+    bash_env = os.environ.get("BASH_ENV", "")
+    content = path_hash(Path(bash_env)) if bash_env and Path(bash_env).is_file() else None
+    return digest(encoded([sys.platform, bash_env, content, executable_identity(bash), tools]))
 
 
 def gate_outcome(code, output):
@@ -2811,6 +2867,9 @@ FAILURE_LINES = re.compile(
     r"|(?:FAIL|×|✗|✘)\s+(?:\d+\s+)?(\S.*?)"
     r"|\d+\)\s+(\[[^\]]+\]\s+›.+?))"
     r"[\s─-]*(?:\(\d[\d.]*\s*m?s\))?[\s─-]*$", re.M)
+# unittest names a failure or an error as `FAIL: test_x (pkg.Case.test_x)` from Python 3.11, and as
+# `FAIL: test_x (pkg.Case)` before; a subtest adds its parameters after it.
+UNITTEST_LINES = re.compile(r"^(?:FAIL|ERROR): (\w+) \(([\w.]+)\)", re.M)
 
 
 def failure_ids(output):
@@ -2820,6 +2879,8 @@ def failure_ids(output):
         name = next(group for group in match.groups() if group)
         name = " ".join(re.sub(r"\(\d[\d.]*\s*m?s\)", "", name).split()).rstrip(" ─-")
         found.add(re.sub(r"\s+\d[\d.]*\s*m?s$", "", name))
+    for method, where in UNITTEST_LINES.findall(ANSI.sub("", output)):
+        found.add(where if where.endswith("." + method) else f"{where}.{method}")
     return sorted(found)
 
 
@@ -2836,6 +2897,7 @@ def baseline_failures(commit, timeout, key):
         pass
     bash = gate_bash()
     require(bash, "The baseline gate requires a working Bash")
+    started = time.monotonic()
     temporary = Path(tempfile.mkdtemp(prefix="workflow-baseline-"))
     folder = temporary / "tree"
     try:
@@ -2848,7 +2910,7 @@ def baseline_failures(commit, timeout, key):
                        creationflags=BACKGROUND_FLAGS)
         shutil.rmtree(temporary, ignore_errors=True)
     record = {"commit": commit, "environment_key": key, "outcome": gate_outcome(code, output), "exit": code,
-              "failures": failure_ids(output), "at": time.time()}
+              "failures": failure_ids(output), "at": time.time(), "seconds": round(time.monotonic() - started)}
     record["seal"] = handoff_seal(record)
     if record["outcome"] in ("pass", "fail"):
         store.parent.mkdir(parents=True, exist_ok=True)
@@ -2864,7 +2926,16 @@ def compare_baseline(result, output, commit, timeout, key):
                             + result["details"]
         return
     failures = failure_ids(output)
+    result["failures"] = failures
+    if not failures:
+        # Nothing the baseline could explain: running it would only cost the time of another suite.
+        result["new_failures"] = []
+        result["details"] = "No failing test could be identified in the output: the baseline was not run.\n" \
+                            + result["details"]
+        return
     base = baseline_failures(commit, timeout, key)
+    result["baseline_seconds"] = base.get("seconds")
+    result["baseline_cached"] = base["cached"]
     known = set(base["failures"]) if base["outcome"] == "fail" else set()
     result["baseline"] = {"commit": base["commit"], "outcome": base["outcome"], "seal": base["seal"]}
     if failures and set(failures) <= known:
@@ -2887,8 +2958,10 @@ def gate(args):
         host = environment(start=True)
         missing = [*host["missing"], *(f"{item['tool']} {item['version']} (requiere {item['minimum']})" for item in host["outdated"])]
         invalid = host.get("invalid", [])
-        if script.is_file() and not gate_bash():
+        bash = gate_bash()
+        if script.is_file() and not bash:
             missing.append("Bash (Git Bash o WSL operativo)")
+        probe = executor_probe(bash) if bash else []
         causes = {item["item"]: item for item in host.get("integration_failures", [])}
         down = [f"{item['service']} (`{item['check']}` falla" + (
             f"; causa {causes[item['service']]['cause']} tras {causes[item['service']]['elapsed']} s, exit "
@@ -2898,9 +2971,10 @@ def gate(args):
             "Herramientas requeridas ausentes o antiguas: " + ", ".join(missing) if missing else "",
             "Servicios parados: " + ", ".join(down) + ". Arráncalos y reintenta" if down else "",
             "ENVIRONMENT.md: entradas no válidas en Required (una herramienta con su versión, no una orden): "
-            + ", ".join(invalid) if invalid else "") if part)
-        return {"passed": not missing and not down and not invalid, "environment": host, "details": details,
-                "setup": setup_commands()}
+            + ", ".join(invalid) if invalid else "",
+            "Bash no ejecuta lo que necesita el gate: " + "; ".join(probe) if probe else "") if part)
+        return {"passed": not missing and not down and not invalid and not probe, "environment": host,
+                "details": details, "probe": probe, "setup": setup_commands()}
     tree = code_tree()
     checks = static_checks() if args.static else None
     if args.static and not checks:
@@ -2915,39 +2989,51 @@ def gate(args):
         return {"tree": tree, "passed": False, "outcome": "environment", "cached": False,
                 "environment": host, "details": "The gate environment is unavailable. Run gate --preflight."}
     key = environment_key(host, bash)
-    name = f"{tree}-{key}{'.static' if args.static else ''}.json"
-    store = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) / "workflow-gate" / name
-    if not args.fresh and (args.status or not host["services"]) and store.is_file():
-        try:
-            previous = json.loads(store.read_text(encoding="utf-8"))
+    name = f"{tree}-{key}{'.static' if args.static else ''}"
+    folder = Path(git("rev-parse", "--path-format=absolute", "--git-common-dir")) / "workflow-gate"
+    store = folder / f"{name}.json"
+    # A red gate the baseline explained holds only for that baseline: it is kept apart, keyed by its commit.
+    asked = getattr(args, "baseline", None)
+    commit = None
+    if asked is not None and not args.static:
+        commit = asked or map_base()
+        commit = git("rev-parse", f"{commit}^{{commit}}") if commit else None
+    stores = [store, *([folder / f"{name}.baseline-{commit}.json"] if commit else [])]
+
+    def recorded():
+        for path in stores:
+            try:
+                previous = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
             if previous.get("passed") is True:
-                return {**previous, "cached": True}
-        except ValueError:
-            pass
+                return previous
+        return None
+
+    if not args.fresh and (args.status or not host["services"]) and recorded():
+        return {**recorded(), "cached": True}
     if args.status:
         return {"tree": tree, "passed": False, "outcome": "not-run", "cached": False,
                 "details": "The standard gate has no successful result for this tree and environment."}
     with exclusive_run("gate", args.timeout) as waited:
-        if waited and not args.fresh and not host["services"] and store.is_file():
+        if waited and not args.fresh and not host["services"] and recorded():
             # Another run of the same tree finished while this one waited: take its result.
-            try:
-                previous = json.loads(store.read_text(encoding="utf-8"))
-                if previous.get("passed") is True:
-                    return {**previous, "cached": True, "lock_wait": waited}
-            except ValueError:
-                pass
-        store.unlink(missing_ok=True)
-        started = date.today().isoformat()
+            return {**recorded(), "cached": True, "lock_wait": waited}
+        for path in stores:
+            path.unlink(missing_ok=True)
+        started, clock = date.today().isoformat(), time.monotonic()
         commands = [[bash, "-c", check] for check in checks] if args.static else [[bash, str(script)]]
         code, output = run_commands(commands, args.timeout, joined=args.static)
         outcome = gate_outcome(code, output)
         lines = output.splitlines()
         result = {"tree": tree, "environment_key": key, "passed": outcome == "pass", "outcome": outcome, "exit": code,
-                  "date": started, "details": "\n".join(lines[-GATE_TAIL:])}
+                  "date": started, "seconds": round(time.monotonic() - clock), "details": "\n".join(lines[-GATE_TAIL:])}
         if waited:
             result["lock_wait"] = waited
-        if outcome == "fail" and not args.static and getattr(args, "baseline", None) is not None:
-            compare_baseline(result, output, args.baseline, args.timeout, key)
+        if outcome == "fail" and not args.static:
+            result["failures"] = failure_ids(output)
+            if asked is not None:
+                compare_baseline(result, output, commit, args.timeout, key)
     if outcome == "environment":
         # The host failed, not the code: report it without recording it for this tree.
         result["details"] = "The host could not run the gate (missing tool or PATH); fix the host and " \
@@ -2959,7 +3045,7 @@ def gate(args):
         return {**result, "cached": False}
     if result["passed"]:
         try:
-            atomic_write(store, encoded(result))
+            atomic_write(stores[-1] if result["outcome"] == "baseline" else store, encoded(result))
         except OSError as error:
             result["record_error"] = str(error)
     return {**result, "cached": False}
@@ -3056,8 +3142,7 @@ def append_attempt(folder, event):
     path = safe_path(folder / ATTEMPTS)
     path.parent.mkdir(parents=True, exist_ok=True)
     with path.open("ab") as output:
-        if fcntl:
-            fcntl.flock(output.fileno(), fcntl.LOCK_EX)
+        lock_file(output)
         legacy = safe_path(folder / LEGACY_ATTEMPTS)
         if legacy.exists():
             lines = [json.dumps(item, ensure_ascii=False) + "\n"
@@ -3069,6 +3154,7 @@ def append_attempt(folder, event):
         output.write((json.dumps({"schema": 2, **event}, ensure_ascii=False) + "\n").encode())
         output.flush()
         os.fsync(output.fileno())
+        unlock_file(output)
 
 
 def attempts(ident, since=None):
@@ -3096,7 +3182,23 @@ def attempts(ident, since=None):
             outcome = item.get("outcome")
             row.update(outcome=outcome if outcome in OUTCOMES else "interrupted",
                        ended=item.get("ended"), error=item.get("error"))
+            for key in ("cause", "steps"):
+                if item.get(key):
+                    row[key] = item[key]
     rows = sorted(merged.values(), key=lambda row: row.get("started") or 0)
+    # A test that fails in one run of a tree and not in another run of the same tree is unstable: the list of
+    # known failures changes with it, and the baseline cannot be trusted to explain it.
+    by_tree = {}
+    for row in rows:
+        gate_run = (row.get("steps") or {}).get("gate") or {}
+        if gate_run.get("tree") and gate_run.get("outcome") in ("pass", "fail", "baseline"):
+            by_tree.setdefault(gate_run["tree"], []).append((row, set(gate_run.get("failures") or [])))
+    for runs in by_tree.values():
+        found = [failures for _, failures in runs]
+        unstable = sorted(set.union(*found) - set.intersection(*found))
+        if unstable:
+            for row, _ in runs:
+                row["unstable"] = unstable
     return [row for row in rows if since is None or (row.get("started") or 0) >= since]
 
 
@@ -3130,8 +3232,7 @@ def decide(args):
         require((getattr(args, name) or "").strip(), f"decide needs --{name}")
     path = safe_path(folder / DECISIONS)
     with path.open("ab") as output:
-        if fcntl:
-            fcntl.flock(output.fileno(), fcntl.LOCK_EX)
+        lock_file(output)
         previous = read_decisions(args.id)
         event = {"at": time.time(), "kind": args.kind, "trigger": " ".join(args.trigger.split()),
                  "choice": " ".join(args.choice.split()), "evidence": " ".join((args.evidence or "").split()),
@@ -3141,6 +3242,7 @@ def decide(args):
         output.write((json.dumps(event, ensure_ascii=False) + "\n").encode())
         output.flush()
         os.fsync(output.fileno())
+        unlock_file(output)
     return {"recorded": len(previous) + 1, "seal": event["seal"]}
 
 
@@ -3234,25 +3336,35 @@ def verify_attempt(args):
     attempt = {"attempt": str(uuid.uuid4()), "actor": args.actor, "started": time.time()}
     append_attempt(folder, {**attempt, "event": "started", "partial": args.partial})
     finished = {"outcome": "interrupted", "error": None}
+    # What each step took and found, kept even when a step fails: the attempt's cost and cause are on record.
+    steps = {}
     previous = signal.signal(signal.SIGTERM, raise_exit)
     try:
-        result = run_verification(args)
+        result = run_verification(args, steps)
         finished.update(outcome="passed", tree=result["tree"])
         return result
     except (KeyboardInterrupt, SystemExit) as error:
         finished.update(outcome="cancelled", error=type(error).__name__)
         raise
     except BaseException as error:
-        finished.update(outcome="failed", error=type(error).__name__)
+        finished.update(outcome="failed", error=type(error).__name__, cause=" ".join(str(error).split())[:500])
         raise
     finally:
         try:
-            append_attempt(folder, {**attempt, **finished, "event": "finished", "ended": time.time()})
+            append_attempt(folder, {**attempt, **finished, "steps": steps, "event": "finished", "ended": time.time()})
         finally:
             signal.signal(signal.SIGTERM, previous)
 
 
-def run_verification(args):
+def gate_step(result):
+    """What an attempt keeps of a gate run: its time, whether it reused a result, and the failing tests."""
+    keys = ("tree", "outcome", "seconds", "cached", "failures", "known_failures", "new_failures", "baseline_seconds",
+            "baseline_cached")
+    return {key: result[key] for key in keys if result.get(key) is not None}
+
+
+def run_verification(args, steps=None):
+    steps = {} if steps is None else steps
     folder, inputs, executable, commands, dumping = verification_input(args.id, args.actor, args.partial)
     evidence = verification_record_path(folder, args.actor)
     evidence.unlink(missing_ok=True)
@@ -3279,20 +3391,31 @@ def run_verification(args):
     # screen dump and its comparison with the prototype, then the standard gate and the scenarios.
     if args.actor != "visual" and static_checks():
         result = gate(argparse.Namespace(preflight=False, static=True, fresh=True, status=False, timeout=args.timeout))
+        steps["static"] = gate_step(result)
         require(result["passed"] and not result.get("record_error"), result["details"] or "Static gate failed")
     if dumping:
-        run(*next(item for item in commands if item[0] == "screen dump"))
+        clock = time.monotonic()
+        try:
+            run(*next(item for item in commands if item[0] == "screen dump"))
+        finally:
+            steps["dump"] = {"seconds": round(time.monotonic() - clock)}
         visual = check_visual(argparse.Namespace(id=args.id, stage="implementation"))
         require(not visual["findings"], "\n".join(visual["findings"]))
     if args.actor != "visual":
         # A red gate passes when every failing test also fails at the baseline: the failure predates the feature.
         result = gate(argparse.Namespace(preflight=False, static=False, fresh=True, status=False, timeout=args.timeout,
                                          baseline=getattr(args, "baseline", None) or ""))
+        steps["gate"] = gate_step(result)
         require(result["passed"] and not result.get("record_error"), result["details"] or "Standard gate failed")
         known = result.get("known_failures", [])
-    for name, command in commands:
-        if name != "screen dump":
-            run(name, command)
+    clock = time.monotonic()
+    try:
+        for name, command in commands:
+            if name != "screen dump":
+                run(name, command)
+    finally:
+        if any(name != "screen dump" for name, _ in commands):
+            steps["scenarios"] = {"seconds": round(time.monotonic() - clock)}
     results = {name: results[name] for name, _ in commands}
     require(verification_input(args.id, args.actor, args.partial)[1] == inputs,
             "The candidate or environment changed during verification")

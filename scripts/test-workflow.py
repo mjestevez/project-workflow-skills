@@ -91,6 +91,19 @@ class WorkflowTest(unittest.TestCase):
         self.assertFalse(result["passed"])
         self.assertIn("missing-project-workflow-test-tool", result["details"])
 
+    def test_preflight_runs_git_and_python_in_the_gates_bash(self):
+        (self.root / "init.sh").write_bytes(b"#!/bin/bash\nexit 0\n")
+        env = {**os.environ, "PROJECT_WORKFLOW_REQUIRED_TOOLS": ""}
+        if not self.run_cli("gate", "example", "--preflight", env=env)["passed"]:
+            self.skipTest("No working Bash")
+        # BASH_ENV runs in the gate's Bash only: Git breaks there and not for this process.
+        broken = self.root.parent / f"{self.root.name}-env.sh"
+        broken.write_text("export GIT_DIR=/nonexistent-project-workflow\n", encoding="utf-8")
+        self.addCleanup(broken.unlink)
+        result = self.run_cli("gate", "example", "--preflight", env={**env, "BASH_ENV": str(broken)})
+        self.assertFalse(result["passed"])
+        self.assertEqual([item.split(" ")[0] for item in result["probe"]], ["git"])
+
     def test_preflight_and_context_read_the_project_environment(self):
         python = Path(sys.executable).name
         (self.root / "ENVIRONMENT.md").write_text(
@@ -1177,10 +1190,17 @@ class WorkflowTest(unittest.TestCase):
                   "com.acme.FooTest > savesItem() FAILED\n FAIL  src/a.test.ts > cart > adds 12ms\n"
                   "  ✘  2 [chromium] › e2e/c.spec.ts:10:5 › adds (1.2s)\n"
                   "  1) [chromium] › e2e/c.spec.ts:10:5 › adds ─────\n\x1b[31m × src/b.test.ts > total (3 ms)\x1b[0m\n"
-                  "ok all good\n")
+                  "ok all good\n"
+                  "======================================================================\n"
+                  "FAIL: test_new (tests.test_board.BoardTest.test_new)\n"
+                  "ERROR: test_old (tests.test_portal.PortalTest)\n"
+                  "FAIL: test_many (tests.test_board.BoardTest.test_many) (i=2)\n"
+                  "ERROR: something unrelated happened\n")
         self.assertEqual(module.failure_ids(output), [
             "TestThing", "[chromium] › e2e/c.spec.ts:10:5 › adds", "com.acme.FooTest > savesItem()",
-            "src/a.test.ts > cart > adds", "src/b.test.ts > total", "tests/test_a.py::test_old"])
+            "src/a.test.ts > cart > adds", "src/b.test.ts > total", "tests.test_board.BoardTest.test_many",
+            "tests.test_board.BoardTest.test_new", "tests.test_portal.PortalTest.test_old",
+            "tests/test_a.py::test_old"])
 
     def test_gate_baseline_accepts_only_failures_that_predate_the_feature(self):
         self.bash_ready()
@@ -1194,6 +1214,10 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual((explained["outcome"], explained["passed"]), ("baseline", True), explained)
         self.assertEqual(explained["known_failures"], ["tests/test_a.py::test_old"])
         self.assertEqual(explained["baseline"]["commit"], base)
+        # The result the baseline explained holds for that baseline only, never for a plain gate.
+        self.assertEqual(self.run_cli("gate", "example", "--status")["outcome"], "not-run")
+        self.assertEqual(self.run_cli("gate", "example", "--baseline", base)["outcome"], "baseline")
+        self.assertTrue(self.run_cli("gate", "example", "--baseline", base)["cached"])
         self.assertFalse(any("workflow-baseline-" in line for line in subprocess.run(
             ["git", "worktree", "list"], cwd=self.root, capture_output=True, text=True).stdout.splitlines()))
         (self.root / "init.sh").write_bytes(b"#!/usr/bin/env bash\necho 'FAILED tests/test_a.py::test_old - x'\n"
@@ -1203,7 +1227,11 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(new["new_failures"], ["tests/test_b.py::test_new"])
         # A failure the output does not name is never explained by the baseline.
         (self.root / "init.sh").write_bytes(b"#!/usr/bin/env bash\necho broken\nexit 1\n")
-        self.assertFalse(self.run_cli("gate", "example", "--fresh", "--baseline", base)["passed"])
+        unnamed = self.run_cli("gate", "example", "--fresh", "--baseline", base)
+        self.assertFalse(unnamed["passed"])
+        # Nothing to explain: the baseline is not even run.
+        self.assertNotIn("baseline", unnamed)
+        self.assertIn("baseline was not run", unnamed["details"])
 
     def test_gate_timeout_is_its_own_outcome_and_is_not_recorded(self):
         self.bash_ready()
@@ -1230,6 +1258,8 @@ class WorkflowTest(unittest.TestCase):
             self.run_cli("handoff", "defer", "example", "--item", item, "--approval", "user on the board, 2026-12-09",
                          "--reason", reason)
         self.assertEqual(self.ledger()["findings"]["functional:EX-VAL-01"]["state"], "deferred")
+        # The ledger's lock lives in the Git directory: it never enters the feature's commit or archive.
+        self.assertFalse((self.folder / "handoff-ledger.json.lock").exists())
         self.assertTrue(self.run_cli("verify-handoff", "example", "--actor", "validator")["passed"])
         self.submit("validator", "accept", {"criteria": [{"id": "EX-001-run", "result": "exit 0"}], "report": "ok"})
         evidence = self.run_cli("check-evidence", "example")
@@ -1316,10 +1346,12 @@ spec = importlib.util.spec_from_file_location("wf", sys.argv[1])
 wf = importlib.util.module_from_spec(spec); spec.loader.exec_module(wf)
 import os; os.chdir(sys.argv[2])
 mode = sys.argv[3]
-def run(args):
+def run(args, steps):
     if mode == "keyboard": raise KeyboardInterrupt
     if mode == "exit": raise SystemExit(3)
-    if mode == "fail": raise ValueError("boom")
+    if mode == "fail":
+        steps["gate"] = {"tree": "t", "outcome": "fail", "seconds": 4, "failures": ["a.T.test_x"]}
+        raise ValueError("boom")
     time.sleep(float(mode))
     return {"tree": "t"}
 wf.run_verification = run
@@ -1335,6 +1367,20 @@ class EnvironmentKeyTest(unittest.TestCase):
         workflow = importlib.util.module_from_spec(loader)
         loader.loader.exec_module(workflow)
         host = {"present": [{"tool": "python", "path": sys.executable, "version": "3"}]}
+        # BASH_ENV runs before every gate command: editing it at the same path is another environment.
+        with tempfile.TemporaryDirectory() as folder:
+            bash_env = Path(folder) / "env.sh"
+            bash_env.write_text("export A=1\n", encoding="utf-8")
+            previous_env = os.environ.get("BASH_ENV")
+            os.environ["BASH_ENV"] = str(bash_env)
+            try:
+                first = workflow.environment_key(host, sys.executable)
+                bash_env.write_text("export A=2\n", encoding="utf-8")
+                self.assertNotEqual(workflow.environment_key(host, sys.executable), first)
+            finally:
+                os.environ.pop("BASH_ENV")
+                if previous_env is not None:
+                    os.environ["BASH_ENV"] = previous_env
         previous = os.environ.pop("SHELL", None)
         try:
             without = workflow.environment_key(host, sys.executable)
@@ -1390,6 +1436,18 @@ class AttemptsTest(unittest.TestCase):
         self.assertEqual([(row["outcome"], row["error"]) for row in rows],
                          [("cancelled", "KeyboardInterrupt"), ("cancelled", "SystemExit"), ("failed", "ValueError")])
         self.assertEqual([event["event"] for event in self.events()], ["started", "finished"] * 3)
+        self.assertEqual((rows[2]["cause"], rows[2]["steps"]["gate"]["seconds"]), ("boom", 4))
+
+    def test_a_test_that_fails_in_only_some_runs_of_a_tree_is_unstable(self):
+        lines = []
+        for number, failures in enumerate((["a.T.test_x", "b.T.test_y"], ["a.T.test_x"])):
+            lines += [{"schema": 2, "attempt": str(number), "actor": "validator", "event": "started",
+                       "started": float(number)},
+                      {"schema": 2, "attempt": str(number), "event": "finished", "outcome": "failed", "ended": 1.0,
+                       "steps": {"gate": {"tree": "t", "outcome": "fail", "failures": failures}}}]
+        (self.folder / "verification-attempts.jsonl").write_text(
+            "".join(json.dumps(line) + "\n" for line in lines), encoding="utf-8")
+        self.assertEqual([row.get("unstable") for row in self.attempts()], [["b.T.test_y"]] * 2)
 
     def wait_started(self, count):
         path = self.folder / "verification-attempts.jsonl"
@@ -1421,6 +1479,8 @@ class AttemptsTest(unittest.TestCase):
         self.assertEqual(len(rows), 9)
         self.assertTrue(all(row["outcome"] == "passed" for row in rows))
         self.assertEqual(len(self.events()), 17)
+        self.assertEqual(sorted(path.name for path in self.folder.iterdir()), ["verification-attempts.json.v1",
+                                                                                "verification-attempts.jsonl"])
 
 if __name__ == "__main__":
     unittest.main()

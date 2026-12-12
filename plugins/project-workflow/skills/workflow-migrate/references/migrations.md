@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.26.2
+
+- Released: 2026-12-12
+- Changes: the gate names unittest failures (`FAIL:`/`ERROR:`), runs the baseline only when it names a failing test and keeps a baseline-explained result apart per baseline commit; the environment key covers the content of `BASH_ENV`; `gate --preflight` runs Git, this Python and the workflow script in the gate's Bash; each `verify-handoff` attempt records its cause and the time and failures of each step, and `attempts` marks the tests that fail only in some runs of a tree as `unstable`; the ledger's lock moves to the Git directory and the file locks work on Windows.
+- Automatic: none
+- Steps: per open feature, delete an empty `handoff-ledger.json.lock` from the feature folder (no verification may be running) and leave it out of its commit.
+- Ask: none
+
 ## 0.26.1
 
 - Released: 2026-12-11
