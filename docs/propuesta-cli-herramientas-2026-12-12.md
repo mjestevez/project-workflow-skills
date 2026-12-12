@@ -88,7 +88,7 @@ Todo lo demás pasa a ser un informe.
 | `check-role`, `check-tests <id>`, `check-evidence` con exit 2 | Devuelven cada comprobación con `ok` y `detail`, y salen con 0 |
 | `handoff submit` con reglas de aceptación | Acepta y sella si el formato es válido, y devuelve `gaps`: hallazgos abiertos no citados, escenarios sin criterio y candidato distinto del de la evidencia. Rechaza solo si el formato es inválido |
 | `handoff verify` | Rechaza solo si el sello no cuadra. Devuelve `latest`, `candidate_matches` y `since_ok` |
-| Baseline como pase | `gate --baseline` devuelve `failures`, `baseline_failures` y `new_failures` y conserva el exit del candidato. El parser reconoce unittest. Los escenarios `gate` se emparejan por ID exacto |
+| Baseline como pase | `gate --baseline` devuelve `failures`, `baseline_failures` y `new_failures` y conserva el exit del candidato. El parser reconoce unittest |
 | Precondiciones de `close` | `close --check` informa de todo. `--apply` exige solo los invariantes: aprobación del candidato exacto, journal limpio y delta válido |
 
 ### 3.2 La política se muda a la guía del orquestador y a las skills
@@ -136,14 +136,27 @@ Cada fase es un commit en `main`, con `scripts/test-workflow.py` y los tests del
 6. La baseline solo se ejecuta cuando hay fallos identificados, y se conserva el exit del candidato. Un fallo sin identificar nunca pasa por la baseline. Un escenario obligatorio cuyo test falla también en la baseline se informa como bloqueante (`blocking_scenarios`), no como fallo conocido.
 7. Cada ejecución guarda su lista de fallos conocidos, y el informe marca los tests que entran y salen entre ejecuciones del mismo árbol como posibles tests inestables. En el portal fueron 14 frente a 15, con la integración lineal del Board como diferencia.
 
-**Fase 1 — Informes en vez de veredictos (CLI).** Todo el §3.1. Para no romper el tablero a medias, las salidas añaden campos y los veredictos se mantienen detrás de `--strict` hasta la fase 3.
+**Fase 1 — Informes en vez de veredictos (CLI).** Todo el §3.1. Para no romper el tablero a medias, las salidas añaden campos, los comandos que juzgan aceptan `--report` (informe con exit 0) y su veredicto se mantiene por defecto hasta la fase 3. *Hecho en 0.27.0*:
+  - `verify-handoff` reutiliza el gate del mismo árbol (`--fresh` para repetirlo) y guarda el sello del resultado;
+  - `evidence`;
+  - `--keep-dumps` y un inventario por fotograma con PNG, JSON y árbol;
+  - `--report`;
+  - `unexplained_failures` en `brief`.
 
-**Fase 2 — Política en la guía y las skills.** Todo el §3.2. Los roles dejan de usar `--strict`, y el orquestador de sesión usa `evidence` y `decide --kind reuse`.
+  Quedan para la fase 2, porque cambian lo que los roles reciben:
+  - la aceptación con huecos en `handoff submit`;
+  - quitar `next` y `escalated`;
+  - `status` sin matriz;
+  - la baseline sin convertir en pase.
 
-**Fase 3 — Tablero.** Todo el §3.3, y el tablero deja de pasar `--strict`.
+  El emparejamiento de escenarios `gate` por subcadena se mantiene: el ID del requisito va dentro del nombre del test.
+
+**Fase 2 — Política en la guía y las skills.** Todo el §3.2. Los roles y el orquestador de sesión usan `--report`, `evidence` y `decide --kind reuse`.
+
+**Fase 3 — Tablero.** Todo el §3.3, y el tablero pasa a `--report`. Después, el informe es el comportamiento por defecto.
 
 **Fase 4 — Limpieza.**
-- Quitar `--strict`, `next_step`, `SELECTION`, `ROLE_STATUS`, `checked_role` como veredicto, `escalated` y `verify_record` como juez.
+- Quitar `--report` (ya por defecto), `next_step`, `SELECTION`, `ROLE_STATUS`, `checked_role` como veredicto, `escalated` y `verify_record` como juez.
 - Contrato 11 y migración.
 
 ### Criterios de aceptación (sobre un caso equivalente al portal)
@@ -164,7 +177,7 @@ Cada fase es un commit en `main`, con `scripts/test-workflow.py` y los tests del
   - la clasificación de rutas, que es un hecho de la CLI y no del agente;
   - el registro obligatorio con `decide`;
   - la revisión final, que muestra cada reutilización con su diff.
-- **Coste de migración.** El tablero y la CLI cambian a la vez. `--strict` permite hacerlo por fases sin romper features abiertas.
+- **Coste de migración.** El tablero y la CLI cambian a la vez. `--report` permite hacerlo por fases sin romper features abiertas.
 - **El sello no es una firma.** El hash detecta cambios y referencias obsoletas, pero se puede calcular, y no lleva identidad protegida. La garantía depende de que el ejecutor y el canal de registro sean de confianza. Es así también hoy, y esta propuesta no lo empeora.
 - **Variabilidad entre ejecutores.** Codex, Claude Code y OpenCode pueden aplicar la guía de forma distinta. Hay que medir los intentos y las reutilizaciones por ejecutor (fase 0, punto 5).
 

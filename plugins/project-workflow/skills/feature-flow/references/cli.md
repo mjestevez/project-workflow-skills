@@ -7,27 +7,28 @@
 | `select` | `{flow,delta,implementer,validator} [id] [--all]` | every role, to pick and load the feature |
 | `context` | `<id> --role {implementer,validator,prototyper,visual} [--phase N]` | implementer (`--phase` with the phase it implements), validator, prototyper, visual validator; prints the reduced feature documents, the prototype's text outline (implementer, visual validator) and the code map (implementer, validator): changed and anchored files with declaration line ranges, measured from the merge base with `$PROJECT_WORKFLOW_BASE`, `develop`, `main` or `master` |
 | `check-delta` | `<id>` or `--next-id PREFIX` | planner |
-| `check-tests` | `[<id>] [--list]` | implementer and validator with `<id>`: the tests the feature added must name a requirement ID or `TECH`, and every requirement its delta adds or modifies needs a test that names it (exit 2 with the `problems`). Without `<id>`, the whole project: tests and named counts, `untested` requirements, `unknown` IDs, `unnamed_by_file`; `--list` adds every test with its `file`, `line`, `name` and `ids` (workflow-migrate, test-prune) |
+| `check-tests` | `[<id>] [--list] [--report]` | implementer and validator with `<id>`: the tests the feature added must name a requirement ID or `TECH`, and every requirement its delta adds or modifies needs a test that names it (exit 2 with the `problems`). Without `<id>`, the whole project: tests and named counts, `untested` requirements, `unknown` IDs, `unnamed_by_file`; `--list` adds every test with its `file`, `line`, `name` and `ids` (workflow-migrate, test-prune) |
 | `check-visual` | `<id> --stage {design,implementation}` | planner, prototyper, visual validator |
 | `captures` | `<id>` | orchestrator, before the final review of a visual feature: builds `screenshots/captures.html`, one page that shows the final captures one frame at a time (screen and state, with a button per size), and returns its path; nothing for a feature that is not visual |
 | `status` | `<id> <status> --role {planner,implementer}` | planner (`specified`), implementer (`in_progress`, `implemented`, `blocked`) |
 | `revision` | `<id> [--confirm DIGEST \| --amend REASON]` | planner; without options it reports the current revision |
 | `log` | `<id> --title TITLE [--input FILE]` | every role that writes `progress.md` |
-| `check-role` | `<id> --role {planner,prototyper,implementer,validator,visual} [--outcome OUTCOME]` | orchestrator (artifact checks only; the board uses `handoff`) |
-| `handoff` | `{brief,submit,verify,defer,migrate} <id> [--role {implementer,validator,visual}] [--outcome OUTCOME] [--input FILE] [--handoff ID] [--candidate TREE] [--since UNIX_TIME] [--contract N] [--item KEY] [--approval TEXT] [--reason TEXT]` | implementer and validators (`brief`, `submit`); orchestrator (`verify`, `defer`); board (`migrate`) |
-| `check-evidence` | `<id>` | orchestrator |
-| `verify-handoff` | `<id> --actor {implementer,validator,visual} [--partial] [--timeout SECONDS] [--baseline COMMIT]` | implementer and validators |
+| `check-role` | `<id> --role {planner,prototyper,implementer,validator,visual} [--outcome OUTCOME] [--report]` | orchestrator (artifact checks only; the board uses `handoff`) |
+| `handoff` | `{brief,submit,verify,defer,migrate} <id> [--role {implementer,validator,visual}] [--outcome OUTCOME] [--input FILE] [--handoff ID] [--candidate TREE] [--since UNIX_TIME] [--report] [--contract N] [--item KEY] [--approval TEXT] [--reason TEXT]` | implementer and validators (`brief`, `submit`); orchestrator (`verify`, `defer`); board (`migrate`) |
+| `check-evidence` | `<id> [--report]` | orchestrator |
+| `evidence` | `<id> [--actor {implementer,validator,visual}]` | orchestrator: what changed since each verification record, as facts (see Evidence) |
+| `verify-handoff` | `<id> --actor {implementer,validator,visual} [--partial] [--timeout SECONDS] [--baseline COMMIT] [--fresh] [--keep-dumps]` | implementer and validators |
 | `attempts` | `<id> [--since UNIX_TIME]` | board and orchestrator: normalized `verify-handoff` attempts, each with its `cause` when it failed, the `steps` it ran (`static`, `dump`, `gate`, `scenarios`: seconds, and for a gate whether it was cached, its failing tests and the baseline's time) and `unstable`: the tests that failed in some runs of the same tree and not in others |
 | `policy` | `<id> [--mode MODE] [--review] [--approve TOKEN]` | session orchestrator |
 | `gate` | `[id] [--status] [--fresh] [--preflight] [--static] [--timeout SECONDS] [--baseline [COMMIT]]` | validator, implementer, orchestrator (`--status` / `--preflight` / `--baseline`) |
 | `decide` | `<id> --kind KIND --trigger TEXT --choice TEXT [--evidence TEXT] [--approval TEXT]` | orchestrator: records a decision in `decisions.jsonl` |
-| `brief` | `<id>` | orchestrator and board: resume context (next step, findings, decisions, attempts, known failures, manual scenarios, setup) |
+| `brief` | `<id>` | orchestrator and board: resume context (next step, findings, repair counts, decisions, attempts, `unexplained_failures`: failed attempts after the last decision, known failures, manual scenarios, setup) |
 | `stage-plan` | `<id>` | board: the untracked files to commit and the unrelated folders left out |
 | `integration-ensure` | — | board, before each role: starts each `## Integration` item within its `start_timeout` and probes `health`; reports `ready` or the cause (`slow_start`, `start_failed`, `health_failed`) with time, exit and log tail |
 | `integration-stop` | — | board only (`WORKFLOW_BOARD_ENV_OWNER=1`, refused otherwise), from a worktree it removes: runs the `stop:` command of each `## Integration` item |
 | `check-index` | `[--candidate FILE] [--folders] [--dependents ID]` | feature-propose |
 | `scaffold` | `{feature,harness} [id] [--input FILE] [--agents FILE] [--summary TEXT] [--language {en,es}] [--init FILE] [--pre-bootstrap]` | harness-starter, feature-propose |
-| `close` | `[id] (--check \| --apply \| --resume \| --finish) [--approved-revision R] [--input FILE] [--board-approved]` | orchestrator |
+| `close` | `[id] (--check \| --apply \| --resume \| --finish) [--approved-revision R] [--input FILE] [--board-approved] [--report]` | orchestrator |
 | `migrate` | `[--apply \| --record] [--from VERSION]` | workflow-migrate |
 
 - `log --input` takes a file path, not the text. Omit it and pass the body on stdin with a heredoc: `workflow.py log <id> --title "..." <<'EOF'`.
@@ -44,6 +45,12 @@ Handoff contract v8. `handoff-ledger.json` in the feature folder holds the findi
 Gate and handoff evidence identify the Bash executable and the project tools resolved from `PATH`, plus the platform and shell settings. A `PATH` entry that leaves those executables unchanged preserves the evidence. Rerun verification for records produced with the previous fingerprint format.
 
 `gate` and `verify-handoff` hold a run lock while they run the project's commands: one per checkout, plus one per device of `ENVIRONMENT.md`'s `## Shared devices`, held across every checkout and repository of the host. A second run waits for the first (up to its `--timeout`) and reports the seconds waited in `lock_wait`; a gate that waited reuses the result the other run recorded for the same tree. Never start a second run because the first seems slow: it only queues behind it.
+
+`verify-handoff` reuses a gate result recorded for the same code tree and host, whoever ran it, as `gate` does: the validator judges the implementer's run instead of running the suites again. `--fresh` runs them anyway. The record keeps, under `gates`, the seal of the static and standard gate results it rests on and whether each was reused, so two records with the same seal judged one run. With `--actor visual --keep-dumps` it does not run the dump: the visual validator refreshed the frames it rechecks with the dump's filter, and the others stay. Each dump in the record has the hash of its JSON and its PNG and the code tree that produced it; a frame whose files did not change keeps its tree.
+
+**Evidence.** `evidence <id> [--actor X]` returns, for each verification record (`null` when there is none), the inputs that differ from the current ones (`differs`: `tree`, `environment_key`, `revision`, `plan`, `prototype`, `scenarios`), the files changed since the recorded tree grouped as `gate` (init.sh, ENVIRONMENT.md, dependency and build manifests), `tests`, `specs`, `presentation` (the globs under ENVIRONMENT.md's `## Presentation`), `docs` and `code` (everything else), the gate results it rests on and, for the visual record, the dumps that `changed` since it and those produced on an `other_tree`. It judges nothing: whether a record still holds for the candidate is the orchestrator's call.
+
+**Reports.** `--report` on `check-role`, `check-tests`, `check-evidence`, `handoff` and `close` prints `{"ok": false, "problems": [...]}` with exit 0 instead of rejecting, and adds `"ok": true` otherwise.
 
 `gate --preflight` also runs, in the gate's Bash with its environment (`BASH_ENV` included), `git rev-parse`, this Python and a read of this script, and lists what fails in `probe`: fix those before the first long gate.
 

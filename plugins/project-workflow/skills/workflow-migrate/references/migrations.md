@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.27.0
+
+- Released: 2026-12-12
+- Changes: `verify-handoff` reuses the gate result recorded for the same tree and host (`--fresh` runs it again) and records the seal of the results it rests on under `gates`; `verify-handoff --actor visual --keep-dumps` keeps the dumps the visual validator refreshed with the filter; each dump in a record keeps the hash of its JSON and PNG and the tree that produced it; new `evidence` command; `--report` on `check-role`, `check-tests`, `check-evidence`, `handoff` and `close`; `brief` lists `unexplained_failures`; ENVIRONMENT.md may declare `## Presentation` globs.
+- Automatic: visual records made before 0.27.0 keep comparing only the JSON hashes until the next visual verification.
+- Steps: none
+- Ask: none
+
 ## 0.26.2
 
 - Released: 2026-12-12

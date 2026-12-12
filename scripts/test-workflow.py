@@ -1005,6 +1005,92 @@ class WorkflowTest(unittest.TestCase):
                       self.run_cli("verify-handoff", "example", "--actor", "visual", fails=True))
         self.assertEqual((self.root / "dump-runs.txt").read_text(encoding="utf-8"), "run\n")
 
+    def test_the_validator_judges_the_implementers_gate_without_running_it_again(self):
+        self.handoff_ready()
+        runs = self.root / "docs/features/gate-runs.txt"
+        (self.root / "init.sh").write_bytes(f"#!/bin/bash\necho run >> {shlex.quote(runs.as_posix())}\n".encode())
+        implementer = self.run_cli("verify-handoff", "example", "--actor", "implementer")
+        validator = self.run_cli("verify-handoff", "example", "--actor", "validator")
+        self.assertEqual(runs.read_text(encoding="utf-8").count("run"), 1)
+        self.assertEqual(validator["gates"]["standard"]["seal"], implementer["gates"]["standard"]["seal"])
+        self.assertEqual((implementer["gates"]["standard"]["cached"], validator["gates"]["standard"]["cached"]),
+                         (False, True))
+        self.assertFalse(self.run_cli("verify-handoff", "example", "--actor", "validator",
+                                      "--fresh")["gates"]["standard"]["cached"])
+        self.assertEqual(runs.read_text(encoding="utf-8").count("run"), 2)
+
+    def test_evidence_reports_what_changed_since_each_record_without_judging_it(self):
+        self.handoff_ready()
+        (self.root / "ENVIRONMENT.md").write_text("# Environment\n\n## Presentation\n\n- `*.css`\n", encoding="utf-8")
+        (self.root / "app.css").write_text("a {}\n", encoding="utf-8")
+        self.run_cli("verify-handoff", "example", "--actor", "implementer")
+        same = self.run_cli("evidence", "example")
+        self.assertEqual((same["records"]["implementer"]["differs"], same["records"]["validator"]),  ([], None))
+        self.assertNotIn("changed", same["records"]["implementer"])
+        (self.root / "app.css").write_text("a { color: red }\n", encoding="utf-8")
+        (self.root / "tests").mkdir()
+        (self.root / "tests/test_app.py").write_text("def test_TECH_x():\n    pass\n", encoding="utf-8")
+        (self.root / "app.py").write_text("x = 1\n", encoding="utf-8")
+        record = self.run_cli("evidence", "example", "--actor", "implementer")["records"]["implementer"]
+        self.assertEqual(record["differs"], ["tree"])
+        self.assertEqual(record["changed"], {"presentation": ["app.css"], "code": ["app.py"],
+                                             "tests": ["tests/test_app.py"]})
+        # The verdicts stay with the commands that judge; --report states them and leaves the call to the caller.
+        check = ("check-role", "example", "--role", "implementer", "--outcome", "implemented")
+        self.assertIn("stale implementer verification (tree)", self.run_cli(*check, fails=True))
+        report = self.run_cli(*check, "--report")
+        self.assertFalse(report["ok"])
+        self.assertTrue(any("stale implementer verification (tree)" in item for item in report["problems"]))
+
+    def test_a_visual_recheck_keeps_the_frames_it_did_not_refresh(self):
+        self.handoff_ready()
+        self.prototype()
+        entries = self.index()
+        entries[0]["visual"] = True
+        self.index(entries)
+        script = self.root / "docs/features/dump.py"
+        script.write_text(
+            "import json, sys, pathlib\n"
+            "out = pathlib.Path('docs/features/example/screenshots'); out.mkdir(exist_ok=True)\n"
+            "runs = out / 'runs.txt'\n"
+            "n = len(runs.read_text().splitlines()) if runs.exists() else 0\n"
+            "runs.write_text('run\\n' * (n + 1))\n"
+            "only = sys.argv[1] if len(sys.argv) > 1 else None\n"
+            "frames = {'vacio': [['inicio.titulo', [16, 60, 358, 40]]],\n"
+            "          'lleno': [['inicio.titulo', [16, 60, 358, 40]], ['inicio.lista', [16, 120, 358, 300]]]}\n"
+            "number = 0\n"
+            "for state, elements in frames.items():\n"
+            "    for size in ('default', 'stress'):\n"
+            "        number += 1\n"
+            "        if only and state != only:\n"
+            "            continue\n"
+            "        name = f'0{number}-inicio-{state}' + ('' if size == 'default' else '-stress')\n"
+            "        (out / (name + '.json')).write_text(json.dumps({'screen': 'inicio', 'state': state, 'size': size,\n"
+            "            'viewport': {'width': 390, 'height': 844}, 'run': n,\n"
+            "            'elements': [{'id': i, 'frame': f} for i, f in elements]}))\n"
+            "        (out / (name + '.png')).write_bytes(b'png%d' % n)\n", encoding="utf-8")
+        python = shlex.quote(Path(sys.executable).as_posix())
+        plan = json.loads((self.folder / "verification-plan.json").read_text(encoding="utf-8"))
+        plan["dump"] = f"{python} {shlex.quote(script.as_posix())}"
+        (self.folder / "verification-plan.json").write_text(json.dumps(plan), encoding="utf-8")
+        first = self.run_cli("verify-handoff", "example", "--actor", "visual")
+        self.assertEqual({item["tree"] for item in first["dumps"].values()}, {first["tree"]})
+        (self.root / "app.css").write_text("a { color: red }\n", encoding="utf-8")
+        subprocess.run([sys.executable, str(script), "lleno"], cwd=self.root, check=True)
+        second = self.run_cli("verify-handoff", "example", "--actor", "visual", "--keep-dumps")
+        runs = (self.folder / "screenshots/runs.txt").read_text(encoding="utf-8").count("run")
+        self.assertEqual(runs, 2)
+        self.assertEqual({name: item["tree"] == second["tree"] for name, item in second["dumps"].items()},
+                         {"01-inicio-vacio.json": False, "02-inicio-vacio-stress.json": False,
+                          "03-inicio-lleno.json": True, "04-inicio-lleno-stress.json": True})
+        status = self.run_cli("evidence", "example", "--actor", "visual")["records"]["visual"]
+        self.assertEqual((status["differs"], status["dumps"]["changed"]), ([], []))
+        self.assertEqual(status["dumps"]["other_tree"], ["01-inicio-vacio.json", "02-inicio-vacio-stress.json"])
+        # A capture that changes after the record makes it stale, the PNG as much as the JSON.
+        (self.folder / "screenshots/01-inicio-vacio.png").write_bytes(b"edited")
+        self.assertEqual(self.run_cli("evidence", "example", "--actor", "visual")["records"]["visual"]["dumps"]
+                         ["changed"], ["01-inicio-vacio.json"])
+
     def test_a_gate_scenario_passes_with_the_gate_without_running_again(self):
         self.handoff_ready()
         tests = self.root / "tests/test_run.py"

@@ -3,6 +3,7 @@
 import argparse
 import contextlib
 import hashlib
+import fnmatch
 import html
 import json
 import math
@@ -44,6 +45,7 @@ ENVIRONMENT_SECTIONS = {"required": {"required", "obligatorio"}, "optional": {"o
 STATIC_SECTIONS = {"static checks", "comprobaciones estáticas", "static"}
 # Project-local installs (dependencies, browsers) that agents may run without asking the user.
 SETUP_SECTIONS = {"setup", "preparación", "preparacion"}
+PRESENTATION_SECTIONS = {"presentation", "presentación", "presentacion"}
 # Host-wide devices (a simulator, an emulator, a phone) that only one verification at a time may use, from any
 # checkout or repository on the host. Each item names one in backticks.
 SHARED_SECTIONS = {"shared devices", "dispositivos compartidos"}
@@ -3117,8 +3119,24 @@ def verification_record_path(folder, actor):
     return safe_path(folder / f"verification-{actor}.json")
 
 
-def dump_inventory(folder):
-    return {path.name: path_hash(path) for path in sorted((folder / "screenshots").glob("*.json"))}
+def dump_inventory(folder, previous=None, tree=None):
+    """Every dump with the hash of its JSON and its PNG, and the code tree that produced it: a frame whose files
+    did not change since the previous record keeps that record's tree."""
+    inventory = {}
+    for path in sorted((folder / "screenshots").glob("*.json")):
+        png = path.with_suffix(".png")
+        item = {"json": path_hash(path), "png": path_hash(png) if png.is_file() else None}
+        before = (previous or {}).get(path.name)
+        kept = isinstance(before, dict) and before.get("json") == item["json"] and before.get("png") == item["png"]
+        inventory[path.name] = {**item, "tree": before.get("tree") if kept else tree}
+    return inventory
+
+
+def dump_hashes(inventory, legacy=False):
+    """The files of an inventory without their provenance. A record from before 0.27.0 kept only the JSON hash:
+    `legacy` compares only that."""
+    return {name: item if isinstance(item, str) else item.get("json") if legacy else [item.get("json"), item.get("png")]
+            for name, item in (inventory or {}).items()}
 
 
 ATTEMPTS = "verification-attempts.jsonl"
@@ -3316,9 +3334,18 @@ def brief(args):
         "decisions": [{key: item.get(key) for key in ("kind", "trigger", "choice", "approval")}
                       for item in read_decisions(args.id)[-10:]],
         "attempts": attempts(args.id)[-4:],
+        "unexplained_failures": unexplained_failures(args.id),
         "known_failures": known, "manual": manual_scenarios(args.id), "closing": closing, "setup": setup_commands(),
         "progress": last_progress_entry(folder),
     }
+
+
+def unexplained_failures(ident):
+    """The failed verification attempts after the last decision on record: recoveries nobody explained yet."""
+    decisions = read_decisions(ident)
+    since = decisions[-1]["at"] if decisions else 0
+    return [{key: row.get(key) for key in ("attempt", "actor", "started", "error", "cause")}
+            for row in attempts(ident) if row["outcome"] == "failed" and (row.get("started") or 0) > since]
 
 
 def raise_exit(signum, _frame):
@@ -3356,9 +3383,15 @@ def verify_attempt(args):
             signal.signal(signal.SIGTERM, previous)
 
 
+def gate_seal(result):
+    """The digest of the gate result a verification rests on: two records with the same seal judged one run."""
+    return digest(encoded({key: result.get(key) for key in ("tree", "environment_key", "outcome", "exit", "date",
+                                                             "failures", "known_failures", "baseline")}))
+
+
 def gate_step(result):
     """What an attempt keeps of a gate run: its time, whether it reused a result, and the failing tests."""
-    keys = ("tree", "outcome", "seconds", "cached", "failures", "known_failures", "new_failures", "baseline_seconds",
+    keys = ("tree", "outcome", "seconds", "cached", "seal", "failures", "known_failures", "new_failures", "baseline_seconds",
             "baseline_cached")
     return {key: result[key] for key in keys if result.get(key) is not None}
 
@@ -3367,7 +3400,9 @@ def run_verification(args, steps=None):
     steps = {} if steps is None else steps
     folder, inputs, executable, commands, dumping = verification_input(args.id, args.actor, args.partial)
     evidence = verification_record_path(folder, args.actor)
+    previous_dumps = (json.loads(read_text(evidence) or "{}").get("dumps") or {}) if dumping else {}
     evidence.unlink(missing_ok=True)
+    keep = bool(getattr(args, "keep_dumps", False))
     known = []
     results = {}
 
@@ -3380,6 +3415,10 @@ def run_verification(args, steps=None):
             results[name] = 0
             return
         if name == "screen dump":
+            if keep:
+                # The role refreshed the frames it judged with the dump's filter: keep the others as they are.
+                results[name] = 0
+                return
             for path in (folder / "screenshots").glob("*.json"):
                 safe_path(path).unlink()
         code, output = run_commands([[executable, "-c", command]], args.timeout)
@@ -3389,9 +3428,14 @@ def run_verification(args, steps=None):
 
     # The cheap checks first, so a failure in them does not wait for the test suites: the static gate, then the
     # screen dump and its comparison with the prototype, then the standard gate and the scenarios.
+    # A gate already recorded for this tree and host is reused, whoever ran it: the role judges that result instead
+    # of running the suites again. --fresh runs them anyway; the record says which result it rests on.
+    fresh = bool(getattr(args, "fresh", False))
+    gates = {}
     if args.actor != "visual" and static_checks():
-        result = gate(argparse.Namespace(preflight=False, static=True, fresh=True, status=False, timeout=args.timeout))
+        result = gate(argparse.Namespace(preflight=False, static=True, fresh=fresh, status=False, timeout=args.timeout))
         steps["static"] = gate_step(result)
+        gates["static"] = {"seal": gate_seal(result), "cached": result.get("cached", False)}
         require(result["passed"] and not result.get("record_error"), result["details"] or "Static gate failed")
     if dumping:
         clock = time.monotonic()
@@ -3403,9 +3447,11 @@ def run_verification(args, steps=None):
         require(not visual["findings"], "\n".join(visual["findings"]))
     if args.actor != "visual":
         # A red gate passes when every failing test also fails at the baseline: the failure predates the feature.
-        result = gate(argparse.Namespace(preflight=False, static=False, fresh=True, status=False, timeout=args.timeout,
+        result = gate(argparse.Namespace(preflight=False, static=False, fresh=fresh, status=False, timeout=args.timeout,
                                          baseline=getattr(args, "baseline", None) or ""))
         steps["gate"] = gate_step(result)
+        gates["standard"] = {"seal": gate_seal(result), "cached": result.get("cached", False),
+                             "outcome": result.get("outcome")}
         require(result["passed"] and not result.get("record_error"), result["details"] or "Standard gate failed")
         known = result.get("known_failures", [])
     clock = time.monotonic()
@@ -3419,8 +3465,10 @@ def run_verification(args, steps=None):
     results = {name: results[name] for name, _ in commands}
     require(verification_input(args.id, args.actor, args.partial)[1] == inputs,
             "The candidate or environment changed during verification")
-    record = {**inputs, "actor": args.actor, "results": results, "dumps": dump_inventory(folder) if dumping else {},
-              "gate": args.actor != "visual", "passed": True, "known_failures": known, "at": time.time()}
+    record = {**inputs, "actor": args.actor, "results": results,
+              "dumps": dump_inventory(folder, previous_dumps, inputs["tree"]) if dumping else {},
+              "gate": args.actor != "visual", "gates": gates, "passed": True, "known_failures": known,
+              "at": time.time()}
     atomic_write(evidence, encoded(record))
     return record
 
@@ -3432,10 +3480,93 @@ def verify_record(ident, actor, partial=False):
     require(text, f"Run verify-handoff {ident} --actor {actor} before handing off")
     record = json.loads(text)
     expected = {**inputs, "actor": actor, "passed": True, "gate": actor != "visual",
-                "results": {name: 0 for name, _ in commands}, "dumps": dump_inventory(folder) if dumping else {}}
+                "results": {name: 0 for name, _ in commands}}
     stale = [key for key, value in expected.items() if record.get(key) != value]
+    recorded = record.get("dumps") or {}
+    legacy = any(isinstance(item, str) for item in recorded.values())
+    if dump_hashes(recorded, legacy) != (dump_hashes(dump_inventory(folder), legacy) if dumping else {}):
+        stale.append("dumps")
     require(not stale, f"Missing or stale {actor} verification ({', '.join(stale)})")
     return record
+
+
+# Files that change what the gate runs or with what, whatever they contain.
+GATE_INPUTS = {"init.sh", "ENVIRONMENT.md", "package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock",
+               "requirements.txt", "requirements-dev.txt", "pyproject.toml", "poetry.lock", "uv.lock", "setup.py",
+               "setup.cfg", "go.mod", "go.sum", "Cargo.toml", "Cargo.lock", "Gemfile", "Gemfile.lock", "Podfile",
+               "Podfile.lock", "Package.swift", "Package.resolved", "build.gradle", "build.gradle.kts",
+               "settings.gradle", "settings.gradle.kts", "gradle.properties", "libs.versions.toml", "pom.xml",
+               "tsconfig.json", "vite.config.ts", "vitest.config.ts", "jest.config.js", "playwright.config.ts"}
+
+
+def presentation_globs():
+    """ENVIRONMENT.md's `## Presentation`: the globs of files that only change how the product looks
+    (stylesheets, themes), each in backticks."""
+    return section_commands(PRESENTATION_SECTIONS)
+
+
+def classify_paths(paths):
+    """Group changed files by what they can affect: `gate` (what the gate runs or with what), `tests`, `specs`,
+    `presentation` (ENVIRONMENT.md's `## Presentation`), `docs` and `code` for everything else, unclassified."""
+    globs = presentation_globs()
+    groups = {}
+    for path in paths:
+        if Path(path).name in GATE_INPUTS:
+            group = "gate"
+        elif path.startswith(SPECS.as_posix() + "/"):
+            group = "specs"
+        elif TEST_PATH.search(path):
+            group = "tests"
+        elif any(fnmatch.fnmatch(path, glob) for glob in globs):
+            group = "presentation"
+        elif path.endswith((".md", ".txt", ".rst")) or path.startswith("docs/"):
+            group = "docs"
+        else:
+            group = "code"
+        groups.setdefault(group, []).append(path)
+    return groups
+
+
+def evidence(args):
+    """What changed since each verification record, as facts: the inputs that differ from the current ones, the
+    files that changed since the recorded tree grouped by what they can affect, the frames whose dumps differ or
+    were produced on another tree, and the gate result each record rests on. It judges nothing: whether a record
+    still holds for the current candidate is the orchestrator's call."""
+    entry = load_index().get(args.id)
+    require(entry, f"Unknown feature: {args.id}")
+    folder = feature_path(args.id)
+    current = code_tree()
+    records = {}
+    for actor in ([args.actor] if args.actor else ["implementer", "validator", "visual"]):
+        text = read_text(verification_record_path(folder, actor))
+        if not text:
+            records[actor] = None
+            continue
+        record = json.loads(text)
+        item = {key: record.get(key) for key in ("at", "tree", "partial", "known_failures", "gates")}
+        try:
+            _, inputs, _, commands, dumping = verification_input(args.id, actor, record.get("partial", False),
+                                                                  live=False)
+            item["differs"] = [key for key, value in inputs.items() if record.get(key) != value]
+            if sorted(record.get("results") or {}) != sorted(name for name, _ in commands):
+                item["differs"].append("scenarios")
+            if dumping:
+                now, before = dump_inventory(folder), record.get("dumps") or {}
+                legacy = any(isinstance(value, str) for value in before.values())
+                old, new = dump_hashes(before, legacy), dump_hashes(now, legacy)
+                item["dumps"] = {
+                    "changed": sorted(name for name in set(old) | set(new) if old.get(name) != new.get(name)),
+                    "other_tree": sorted(name for name, value in before.items()
+                                         if isinstance(value, dict) and value.get("tree") != current)}
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            item["differs"], item["unavailable"] = None, str(error)
+        if record.get("tree") and record["tree"] != current:
+            try:
+                item["changed"] = classify_paths(git("diff", "--name-only", record["tree"], current).splitlines())
+            except subprocess.CalledProcessError:
+                item["changed"] = None  # the recorded tree is no longer in this repository
+        records[actor] = item
+    return {"tree": current, "records": records}
 
 
 def review_candidate(ident, entry):
@@ -3716,6 +3847,8 @@ def cli():
     command.add_argument("id", nargs="?", help="only the tests this feature added and the requirements its delta "
                                                "adds or modifies; exit 2 when one is missing")
     command.add_argument("--list", action="store_true", help="every test with its file, line, name and IDs")
+    command.add_argument("--report", action="store_true", help="print the problems found with exit 0 "
+                         "instead of rejecting")
     command.set_defaults(run=check_tests)
 
     command = commands.add_parser("check-visual")
@@ -3755,6 +3888,8 @@ def cli():
     command.add_argument("id")
     command.add_argument("--role", choices=("planner", "prototyper", "implementer", "validator", "visual"), required=True)
     command.add_argument("--outcome")
+    command.add_argument("--report", action="store_true", help="print the problems found with exit 0 "
+                         "instead of rejecting")
     command.set_defaults(run=check_role)
 
     command = commands.add_parser("handoff", help="handoff contract v8: brief, submit, verify, defer, migrate")
@@ -3771,6 +3906,8 @@ def cli():
     command.add_argument("--item", help="defer: the finding (functional:ID, visual:ID) or manual:SCENARIO")
     command.add_argument("--approval", help="defer: who approved deferring it and when")
     command.add_argument("--reason", help="defer: what stays pending and why it cannot be checked now")
+    command.add_argument("--report", action="store_true", help="print the problems found with exit 0 "
+                         "instead of rejecting")
     command.set_defaults(run=handoff)
 
     command = commands.add_parser("verify-handoff")
@@ -3779,7 +3916,17 @@ def cli():
     command.add_argument("--partial", action="store_true", help="verify an implementer's interim phase")
     command.add_argument("--timeout", type=int, default=1800)
     command.add_argument("--baseline", metavar="COMMIT", help="baseline for failing tests (default: the merge base)")
+    command.add_argument("--fresh", action="store_true",
+                         help="run the gates even when a result for this tree and host is recorded")
+    command.add_argument("--keep-dumps", action="store_true",
+                         help="visual: keep the dumps as they are (refreshed with the dump's filter) instead of "
+                              "running the whole dump again")
     command.set_defaults(run=verify_handoff)
+
+    command = commands.add_parser("evidence", help="what changed since each verification record, as facts")
+    command.add_argument("id")
+    command.add_argument("--actor", choices=("implementer", "validator", "visual"))
+    command.set_defaults(run=evidence)
 
     command = commands.add_parser("attempts", help="normalized verify-handoff attempts")
     command.add_argument("id")
@@ -3788,6 +3935,8 @@ def cli():
 
     command = commands.add_parser("check-evidence")
     command.add_argument("id")
+    command.add_argument("--report", action="store_true", help="print the problems found with exit 0 "
+                         "instead of rejecting")
     command.set_defaults(run=check_evidence)
 
     command = commands.add_parser("decide", help="record an orchestrator decision in decisions.jsonl")
@@ -3852,6 +4001,8 @@ def cli():
     mode = command.add_mutually_exclusive_group(required=True)
     for option in ("check", "apply", "resume", "finish"):
         mode.add_argument(f"--{option}", action="store_true")
+    command.add_argument("--report", action="store_true", help="print the problems found with exit 0 "
+                         "instead of rejecting")
     command.set_defaults(run=close)
 
     args = parser.parse_args()
@@ -3861,7 +4012,16 @@ def cli():
             setattr(args, option, value.resolve())
     try:
         os.chdir(args.root)
-        result = args.run(args)
+        try:
+            result = args.run(args)
+        except (Rejected, ValueError) as error:
+            if not getattr(args, "report", False):
+                raise
+            # A report states what is wrong and leaves the decision to the caller.
+            result = {"ok": False, "problems": getattr(error, "problems", [str(error)])}
+        else:
+            if getattr(args, "report", False) and isinstance(result, dict):
+                result = {"ok": True, "problems": [], **result}
     except subprocess.CalledProcessError as error:
         print(json.dumps({"error": error.stderr.decode().strip() or str(error)}, ensure_ascii=False), file=sys.stderr)
         return 1
