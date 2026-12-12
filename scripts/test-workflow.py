@@ -773,20 +773,6 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("Phase 1 — Backend and web has 7 tasks", warnings[0])
         self.assertIn("5 phases", warnings[1])
 
-    def test_check_delta_asks_a_visual_plan_for_the_screen_dump_command(self):
-        self.plan()
-        (self.folder / "plan.md").write_text("# Plan\n\n## Visual Design Impact\n\n- Screens: inicio\n", encoding="utf-8")
-        warnings = self.run_cli("check-delta", "example")["warnings"]
-        self.assertEqual(len(warnings), 1, warnings)
-        self.assertIn("names no screen dump command", warnings[0])
-        (self.root / "ENVIRONMENT.md").write_text("# Environment\n\n- Screen dump: `scripts/dump.sh`\n", encoding="utf-8")
-        self.assertNotIn("warnings", self.run_cli("check-delta", "example"))
-        (self.root / "ENVIRONMENT.md").unlink()
-        items = self.index()
-        items[0]["visual"] = False
-        self.index(items)
-        self.assertNotIn("warnings", self.run_cli("check-delta", "example"))
-
     def test_captures_builds_one_page_of_the_final_captures_in_the_prototype_order(self):
         self.prototype()
         shots = self.folder / "screenshots"

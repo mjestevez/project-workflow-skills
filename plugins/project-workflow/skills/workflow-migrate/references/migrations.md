@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.29.1
+
+- Released: 2026-12-12
+- Changes: the implementer only implements and passes the project's tests: it takes no captures or screen dumps and does not run `check-visual`. The screen dump command is the visual validator's: it writes it when the project has none, keeps it working and is the only role that runs it. The planner no longer plans the command, and `check-delta` no longer warns about it.
+- Automatic: none
+- Steps: none. A project whose screen dump command does not exist yet gets it from the visual validator in its next review.
+- Ask: none
+
 ## 0.29.0
 
 - Released: 2026-12-12

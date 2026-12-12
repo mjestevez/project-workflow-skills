@@ -41,9 +41,9 @@ If the prototype is missing, return `block`. An older prototype with rendered im
 
 ### 1. Dump The Real Screens
 
-Run the project's screen dump command, the one the last `progress.md` entry names (see [Screen dumps](../feature-flow/references/visual-review.md#screen-dumps)). In one run it reaches every frame of the prototype, at the default size and at the stress size, and writes into `screenshots/` one JSON dump and one capture per screen and state. Run it once; on a recheck, only for the frames listed in the task when the command takes a filter.
+Run the project's screen dump command, the one `ENVIRONMENT.md` names (see [Screen dumps](../feature-flow/references/visual-review.md#screen-dumps)); reach the screens as the last `progress.md` entry says. In one run it reaches every frame of the prototype, at the default size and at the stress size, and writes into `screenshots/` one JSON dump and one capture per screen and state. Run it once; on a recheck, only for the frames listed in the task when the command takes a filter.
 
-Do not reach screens by hand: no debugger attached to the app, no scripted taps on the simulator, no ad hoc UI tests of your own. If the command is missing, fails or does not reach a frame, that is a blocking finding for the implementer (add or fix the dump command), not something you rebuild: return `polish` with it. Return `block` only when the app itself does not build or start.
+The command is yours: when the project has none, write it as [Screen dumps](../feature-flow/references/visual-review.md#screen-dumps) says (the platform's UI test tooling, outside the test suite and the gate) and record it in `ENVIRONMENT.md`; when it no longer reaches a frame because the screens changed, fix it. Do not reach screens by hand: no debugger attached to the app, no scripted taps outside the command. When a frame cannot be reached because the app lacks it, its `data-id`s or the way `progress.md` gives to reach it, that is a blocking finding for the implementer: return `polish` with it. Return `block` only when the app itself does not build or start.
 
 ### 2. Measure
 
