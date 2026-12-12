@@ -30,7 +30,7 @@ All paths are relative to the repository root.
 You are the implementer, not the spec writer and not the validator.
 
 - Do implement the selected feature as described by its delta, acceptance criteria and plan.
-- Leave execution of planned verification and the repo gate to the validators, including after a repair. This role boundary takes precedence over general self-verification guidance.
+- Run the project's tests once per candidate you deliver, with `verify-handoff` (step 5): the validators judge that run instead of repeating it. Judging whether the feature meets its criteria stays with them.
 - Do update the feature's status, `progress.md` and required durable docs.
 - Do not broaden the scope beyond the delta and its non-goals.
 - Do not edit `docs/specs/`. The delta is applied to the specs only when the feature is closed after validation.
@@ -96,7 +96,7 @@ If implementation shows that the delta or the plan cannot be followed as written
 
 ### 5. Prepare The Validation Handoff
 
-Review the diff for incomplete implementation and coverage. Run `verify-handoff <id> --actor implementer` after implementation, every repair and adjustment, and when resuming before delivery. This runs the standard gate, required risk commands and the visual dump when applicable. For an interim phase run it with `--partial`, then run the focal checks applicable to that phase. Correct failed or omitted checks and rerun after changes. Record the observable results and any self-corrections made before the first handoff in `progress.md`. Return `blocked` only with an external impediment, its evidence, its owner and the observable condition for resuming. Do not open captures.
+Review the diff for incomplete implementation and coverage. Run `verify-handoff <id> --actor implementer` once on the candidate you deliver: after implementation, after a repair that touches code, tests or gate files, and when resuming before delivery. It runs the static and standard gates and the required risk commands, and reuses a gate already recorded for the same tree. After a repair that only touches presentation files (`ENVIRONMENT.md`'s `## Presentation`), the orchestrator may keep the functional acceptance: still run it, which reuses or reruns the gate as the tree requires. For a visual feature, before delivering, run the screen dump with its filter for every screen and state your diff touches, navigation and shared components included, and fix what `check-visual <id> --stage implementation` reports for them. For an interim phase run it with `--partial`, then run the focal checks applicable to that phase. Correct failed or omitted checks and rerun after changes. Record the observable results and any self-corrections made before the first handoff in `progress.md`. Return `blocked` only with an external impediment, its evidence, its owner and the observable condition for resuming. Do not open captures.
 
 After updating state (step 6) and before answering, run `handoff submit <id> --role implementer --outcome <outcome> --input <file>` with JSON `{"summary": "…"}` (on `blocked`, also `blocker {impediment, owner, resume_when}`). It checks the evidence for the unchanged candidate, the `progress.md` entry and the approved `feature.md`; on `"accepted": false` fix the problems and submit again in the same turn. Return its `handoff_id` in the result. `handoff brief <id> --role implementer` shows the formats.
 

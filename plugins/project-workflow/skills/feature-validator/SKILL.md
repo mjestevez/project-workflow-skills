@@ -49,7 +49,7 @@ If `feature.md` has no delta or acceptance criteria, stop with `block`: validati
 
 ### 1. Standard gate
 
-Run `gate <id>` on the current tree, including on the board and after every repair. It runs `./init.sh` and reuses a recorded result for the same tree. Run the required verification rows the gate does not cover, leaving visual and layout checks to the visual validator.
+Judge the implementer's gate run instead of repeating it: `gate <id> --status` shows the result recorded for the current tree, and `verify-handoff` reuses it. Run the suites again (`gate <id> --fresh`) only with a concrete doubt about that result (a test that may depend on time, order or the environment, output that does not match the scenario), and name the doubt in the report. Run the required verification rows the gate does not cover, leaving visual and layout checks to the visual validator.
 
 For a feature-caused failure, return `revise` with the failing command, test or scenario, the relevant error and the expected result after repair. When the standard gate fails, run `gate <id> --baseline`: it passes as `baseline` only when every failing test also fails at the merge base, which proves the failure predates the feature; then record those `known_failures` in your report and judge the feature on its scenarios and criteria. Any new failure is the feature's. Return `block` when an environment or access problem prevents required verification and cannot be resolved, or when the cause prevents an actionable repair brief. A scenario of `verification-plan.json` with `mode: manual` is the user's to check in the final review: list it, do not block on it.
 
@@ -96,7 +96,7 @@ On `accept`, it is part of the validation record.
 
 When the task says it is a revalidation, with the findings of the last validation and the files that changed, do not review the whole feature again:
 
-- run the gate as above and rerun the failing focused checks for the earlier findings;
+- judge the gate as above and rerun the failing focused checks for the earlier findings;
 - check the scenarios whose code the changed files touch, even when no finding named them; when the findings are none, that is the whole check;
 - for user adjustments after the final review, also check that they answer the user's feedback and stay within the delta and its non-goals;
 - widen the review only when the changes touch shared code or the gate fails in an area no finding named;
@@ -111,7 +111,7 @@ Report the verdict, feature id, scenarios checked by requirement ID, regressions
 This section is the only rule for what you hand off; the workflow CLI checks it inside your session.
 
 1. Run `handoff brief <id> --role validator` (the orchestrator also passes it in the task). It lists the open functional findings, the criteria to report and the JSON format for each outcome.
-2. Before `accept`, run `verify-handoff <id> --actor validator` in your own session, once and in the foreground. Do not start another `verify-handoff`, `gate`, build or test run while it runs, nor because it seems slow: the CLI makes a second one wait for the first, on this checkout and on the shared devices of `ENVIRONMENT.md`.
+2. Before `accept`, run `verify-handoff <id> --actor validator` in your own session, once and in the foreground. It reuses the gate recorded for this tree; add `--fresh` only for the doubt you named. Do not start another `verify-handoff`, `gate`, build or test run while it runs, nor because it seems slow: the CLI makes a second one wait for the first, on this checkout and on the shared devices of `ENVIRONMENT.md`.
 3. Write the handoff as JSON and run `handoff submit <id> --role validator --outcome <accept|revise|block> --input <file>`:
    - `accept`: `verified` with one `{id, evidence}` for **every** open finding of the brief, no more and no less; `criteria` with one `{id, result}` per scenario; `report` with the Markdown record (checks, regressions, mergeability, security, `## Earlier Rounds`).
    - `revise`: `findings` with one `{id, evidence}` per actionable defect (stable, unique IDs; reuse the ID of a finding still open); `report` with the repair brief.

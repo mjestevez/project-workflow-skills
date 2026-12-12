@@ -705,8 +705,6 @@
   "handoffs": {
     "role": "check-role",
     "admission": "select-flow",
-    "functional_limit": 3,
-    "visual_limit": 3,
     "evidence": "check-evidence",
     "brief": "handoff-brief",
     "verify": "handoff-verify",

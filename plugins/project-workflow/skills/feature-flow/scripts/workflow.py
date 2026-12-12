@@ -199,7 +199,7 @@ def select(args):
         item = entries[args.id]
         result = {"feature": item, "waiting_on": prerequisites(item, entries)}
         if args.role == "flow":
-            result.update(next_step(item))
+            result["state"] = feature_state(item)
         return result
     ready = []
     waiting = {}
@@ -214,7 +214,7 @@ def select(args):
                 ready.append(entry)
     result = {"feature": ready[0] if ready else None}
     if args.role == "flow" and ready:
-        result.update(next_step(ready[0]))
+        result["state"] = feature_state(ready[0])
     if args.all:
         result["ready"] = [entry["id"] for entry in ready]
     if waiting:
@@ -922,10 +922,11 @@ def captures_page(args):
 
 
 # Statuses each role may set, and the statuses it may set them from. `done` is only set by `close`.
+# The statuses each role declares: only the implementer says the implementation is done, and only the close sets
+# `done`. Which transition is right at each moment is the orchestrator's call.
 ROLE_STATUS = {
-    # The planner may move an implemented feature back when a replan changes its agreed behavior.
-    "planner": ({"specified"}, {"draft", "specified", "in_progress", "implemented", "blocked"}),
-    "implementer": ({"in_progress", "implemented", "blocked"}, {"specified", "in_progress", "implemented", "blocked"}),
+    "planner": {"specified"},
+    "implementer": {"in_progress", "implemented", "blocked"},
 }
 CLIENT_SUMMARY = ("Client Summary", "Resumen para el cliente")
 VERDICT = re.compile(r"(?m)^\s*-\s*Verdict:\s*(\w+)\s*$")
@@ -940,10 +941,10 @@ def set_status(args):
     index = load_index()
     entry = index.get(args.id)
     require(entry, f"Unknown feature: {args.id}")
-    allowed, sources = ROLE_STATUS[args.role]
+    allowed = ROLE_STATUS[args.role]
     previous = entry["status"]
     require(args.status in allowed, f"The {args.role} cannot set {args.status}; it may set {', '.join(sorted(allowed))}")
-    require(previous in sources, f"The {args.role} cannot move {args.id} from {previous}")
+    require(previous != "done", f"{args.id} is closed; only a new feature changes it")
     result = {"id": args.id, "from": previous, "status": args.status}
     if args.role == "planner":
         review_delta(args.id)
@@ -964,62 +965,32 @@ def has_section(path, *titles):
     return any(section[0].casefold() in accepted for section in sections(text, 2))
 
 
-def next_step(entry):
-    """The roles to run next for one feature, from its status and files."""
+def feature_state(entry):
+    """What a feature has, as facts: the orchestrator reads them and decides which role runs next."""
     ident, status = entry["id"], entry["status"]
-    if "visual" not in entry:
-        return {"next": ["propose"], "reason": "visual is not settled"}
-    if status in {"done", "blocked"}:
-        return {"next": [], "reason": status}
     folder = feature_path(ident)
-    visual = visual_workflow(entry)
-    prototyped = (folder / "prototype/prototype.html").is_file()
-    if status in {"draft", "specified"}:
-        # One role at a time: the delta, then a visual feature's prototype drawn from it, then the plan.
-        try:
-            review_delta(ident)
-            drafted = has_section(folder / "feature.md", *CLIENT_SUMMARY)
-        except (OSError, ValueError):
-            drafted = False
-        if not drafted:
-            return {"next": ["planner"], "reason": "the delta is missing"}
-        if visual and not prototyped:
-            return {"next": ["prototyper"], "reason": "the prototype is missing"}
-        if status != "specified" or not (folder / "plan.md").is_file():
-            return {"next": ["planner"], "reason": "the plan is missing"}
-        if not revision(argparse.Namespace(id=ident, confirm=None, amend=None))["confirmed"]:
-            return {"next": ["proposal"], "reason": "the proposal waits for the user's approval"}
-        return {"next": ["implementer"], "reason": "the proposal is approved"}
-    if status == "in_progress":
-        return {"next": ["implementer"], "reason": "implementation in progress"}
-    policy_text = read_text(folder / "workflow-policy.json")
-    policy = json.loads(policy_text) if policy_text else {}
-    handoffs = policy.get("handoffs", [])
-    requires_repair = (handoffs[-1]["outcome"] in ("revise", "polish") if handoffs else
-                       verdict(folder / "validation.md") == "revise"
-                       or (visual and verdict(folder / "visual-review.md") == "polish"))
-    if requires_repair:
-        if handoffs and handoffs[-1].get("escalated"):
-            return {"next": [], "reason": "repair limit reached with open findings"}
-        return {"next": ["implementer"], "reason": "the recorded verdict calls for repairs"}
-    accepted = verdict(folder / "validation.md") == "accept"
-    looked = not visual or verdict(folder / "visual-review.md") == "accept"
-    if policy:
-        if accepted:
-            try:
-                verify_record(ident, "validator")
-            except (OSError, ValueError, subprocess.SubprocessError):
-                accepted = False
-        if visual and accepted and looked:
-            try:
-                verify_record(ident, "visual")
-            except (OSError, ValueError, subprocess.SubprocessError):
-                looked = False
-    if accepted and looked:
-        return {"next": ["review"], "reason": "verdicts recorded; reuse them only if they still match the implementation"}
-    if not accepted:
-        return {"next": ["validator"], "reason": "implemented, not validated"}
-    return {"next": ["visual"], "reason": "validated, the visual review is missing"}
+    state = {"status": status, "visual": entry.get("visual")}
+    if not folder.is_dir():
+        return state
+    try:
+        review_delta(ident)
+        state["delta"] = has_section(folder / "feature.md", *CLIENT_SUMMARY)
+    except (OSError, ValueError):
+        state["delta"] = False
+    state["prototype"] = (folder / "prototype/prototype.html").is_file() if visual_workflow(entry) else None
+    state["plan"] = (folder / "plan.md").is_file()
+    try:
+        state["approved"] = revision(argparse.Namespace(id=ident, confirm=None, amend=None))["confirmed"]
+    except (OSError, ValueError):
+        state["approved"] = False
+    state["verdicts"] = {"validation": verdict(folder / "validation.md"),
+                         "visual": verdict(folder / "visual-review.md") if visual_workflow(entry) else None}
+    ledger = read_ledger(ident)
+    last = ledger["handoffs"][-1] if ledger["handoffs"] else None
+    state["last_handoff"] = {key: last.get(key) for key in ("role", "outcome", "at")} if last else None
+    state["repair_counts"] = ledger["repair_counts"]
+    state["open_findings"] = [key for key, item in ledger["findings"].items() if item["state"] == "open"]
+    return state
 
 
 def changed(*paths):
@@ -1089,7 +1060,7 @@ def checked_role(args):
         if found:
             result.update(found)
     elif args.role == "implementer":
-        check(status in ROLE_STATUS["implementer"][0], f"status is {status}, expected in_progress, implemented or blocked")
+        check(status in ROLE_STATUS["implementer"], f"status is {status}, expected in_progress, implemented or blocked")
         check(changed(folder / "progress.md"), "progress.md has no new entry")
         if outcome in {"implemented", "logic", "phase"}:
             expected = "in_progress" if outcome == "phase" else "implemented"
@@ -1378,13 +1349,12 @@ def handoff_submit(args):
                     "opened": {"handoff": handoff["id"], "candidate": candidate}}
             counts = ledger["repair_counts"]
             counts[category] = counts.get(category, 0) + 1
-            limits = json.loads(WORKFLOW_MANIFEST.read_bytes())["handoffs"]
-            handoff["escalated"] = counts[category] > limits[f"{category}_limit"]
         handoff["seal"] = handoff_seal(handoff)
         ledger["handoffs"].append(handoff)
         atomic_write(ledger_path(args.id), encoded(ledger))
+    # How many repair rounds each category took is a fact; when that is too many is the orchestrator's call.
     return {"accepted": True, "handoff_id": handoff["id"], "seal": handoff["seal"],
-            "escalated": handoff.get("escalated", False)}
+            "repair_counts": ledger["repair_counts"]}
 
 
 def handoff_verify(args):
@@ -3226,6 +3196,7 @@ def attempts_command(args):
 
 DECISIONS = "decisions.jsonl"
 DECISION_KINDS = ("retry", "environment", "install", "baseline", "defer", "exclude", "repair", "replan", "escalate",
+                  "reuse", "depth",
                   "budget", "conflict", "other")
 
 
@@ -3307,11 +3278,11 @@ def brief(args):
     require(entry, f"Unknown feature: {args.id}")
     folder = feature_path(args.id)
     if not folder.is_dir():
-        return {"feature": entry, "next": [], "reason": entry["status"]}
+        return {"feature": entry, "state": feature_state(entry)}
     try:
-        step = next_step(entry)
+        state = feature_state(entry)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
-        step = {"next": [], "reason": f"next step unavailable: {error}"}
+        state = {"status": entry["status"], "unavailable": str(error)}
     ledger = read_ledger(args.id)
     policy_text = read_text(safe_path(folder / "workflow-policy.json"))
     try:
@@ -3322,14 +3293,14 @@ def brief(args):
     known = sorted({name for actor in ("implementer", "validator") for name in
                     json.loads(read_text(verification_record_path(folder, actor)) or "{}").get("known_failures", [])})
     return {
-        "feature": entry, **step,
+        "feature": entry, "state": state,
         "policy": {key: value for key, value in json.loads(policy_text).items() if key != "approved"}
         if policy_text else None,
         "findings": {state: [{"key": key, "evidence": item.get("evidence", ""), **(
             {"deferred": item["deferred"]} if state == "deferred" else {})}
             for key, item in ledger["findings"].items() if item["state"] == state] for state in ("open", "deferred")},
         "repair_counts": ledger["repair_counts"],
-        "handoffs": [{key: item.get(key) for key in ("id", "role", "outcome", "summary", "escalated")}
+        "handoffs": [{key: item.get(key) for key in ("id", "role", "outcome", "summary")}
                      for item in ledger["handoffs"][-4:]],
         "decisions": [{key: item.get(key) for key in ("kind", "trigger", "choice", "approval")}
                       for item in read_decisions(args.id)[-10:]],
@@ -3486,8 +3457,54 @@ def verify_record(ident, actor, partial=False):
     legacy = any(isinstance(item, str) for item in recorded.values())
     if dump_hashes(recorded, legacy) != (dump_hashes(dump_inventory(folder), legacy) if dumping else {}):
         stale.append("dumps")
+    # The orchestrator may carry a record over to a new code tree or host (`reuse`); never over a change of the
+    # contract, the plan, the prototype or the dumps the user will see.
+    if stale and set(stale) <= REUSABLE and any(all(item.get(key) == inputs[key] for key in REUSABLE)
+                                                  for item in record.get("reused_for", [])):
+        return record
     require(not stale, f"Missing or stale {actor} verification ({', '.join(stale)})")
     return record
+
+
+REUSABLE = {"tree", "environment_key"}
+
+
+def reuse(args):
+    """Record the orchestrator's decision that a verification still holds for the current code tree and host: the
+    record keeps the tree it was made on and gains this one, with the files that changed and the reason. Only a
+    change of tree or host can be carried over: a new contract, plan, prototype or dump needs a new verification."""
+    require((args.reason or "").strip(), "reuse needs --reason: why the change leaves this verification valid")
+    folder, inputs, _, commands, dumping = verification_input(args.id, args.actor, False, live=False)
+    path = verification_record_path(folder, args.actor)
+    text = read_text(path)
+    require(text, f"No {args.actor} verification to reuse: run verify-handoff {args.id} --actor {args.actor}")
+    record = json.loads(text)
+    differs = [key for key, value in inputs.items() if record.get(key) != value]
+    if sorted(record.get("results") or {}) != sorted(name for name, _ in commands):
+        differs.append("scenarios")
+    if dumping:
+        before = record.get("dumps") or {}
+        legacy = any(isinstance(item, str) for item in before.values())
+        if dump_hashes(before, legacy) != dump_hashes(dump_inventory(folder), legacy):
+            differs.append("dumps")
+    require(set(differs) <= REUSABLE,
+            f"Only a change of code tree or host can be carried over; {', '.join(sorted(set(differs) - REUSABLE))} "
+            f"changed: run verify-handoff {args.id} --actor {args.actor}")
+    if not differs:
+        return {"reused": False, "details": "The record already matches the current candidate."}
+    try:
+        changed = classify_paths(git("diff", "--name-only", record["tree"], inputs["tree"]).splitlines())
+    except subprocess.CalledProcessError:
+        changed = None
+    entry = {"tree": inputs["tree"], "environment_key": inputs["environment_key"], "changed": changed,
+             "reason": " ".join(args.reason.split()), "at": time.time()}
+    record.setdefault("reused_for", []).append(entry)
+    atomic_write(path, encoded(record))
+    decide(argparse.Namespace(id=args.id, kind="reuse", trigger=f"{args.actor} verification of {record['tree'][:12]}"
+                              f" kept for {inputs['tree'][:12]}: changed {json.dumps(changed, ensure_ascii=False)}",
+                              choice=entry["reason"], evidence=f"evidence {args.id} --actor {args.actor}",
+                              approval=None))
+    return {"reused": True, **entry}
 
 
 # Files that change what the gate runs or with what, whatever they contain.
@@ -3598,7 +3615,11 @@ def check_evidence(args):
     ledger = read_ledger(args.id)
     deferred = [{"key": key, "reason": item.get("deferred", {}).get("reason", "")}
                 for key, item in ledger["findings"].items() if item["state"] == "deferred"]
-    return {**candidate, "known_failures": known, "deferred": deferred, "manual": manual_scenarios(args.id)}
+    reused = {actor: [item for item in json.loads(read_text(verification_record_path(feature_path(args.id), actor))
+                                                  or "{}").get("reused_for", []) if item.get("tree") == candidate["tree"]]
+              for actor in ("validator", "visual")}
+    return {**candidate, "known_failures": known, "deferred": deferred, "manual": manual_scenarios(args.id),
+            "reused": {actor: items for actor, items in reused.items() if items}}
 
 
 def policy(args):
@@ -3922,6 +3943,12 @@ def cli():
                          help="visual: keep the dumps as they are (refreshed with the dump's filter) instead of "
                               "running the whole dump again")
     command.set_defaults(run=verify_handoff)
+
+    command = commands.add_parser("reuse", help="record that a verification still holds for the current tree and host")
+    command.add_argument("id")
+    command.add_argument("--actor", choices=("implementer", "validator", "visual"), required=True)
+    command.add_argument("--reason", required=True, help="why the change leaves the verification valid")
+    command.set_defaults(run=reuse)
 
     command = commands.add_parser("evidence", help="what changed since each verification record, as facts")
     command.add_argument("id")

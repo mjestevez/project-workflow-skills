@@ -23,7 +23,7 @@
     },
     {
       "name": "feature-flow",
-      "version": "da5657a93667191d3d69f30738ccf32aefbb9f834dc2ae063c8105cf4502a379",
+      "version": "9afe89f2b56248d36bf43fb16b28b984124a999c726857ed9afbb1aad3b5a26a",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -38,7 +38,7 @@
     },
     {
       "name": "feature-implementer",
-      "version": "dc9d7636e9b15258cd2198a64ca10a240d75caf4ad72f267ea5445f676e32b64",
+      "version": "5ff0bd0830a17d734c96629b7933b8e343188d9fca025a0a06c25bf35385bad5",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -64,7 +64,7 @@
     },
     {
       "name": "feature-validator",
-      "version": "affef254cd46661949d91cdd303ea564df972e795f78bf00840b8159c1f07854",
+      "version": "ec8844ec6a0d80aedbd85c5b35ff54471ab1e34e8eb062954cdec48dad850240",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -78,7 +78,7 @@
     },
     {
       "name": "feature-visual-validator",
-      "version": "f0e1839f1cd6dd94ee32cbd7877a14335600c8251f638e8a593a95e1be970284",
+      "version": "95d2001d14b8c86aefa1e54527ed326d779ef6033182d6a9db57b92aafac55cb",
       "files": [
         "SKILL.md",
         "agents/openai.yaml"
@@ -86,7 +86,7 @@
     },
     {
       "name": "harness-starter",
-      "version": "80d7670e71f252cb6b3263150c9162cfd1ea3b2f49b306a499caea0deb3830dd",
+      "version": "4e6b55a8c975a82e7276769038ddf6b44936eccb6f946b9757924b459e0781a7",
       "files": [
         "SKILL.md",
         "agents/openai.yaml"
@@ -111,7 +111,7 @@
     },
     {
       "name": "workflow-migrate",
-      "version": "7792ad07b6bf62fcea4c6783dca0cfc9d77af9519b6b70b2136ec17d23fbd8f8",
+      "version": "a2f070a750f956731882312eae3545d0b311c4e6ae0040af6ad303f56aa0f370",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",

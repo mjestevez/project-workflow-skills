@@ -151,7 +151,17 @@ Cada fase es un commit en `main`, con `scripts/test-workflow.py` y los tests del
 
   El emparejamiento de escenarios `gate` por subcadena se mantiene: el ID del requisito va dentro del nombre del test.
 
-**Fase 2 — Política en la guía y las skills.** Todo el §3.2. Los roles y el orquestador de sesión usan `--report`, `evidence` y `decide --kind reuse`.
+**Fase 2 — Política en la guía y las skills.** Todo el §3.2. Los roles y el orquestador de sesión usan `--report`, `evidence` y `decide --kind reuse`. *Hecho en 0.28.0*:
+  - `select`/`brief` devuelven `state` en vez de `next`;
+  - sin `escalated` ni límites en el manifiesto;
+  - `status` sin matriz de origen;
+  - el comando `reuse` (el orquestador traslada una verificación a otro árbol o host con su motivo; nunca a otro contrato, plan, prototipo o volcado);
+  - la guía con Profundidad, Reutilización de evidencias y Reparaciones;
+  - las skills alineadas.
+
+  Se mantienen deliberadamente:
+  - las comprobaciones de completitud de `handoff submit` (son el formato del informe del rol);
+  - la baseline como pase cuando explica todos los fallos, que es la decisión 3 de la propuesta del 12-09: un hecho comprobable, visible en la revisión final.
 
 **Fase 3 — Tablero.** Todo el §3.3, y el tablero pasa a `--report`. Después, el informe es el comportamiento por defecto.
 

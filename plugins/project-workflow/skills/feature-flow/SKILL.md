@@ -63,12 +63,12 @@ Run `select flow [id]`. If it returns `resume_close`, use [closing.md](reference
 
 ## Role Selection
 
-`select flow [id]` returns in `next` the roles to run and the reason, from the status and the files: `propose`, `planner`, `prototyper`, `proposal` (the gate), `implementer`, `validator`, `visual`, `review` (verdicts recorded: reuse them only if they still match the implementation), or nothing for `done` and `blocked`. Resume a pending visual review or a requested revision recorded in the latest `progress.md` entry first, and send a stale plan back to the planner. The rules it applies:
+`select flow [id]` returns the feature's `state` as facts: `status`, `visual`, whether the `delta` (with its client summary), the `prototype` (visual features) and `plan.md` exist, whether the user `approved` the current revision, the recorded `verdicts`, the `last_handoff`, the `repair_counts` and the `open_findings`. It does not choose the role: you do, from these facts, the latest `progress.md` entry and [orchestrator.md](references/orchestrator.md). The usual reading:
 
 - No `visual` field in the entry → settle it with `feature-propose` first.
-- `feature.md` without delta or client summary → `planner` for the delta; then, for a visual feature without a current prototype, `prototyper`; then, while there is no `plan.md`, the status is not `specified` or the plan is stale, `planner` for the plan.
-- `specified` or `in_progress` → `implementer`.
-- `implemented` → reuse a current validator acceptance and visual review to resume the final review or close; otherwise the validator, and for a visual feature the visual validator once the validator accepts.
+- No delta → `planner` for the delta; then, for a visual feature without a prototype, `prototyper`; then, without `plan.md` or with status other than `specified`, `planner` for the plan; then the proposal approval.
+- `specified` and approved, or `in_progress` → `implementer`; resume a requested revision recorded in the latest `progress.md` entry first.
+- `implemented` → the validators, unless their verdicts are recorded: then read `evidence <id>` and decide whether they still hold for the current candidate (see Evidence reuse in the guide).
 - `done` → report that it is closed; select the next feature if the user asked to continue.
 - `blocked` → report the reason from `progress.md` and stop.
 

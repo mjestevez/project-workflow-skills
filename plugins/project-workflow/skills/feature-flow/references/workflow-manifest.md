@@ -34,7 +34,7 @@ Update the manifest whenever a role's skill changes its outcomes, the report it 
 - `artifacts`: the documents the page shows as tabs, each with an `id`, its tab `label`, the `stages` it serves, and the first existing of its `files` (HTML in a sandboxed frame, otherwise Markdown) and/or a `folder` of images; with a file, the folder only serves the images the page references by relative path.
 
 
-`handoffs` names CLI commands: `role` checks a role's artifacts, `admission` returns the migrations and interrupted closures that hold new items, `evidence` the tree, contract revision and independent acceptance references for the final candidate, `brief`, `verify` and `migrate` the handoff contract 8 commands. `functional_limit` and `visual_limit` are the repairs allowed in each category for the whole task, after which the orchestrator asks the user. `close.resume` names the command that completes an interrupted archive from its journal.
+`handoffs` names CLI commands: `role` checks a role's artifacts, `admission` returns the migrations and interrupted closures that hold new items, `evidence` the tree, contract revision and independent acceptance references for the final candidate, `brief`, `verify` and `migrate` the handoff contract 8 commands. `close.resume` names the command that completes an interrupted archive from its journal.
 
 `autonomy.version` identifies the policy fixed at task start. The three Project Workflow modes all retain visual stages. Only approval gates differ.
 

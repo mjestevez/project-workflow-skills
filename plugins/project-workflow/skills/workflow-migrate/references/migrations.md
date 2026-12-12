@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.28.0
+
+- Released: 2026-12-12
+- Changes: the CLI stops choosing the flow. `select flow` and `brief` return the feature's `state` as facts instead of `next`; `handoff submit` reports `repair_counts` and no longer marks `escalated`, and the manifest drops `handoffs.functional_limit`/`visual_limit`; `status` checks only which role declares which status and that a closed feature never changes; new `reuse` command, which carries a verification over to a new code tree or host with the orchestrator's reason; `decide` kinds `reuse` and `depth`. The orchestrator guide gains Depth, Evidence reuse and Repairs; the implementer runs the tests once per delivered candidate and the validators judge that run; the visual recheck uses the dump's filter and `--keep-dumps`; harness-starter writes `## Presentation` in ENVIRONMENT.md.
+- Automatic: none
+- Steps: at project level, add `## Presentation` to `ENVIRONMENT.md` with the globs of the stylesheets or theme files no test reads, when there are any (ask when unsure).
+- Ask: which files are presentation only, when the project has any and it is unclear.
+
 ## 0.27.0
 
 - Released: 2026-12-12

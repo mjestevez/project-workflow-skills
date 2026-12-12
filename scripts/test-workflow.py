@@ -573,32 +573,27 @@ class WorkflowTest(unittest.TestCase):
         # A replan that changes the agreed behavior sends the implementation back to be redone.
         self.assertEqual(self.run_cli("status", "example", "specified", "--role", "planner")["from"], "implemented")
 
-    def test_select_flow_names_the_next_roles(self):
-        def next_roles():
-            return self.run_cli("select", "flow", "example")["next"]
+    def test_select_flow_reports_what_the_feature_has_and_leaves_the_next_role_to_the_orchestrator(self):
+        def state():
+            return self.run_cli("select", "flow", "example")["state"]
 
-        self.assertEqual(next_roles(), ["planner"])
+        self.assertEqual({key: state()[key] for key in ("delta", "prototype", "plan", "approved")},
+                         {"delta": False, "prototype": False, "plan": False, "approved": False})
         (self.folder / "feature.md").write_text(DELTA, encoding="utf-8")
-        self.assertEqual(next_roles(), ["prototyper"])
         self.prototype()
-        self.assertEqual(next_roles(), ["planner"])
         self.plan()
         self.run_cli("status", "example", "specified", "--role", "planner")
-        self.assertEqual(next_roles(), ["proposal"])
+        self.assertEqual({key: state()[key] for key in ("status", "delta", "prototype", "plan")},
+                         {"status": "specified", "delta": True, "prototype": True, "plan": True})
         revision = self.run_cli("revision", "example")["revision"]
         self.run_cli("revision", "example", "--confirm", revision)
-        self.assertEqual(next_roles(), ["implementer"])
-        self.assertEqual(self.run_cli("select", "flow")["next"], ["implementer"])
+        self.assertTrue(state()["approved"])
+        self.assertNotIn("next", self.run_cli("select", "flow"))
         self.run_cli("status", "example", "implemented", "--role", "implementer")
-        self.assertEqual(next_roles(), ["validator"])
         (self.folder / "validation.md").write_text("# V\n\n- Verdict: accept\n", encoding="utf-8")
-        self.assertEqual(next_roles(), ["visual"])
         (self.folder / "visual-review.md").write_text("- Verdict: polish\n", encoding="utf-8")
-        self.assertEqual(next_roles(), ["implementer"])
-        items = self.index()
-        del items[0]["visual"]
-        self.index(items)
-        self.assertEqual(next_roles(), ["propose"])
+        self.assertEqual(state()["verdicts"], {"validation": "accept", "visual": "polish"})
+        self.assertEqual((state()["last_handoff"], state()["repair_counts"], state()["open_findings"]), (None, {}, []))
 
     def test_check_role_reports_what_a_role_left_undone(self):
         self.plan()
@@ -1042,6 +1037,30 @@ class WorkflowTest(unittest.TestCase):
         self.assertFalse(report["ok"])
         self.assertTrue(any("stale implementer verification (tree)" in item for item in report["problems"]))
 
+    def test_the_orchestrator_carries_a_verification_over_a_presentation_change(self):
+        self.handoff_ready()
+        (self.root / "ENVIRONMENT.md").write_text("# Environment\n\n## Presentation\n\n- `*.css`\n", encoding="utf-8")
+        (self.root / "app.css").write_text("a {}\n", encoding="utf-8")
+        self.run_cli("verify-handoff", "example", "--actor", "implementer")
+        (self.root / "app.css").write_text("a { color: red }\n", encoding="utf-8")
+        check = ("check-role", "example", "--role", "implementer", "--outcome", "implemented", "--report")
+        stale = lambda: [item for item in self.run_cli(*check)["problems"] if "stale" in item]
+        self.assertTrue(stale())
+        reused = self.run_cli("reuse", "example", "--actor", "implementer", "--reason", "only the stylesheet changed")
+        self.assertEqual((reused["reused"], reused["changed"]), (True, {"presentation": ["app.css"]}))
+        self.assertEqual(stale(), [])
+        decision = json.loads((self.folder / "decisions.jsonl").read_text(encoding="utf-8").splitlines()[-1])
+        self.assertEqual((decision["kind"], decision["choice"]), ("reuse", "only the stylesheet changed"))
+        # Another change of code is not covered by that decision.
+        (self.root / "app.css").write_text("a { color: blue }\n", encoding="utf-8")
+        self.assertTrue(stale())
+        # A changed agreement is never carried over.
+        plan = json.loads((self.folder / "verification-plan.json").read_text(encoding="utf-8"))
+        plan["scenarios"][0]["expected"] = "exit 0, quickly"
+        (self.folder / "verification-plan.json").write_text(json.dumps(plan), encoding="utf-8")
+        self.assertIn("plan changed", self.run_cli("reuse", "example", "--actor", "implementer", "--reason", "x",
+                                                   fails=True))
+
     def test_a_visual_recheck_keeps_the_frames_it_did_not_refresh(self):
         self.handoff_ready()
         self.prototype()
@@ -1392,7 +1411,8 @@ class WorkflowTest(unittest.TestCase):
         brief = self.run_cli("brief", "example")
         self.assertEqual([item["kind"] for item in brief["decisions"]], ["install", "baseline"])
         self.assertEqual(brief["setup"], ["npx playwright install chromium"])
-        self.assertEqual(brief["next"], ["planner"])
+        self.assertEqual((brief["state"]["delta"], brief["state"]["plan"]), (False, False))
+        self.assertNotIn("next", brief)
         self.assertFalse((self.folder / "workflow-policy.json").exists())
 
     def test_stage_plan_leaves_unrelated_untracked_folders_out(self):
