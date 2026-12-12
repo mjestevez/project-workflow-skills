@@ -175,6 +175,8 @@ Before creating an ADR, show a short decision preview and ask for confirmation u
 
 ### 9. Run a Discovery Quality Gate
 
+Record the supported user roles, devices, browsers and accessibility settings that change an acceptance decision. Distinguish commitments from examples. Let later plans refer to this matrix instead of asking the same questions again.
+
 Run this step when discovery is about to close, or when the user explicitly asks to apply the quality gate to existing discovery docs without re-running the interview. Before editing, ask which language to preserve/use for project documents if it is not already documented. Review the generated documents and fix structure without adding new product assumptions:
 
 - Remove duplicated goals, assumptions, and repeated notes.

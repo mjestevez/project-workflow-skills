@@ -82,6 +82,8 @@ Send only dynamic handoff context: repository path, feature id, role, the featur
 
 ## Orchestration Loop
 
+Separate invalid submissions, retries and repeated reports from repairs after a new delivery. When the same component fails again, pass the previous evidence and require a revised diagnosis spanning its affected states. Record the decision at the existing repair threshold, including user approval for further rounds.
+
 Follow [orchestrator.md](references/orchestrator.md): the normal flow, the checks after each role, the unexpected situations and how to recover from them, the autonomy limits, the decision log and the budgets.
 
 - **One-step**: run only the next required role when the user asks for a single step, dry run, preview or next-role-only execution.

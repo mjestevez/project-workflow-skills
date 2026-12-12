@@ -47,6 +47,8 @@ Apply the `Project` steps of each pending entry, oldest first, in the main check
 
 ### 4. Feature Steps
 
+When migrating gate scenarios, match each to a real runner result in the required environment. Replace broad selectors with exact names or a focused command. Preserve historical returns and counters when the board and workflow both contain them. Do not concatenate the two histories.
+
 For each open feature, apply the steps for its status in the worktree the CLI reports, oldest entry first. Search and read only the sections a step touches. Do not add a `progress.md` entry: the next role reads only the last entry in full, and it must stay the last working session's. List what changed per feature in the output summary instead.
 
 ### 5. Record And Deliver

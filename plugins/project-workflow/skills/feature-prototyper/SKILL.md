@@ -55,6 +55,8 @@ When the app has no assets for what the feature needs, create the basic ones (an
 
 ### 3. Build The Prototype
 
+In the existing notes describe how shared panels, long labels and fixed controls adapt to narrow widths and enlarged text. State which actions must remain reachable across the affected states.
+
 Write `prototype/prototype.html`: one self-contained page with no external requests, using the real tokens, fonts (with fallbacks), components and copy, and the assets by relative path (`assets/portada.png`), never inlined as `data:` URIs. Keep it small and readable: plain HTML and CSS, one short inline script, no frameworks and no generated or minified markup; it should stay under 60 KB.
 
 - **Frames.** One `<section data-screen="<screen>" data-state="<state>">` per screen and state, at its real size (a phone at the `DESIGN.md` breakpoint, otherwise 390×844; 1440×900 for a desktop-only web app), labelled with its name. Mark what the feature changes.

@@ -73,6 +73,8 @@ Create every `docs/specs/<area>.md` from `references/spec-template.md`: purpose,
 
 ### 5. Fill Each Area From The Code (As-Built Mode)
 
+For existing permission, recovery and navigation rules, cite the observable invariant and a representative test when one exists. Flag untested boundaries without inventing requirements.
+
 Work one area at a time, in the order agreed with the user. For each area:
 
 1. **Draft requirements** from the code: what the system does, as observable behavior. Each requirement gets the next ID of the prefix, one or more Given/When/Then scenarios (happy path, errors, limits that the code enforces), and an `Evidence` line with `file:line` references. Do not list the tests in the spec: when an existing test covers the requirement, rename it to start with the requirement ID (or leave that to `workflow-migrate`'s renaming step).

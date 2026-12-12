@@ -66,6 +66,8 @@ If `CLAUDE.md` exists as a regular file, do not delete it: merge its useful cont
 
 ### 3. Write The Repo-Level Files
 
+When the runner exposes case results, append actual outcomes to PROJECT_WORKFLOW_GATE_REPORT when set, using the JSONL format in the feature-flow CLI reference. Document the exact environment label in ENVIRONMENT.md. Check a passing selection, a skip and an empty filter. Never infer case success from suite exit alone. Without reporting, use focused commands that reject empty selections for risk scenarios.
+
 Run `python3` with the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root. Commands below refer to this CLI and return compact JSON; its commands and arguments are in [cli.md](../feature-flow/references/cli.md).
 
 - Run `scaffold harness --summary "<project summary>" --language es|en`, or supply a prepared document with `--agents <file>` for other languages or project-specific instructions. Merge any existing agent instructions separately.

@@ -63,6 +63,8 @@ For a feature-caused failure, return `revise` with the failing command, test or 
 
 ### 3. Regressions
 
+On the first pass cover all available risk variants together. Trace each from real input through the assertion in its intended environment. Report every independently actionable gap in one brief, distinguishing an observed defect from missing evidence or a failure introduced by a base refresh. Reuse IDs for the same cause and state what would disprove it.
+
 The gate's test suite covers the untouched requirements that have tests. Beyond it, inspect only the untouched requirements of the touched specs whose code paths the diff changes; do not audit the rest of the spec. A broken existing requirement is a High finding.
 
 ### 4. Mergeability

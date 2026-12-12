@@ -74,6 +74,8 @@ For each candidate feature, find:
 
 ### 3. Size It
 
+For a broad redesign, identify independently useful outcomes with separate contracts. Propose separate items where each can ship and be verified alone. Keep the error, recovery and responsive states of one journey together.
+
 A feature is a coherent change to the product that touches one or a few areas, delivers user-visible or system-verifiable behavior, and can be closed with a small set of acceptance criteria. It may span more than one session, but it is not an epic.
 
 Recommend a split when:

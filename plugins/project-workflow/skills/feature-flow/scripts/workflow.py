@@ -578,20 +578,6 @@ def project_tests():
                 yield name, line, title
 
 
-def matching_tests(reference, declared):
-    """The declared tests a reference names: a test file's stem, a suite or class the file declares, a requirement
-    ID, or part of a test's name."""
-    requirement = re.fullmatch(REQUIREMENT, reference)
-    prefix = {reference.rsplit("-", 1)[0]} if requirement else set()
-    suite = re.compile(r"\b(?:(?:class|struct|object|enum|extension)\s+|describe(?:\.\w+)?\s*\(\s*['\"`])"
-                       + re.escape(reference) + r"\b")
-    files = {name for name, _, _ in declared if suite.search(read_text(Path(name)) or "")} \
-        if re.fullmatch(r"\w+", reference) else set()
-    return [f"{name}:{line}" for name, line, title in declared
-            if Path(name).stem == reference or name in files or reference in title
-            or (prefix and reference in test_ids(title, prefix))]
-
-
 def check_tests(args):
     """Tests without a requirement ID, IDs no spec has and requirements no test names: the whole project, or the
     tests a feature added and the requirements its delta adds or modifies, with their `problems` as facts."""
@@ -861,6 +847,15 @@ def check_visual(args):
     review = safe_path(folder / "screenshots")
     shots = images(review)
     dumps, findings = check_dumps(safe_path(folder), review)
+    if args.stage == "precheck":
+        # Identical inputs let the reviewer inspect an existing complete run without repeating the capture.
+        inventory = dump_inventory(folder)
+        complete = bool(dumps) and len(dumps) == len(inventory) and all(row["png"] for row in inventory.values())
+        inputs = {"tree": code_tree(), "files": inventory, "states": visual_states(folder),
+                  "screens": path_hash(folder / "screens.json"), "plan": path_hash(folder / "verification-plan.json"),
+                  "prototype": path_hash(folder / "prototype/prototype.html")}
+        return {"visual": True, "dumps": len(dumps), "findings": findings,
+                "fingerprint": digest(encoded(inputs)) if complete and not findings else None}
     result = {"visual": True, "verdict": verdict(folder / "visual-review.md"), "screenshots": shots, "dumps": dumps,
               "findings": findings}
     if len(shots) > REVIEW_CAPTURES:
@@ -1365,7 +1360,15 @@ def handoff_submit(args):
                     "id": item["id"], "category": category, "state": "open", "evidence": item["evidence"],
                     "opened": {"handoff": handoff["id"], "candidate": candidate}}
             counts = ledger["repair_counts"]
-            counts[category] = counts.get(category, 0) + 1
+            # Repeated submissions before another implementation are events, not new repair cycles.
+            for previous in reversed(ledger["handoffs"]):
+                if previous.get("role") == "implementer" or previous.get("outcome") == "accept":
+                    break
+                if not previous.get("problems") and previous.get("outcome") == outcome and previous.get("findings") == findings:
+                    handoff["duplicate_of"] = previous.get("duplicate_of") or previous["id"]
+                    break
+            if not problems and not handoff.get("duplicate_of"):
+                counts[category] = counts.get(category, 0) + 1
         handoff["seal"] = handoff_seal(handoff)
         ledger["handoffs"].append(handoff)
         atomic_write(ledger_path(args.id), encoded(ledger))
@@ -2874,13 +2877,13 @@ def gate_outcome(code, output):
     return "pass" if code == 0 else "fail"
 
 
-def run_commands(commands, timeout, joined=False, cwd=None):
+def run_commands(commands, timeout, joined=False, cwd=None, env=None):
     """Run commands in order until one fails, within one deadline; a timeout gives exit None."""
     code, output = 0, ""
     deadline = time.monotonic() + timeout
     for command in commands:
         try:
-            done = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace", cwd=cwd,
+            done = subprocess.run(command, capture_output=True, encoding="utf-8", errors="replace", cwd=cwd, env=env,
                                   timeout=max(1, deadline - time.monotonic()), creationflags=BACKGROUND_FLAGS)
             code, text = done.returncode, (done.stdout + done.stderr).strip()
         except subprocess.TimeoutExpired as error:
@@ -2984,6 +2987,24 @@ def compare_baseline(result, output, commit, timeout, key):
         ": no failing test could be identified in the output") + "\n" + result["details"])
 
 
+def gate_cases(path):
+    """JSONL from this invocation only. A malformed report cannot prove any case."""
+    if not path.is_file():
+        return []
+    try:
+        cases = []
+        for line in path.read_text(encoding="utf-8").splitlines():
+            row = json.loads(line)
+            if not isinstance(row, dict) or row.get("status") not in ("passed", "failed", "skipped"):
+                return []
+            if not all(isinstance(row.get(k), str) and row[k].strip() for k in ("test", "environment")):
+                return []
+            cases.append({key: row[key] for key in ("test", "environment", "status")})
+        return cases
+    except (ValueError, OSError):
+        return []
+
+
 def gate(args):
     """Run ./init.sh once per code tree and host; later calls on the same tree reuse the recorded result.
 
@@ -3061,12 +3082,18 @@ def gate(args):
             path.unlink(missing_ok=True)
         started, clock = date.today().isoformat(), time.monotonic()
         commands = [[bash, "-c", check] for check in checks] if args.static else [[bash, str(script)]]
-        code, output = run_commands(commands, args.timeout, joined=args.static)
+        with tempfile.TemporaryDirectory() as temporary:
+            report = Path(temporary) / "cases.jsonl"
+            env = None if args.static else {**os.environ, "PROJECT_WORKFLOW_GATE_REPORT": str(report)}
+            code, output = run_commands(commands, args.timeout, joined=args.static, env=env)
+            cases = gate_cases(report)
         outcome = gate_outcome(code, output)
         lines = output.splitlines()
         result = {"tree": tree, "environment_key": key, "services": host["services"], "passed": outcome == "pass",
                   "outcome": outcome, "exit": code,
                   "date": started, "seconds": round(time.monotonic() - clock), "details": "\n".join(lines[-GATE_TAIL:])}
+        if cases:
+            result["cases"] = cases
         if waited:
             result["lock_wait"] = waited
         if outcome == "fail" and not args.static:
@@ -3125,8 +3152,8 @@ def plan_problems(folder, plan):
     problems, declared = [], None
     for row in plan["scenarios"]:
         if row.get("mode") == "gate":
-            declared = list(project_tests()) if declared is None else declared
-            unknown = [test for test in row["tests"] if not matching_tests(test, declared)]
+            declared = {title for _, _, title in project_tests()} if declared is None else declared
+            unknown = [test for test in row["tests"] if test not in declared]
             if unknown:
                 problems.append(f"{source}: gate scenario {row['id']} names tests no test file declares: {unknown}")
     seen = {row["id"] for row in plan["scenarios"]}
@@ -3153,8 +3180,7 @@ def verification_input(ident, actor, partial, live=True):
               "prototype": path_hash(folder / "prototype/prototype.html")}
     commands = [] if partial or actor == "visual" else [(row["id"], row.get("command") or row["tests"])
                                                          for row in plan["scenarios"] if row.get("mode") != "manual"]
-    # The screen dump is the visual validator's tool: it runs it itself (whole, or with its filter on a recheck) and
-    # this verification records the dumps it left and their comparison with the prototype, without running it again.
+    # Only the visual validator records the independent assessment of the measured screens.
     dumping = not partial and visual_workflow(entry) and actor == "visual"
     host["bash"] = bool(executable)
     return folder, inputs, executable, commands, dumping, host
@@ -3453,7 +3479,7 @@ def verify_attempt(args):
 def gate_seal(result):
     """The digest of the gate result a verification rests on: two records with the same seal judged one run."""
     return digest(encoded({key: result.get(key) for key in ("tree", "environment_key", "outcome", "exit", "date",
-                                                             "failures", "known_failures", "baseline")}))
+                                                             "failures", "known_failures", "baseline", "cases")}))
 
 
 def gate_step(result):
@@ -3479,16 +3505,30 @@ def run_verification(args, steps=None):
     evidence.unlink(missing_ok=True)
     known = []
     results = {}
-    declared = list(project_tests()) if any(isinstance(command, list) for _, command in commands) else []
+    environments = {row["id"]: row["environment"] for row in verification_plan(folder, load_index()[args.id])["scenarios"]
+                    if row.get("mode") == "gate"} if any(isinstance(command, list) for _, command in commands) else {}
+    declared = {title for _, _, title in project_tests()} if environments else set()
+    proof = {}
 
     def run(name, command):
         if isinstance(command, list):
             # A gate scenario passes with the standard gate, unless one of its tests is a failure the baseline
             # explained: the gate passed, but that test did not.
-            unknown = [test for test in command if not matching_tests(test, declared)]
+            unknown = [test for test in command if test not in declared]
             step(not unknown, f"{name}: gate scenario names tests no test file declares: {unknown}")
             failing = [failure for failure in known if any(test in failure for test in command)]
             step(not failing, f"{name}: its gate tests fail (also at the baseline): {', '.join(failing)}")
+            # A green suite and a declaration alone say nothing about filters, skips or the engine used.
+            environment_name = environments[name]
+            missing = []
+            for test in command:
+                statuses = [case["status"] for case in result.get("cases", [])
+                            if case["test"] == test and case["environment"] == environment_name]
+                if not statuses or any(status != "passed" for status in statuses):
+                    missing.append(test)
+            step(not missing, f"{name}: no passing gate evidence in {environment_name} for {missing}. "
+                 "Use exact test names and PROJECT_WORKFLOW_GATE_REPORT or a focused command.")
+            proof[name] = {"environment": environment_name, "tests": command}
             results[name] = 0
             return
         code, output = run_commands([[executable, "-c", command]], args.timeout)
@@ -3536,6 +3576,8 @@ def run_verification(args, steps=None):
               "dumps": dump_inventory(folder, previous_dumps, inputs["tree"]) if dumping else {},
               "gate": args.actor != "visual", "gates": gates, "passed": True, "known_failures": known,
               "at": time.time()}
+    if proof:
+        record["gate_cases"] = proof
     if dumping:
         # The measured findings are facts of this candidate's screens: the visual validator judges them.
         record["findings"] = findings
@@ -3554,6 +3596,9 @@ def verification_status(ident, actor, partial=False):
     record = json.loads(text)
     expected = {**inputs, "actor": actor, "passed": True, "gate": actor != "visual",
                 "results": {name: 0 for name, _ in commands}}
+    if any(isinstance(command, list) and (record.get("gate_cases") or {}).get(name, {}).get("tests") != command
+           for name, command in commands):
+        return record, ["Missing gate case evidence. Run verify-handoff again with the updated plan."]
     stale = [key for key, value in expected.items() if record.get(key) != value]
     recorded = record.get("dumps") or {}
     legacy = any(isinstance(item, str) for item in recorded.values())
@@ -4015,7 +4060,7 @@ def cli():
 
     command = commands.add_parser("check-visual")
     command.add_argument("id")
-    command.add_argument("--stage", choices=("design", "implementation"), required=True)
+    command.add_argument("--stage", choices=("design", "precheck", "implementation"), required=True)
     command.set_defaults(run=check_visual)
 
     command = commands.add_parser("captures")

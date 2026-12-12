@@ -346,6 +346,10 @@ class WorkflowTest(unittest.TestCase):
                 (shots / f"{i}-{size}.json").write_text(json.dumps(item), encoding="utf-8")
         review = ("check-visual", "example", "--stage", "implementation")
         results = self.run_cli(*review)
+        measured = self.run_cli("check-visual", "example", "--stage", "precheck")
+        self.assertEqual(measured["findings"], results["findings"])
+        self.assertIsNone(measured["fingerprint"])
+        self.assertNotIn("screenshots", measured)
         self.assertEqual(sum("elements is empty" in finding for finding in results["findings"]), 54)
         self.assertIn("statistics/state0: no stress dump", results["findings"])
         good = dict(item, state="state0", size="default",
@@ -1122,12 +1126,12 @@ class WorkflowTest(unittest.TestCase):
         self.handoff_ready()
         tests = self.root / "tests/test_run.py"
         tests.parent.mkdir()
-        tests.write_text("def test_EX_001_runs():\n    pass\n\nclass RunSuite:\n    def test_again(self):\n        pass\n",
+        tests.write_text("def test_EX_001_runs():\n    assert False\n\nclass RunSuite:\n    def test_again(self):\n        pass\n",
                          encoding="utf-8")
         path = self.folder / "verification-plan.json"
         plan = json.loads(path.read_text(encoding="utf-8"))
         row = {"id": "EX-001-gate", "entry": "run", "data": "none", "expected": "runs", "environment": "any",
-               "mode": "gate", "tests": ["EX-001", "test_run", "RunSuite"]}
+               "mode": "gate", "tests": ["test_EX_001_runs"]}
         verify = ("verify-handoff", "example", "--actor", "validator")
         # A scenario naming tests nobody declares cannot pass; a malformed plan is input the CLI cannot read.
         path.write_text(json.dumps(dict(plan, scenarios=plan["scenarios"] + [dict(row, tests=["EX-404"])])),
@@ -1139,8 +1143,22 @@ class WorkflowTest(unittest.TestCase):
             path.write_text(json.dumps(dict(plan, scenarios=plan["scenarios"] + [broken])), encoding="utf-8")
             self.assertIn(message, self.run_cli(*verify, fails=True))
         path.write_text(json.dumps(dict(plan, scenarios=plan["scenarios"] + [row])), encoding="utf-8")
+        self.assertIn("no passing gate evidence", self.failed(*verify))
+        case = {"test": "test_EX_001_runs", "environment": "any", "status": "passed"}
+        for rows in ([dict(case, status="skipped")], [dict(case, environment="other")],
+                     [case, dict(case, status="failed")], [case]):
+            report = "\n".join(json.dumps(item) for item in rows)
+            (self.root / "init.sh").write_text(
+                f"""#!/bin/bash
+cat > "$PROJECT_WORKFLOW_GATE_REPORT" <<'CASES'
+{report}
+CASES
+""", encoding="utf-8")
+            if rows != [case]:
+                self.assertIn("no passing gate evidence", self.failed(*verify))
         result = self.run_cli(*verify)
         self.assertEqual(result["results"], {"EX-001-run": 0, "EX-001-gate": 0})
+        self.assertTrue(self.run_cli(*verify)["gates"]["standard"]["cached"])
 
     def handoff_ready(self):
         """A non-visual implemented feature with one passing scenario; returns the verify-handoff call."""
@@ -1186,6 +1204,16 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("exit 3", failed["cause"])
         self.assertFalse(marker.exists())
         self.assertEqual(self.run_cli("attempts", "example")[-1]["outcome"], "failed")
+
+    def test_repeated_returns_count_once_until_the_next_delivery(self):
+        self.handoff_ready()
+        data = {"findings": [{"id": "EXP-VAL-01", "evidence": "CSV vacío"}], "report": "Repair"}
+        self.assertEqual(self.submit("validator", "revise", {"findings": []})["repair_counts"], {})
+        first = self.submit("validator", "revise", data)
+        self.assertEqual(self.submit("validator", "revise", data)["repair_counts"], {"functional": 1})
+        self.assertEqual(self.ledger()["handoffs"][-1]["duplicate_of"], first["handoff_id"])
+        self.submit("implementer", "implemented", {"summary": "updated"})
+        self.assertEqual(self.submit("validator", "revise", data)["repair_counts"], {"functional": 2})
 
     def test_handoff_submit_records_what_the_role_gives_and_states_what_differs_from_the_contract(self):
         self.handoff_ready()
@@ -1389,6 +1417,19 @@ class WorkflowTest(unittest.TestCase):
         findings = self.run_cli("check-visual", "example", "--stage", "implementation")["findings"]
         # No fixed elements to miss or reorder: only what the dumps measure.
         self.assertEqual(findings, ["portal-reposo-stress.json: portal.salir leaves the screen (x 16, width 420 of 390)"])
+
+        precheck = ("check-visual", "example", "--stage", "precheck")
+        self.assertIsNone(self.run_cli(*precheck)["fingerprint"])
+        stress = self.folder / "screenshots/portal-reposo-stress.json"
+        stress.write_text(stress.read_text().replace("420", "358"))
+        self.assertIsNone(self.run_cli(*precheck)["fingerprint"])
+        for path in stress.parent.glob("*.json"):
+            path.with_suffix(".png").write_bytes(b"fixture")
+        fingerprint = self.run_cli(*precheck)["fingerprint"]
+        self.assertTrue(fingerprint)
+        self.assertEqual(self.run_cli(*precheck)["fingerprint"], fingerprint)
+        (self.folder / "screens.json").write_text("{}")
+        self.assertNotEqual(self.run_cli(*precheck)["fingerprint"], fingerprint)
 
     def test_an_adjustment_that_changes_no_requirement_checks_verifies_and_closes(self):
         self.handoff_ready()
