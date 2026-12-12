@@ -40,7 +40,7 @@ The autonomy modes come from the manifest and are fixed per feature at launch. T
 ## Hard Rules
 
 - Work on one feature per orchestrator, one role at a time. Independent features can run in separate worktrees on the feature board.
-- Fit the roles to the feature with the **Depth** rule of [orchestrator.md](references/orchestrator.md): a small change can skip the prototype and the visual round, and a role whose artifact already exists and is current need not run again. Record the depth with `decide --kind depth`.
+- Fit the roles to the risk of the change with the **Depth** rule of [orchestrator.md](references/orchestrator.md): an adjustment that changes no requirement (a color, copy, a style) goes planner → implementer → the one validator it concerns, with no prototype; a restyle never needs a prototype; a role whose artifact already exists and is current need not run again. Record the depth with `decide --kind depth`.
 - Do not do a role's work in the main agent. Delegate every role to its subagent and do not read application code or run builds in the orchestrator, so its context stays small. The validator owns verification.
 - `implemented` is not accepted: it means the implementation is ready for independent validation. A close usually rests on validator `accept`, for a visual feature a visual review, and explicit user approval of the reviewed implementation; the CLI reports what is missing and the call is yours with the user.
 - `revise` or `polish` → send the repair brief back to `implementer`, then validate again: the validator, and for a visual feature the visual validator after its accept.

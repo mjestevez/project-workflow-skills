@@ -95,6 +95,8 @@ Non-blocking unknowns go to the "Open Questions" section instead of a question.
 
 ### 4. Write The Delta And Acceptance Criteria
 
+An adjustment (the orchestrator's depth, or a change that alters no requirement: a color, a style, copy, an icon, a configuration value) has no requirement changes: write the client summary, a `## Delta` that says so in one line, the `## Visual states` it shows on when it is visible, and a plan of a few lines with the files and how to reach the screens; no prototype and no `verification-plan.json`. Do it in one launch.
+
 Fill `docs/features/<id>/feature.md` using `references/feature-templates.md`. Keep the summary, motivation and agreed scope written by `feature-propose`; adjust the first two only if they were wrong. The agreed scope is the contract the user approved: the delta covers every bullet of it, what it leaves out goes to the non-goals, and changing it is a user decision, so ask instead of widening or narrowing it. The prototyper draws from the same scope and this delta after you. Use the "Impact On Specs" section as the starting point and replace it with the delta.
 
 The delta is grouped by spec file and, inside each, by operation:

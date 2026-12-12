@@ -327,7 +327,8 @@ def parse_delta(text):
         require(changes, f"No operations in {name}")
         require(not prefix or all(operation == "added" for operation, _ in changes.values()),
                 f"New spec only accepts Added requirements: {name}")
-    require(areas, "No spec operations in Delta")
+    # A delta with no spec operations is an adjustment that changes no requirement (style, copy, configuration):
+    # closing it leaves the specs as they are.
     return areas
 
 
@@ -790,14 +791,22 @@ def dump_findings(dump, name):
 
 
 def check_dumps(folder, review):
-    """Compare every frame and size with its prototype inventory."""
-    frames, copies = prototype_inventory(folder)
+    """Compare every frame and size with its prototype inventory. An adjustment has no prototype: its frames are the
+    delta's `## Visual states` (any frame the dumps show when it lists none), with no fixed elements to compare, so
+    only the geometry is measured."""
+    if (folder / "prototype/prototype.html").is_file():
+        frames, copies, any_frame = *prototype_inventory(folder), False
+    else:
+        states = visual_states(folder) or []
+        frames, copies, any_frame = {state: [] for state in states}, {}, not states
     dumps, findings = {}, []
     number = lambda value: type(value) in (int, float) and math.isfinite(value)
     for path in sorted(review.glob("*.json")) if review.is_dir() else []:
         try:
             dump = json.loads(read_text(path))
             key = (f"{dump['screen']}/{dump['state']}", dump["size"])
+            if any_frame:
+                frames.setdefault(key[0], [])
             require(key[0] in frames and isinstance(key[1], str) and re.fullmatch(r"[a-z][a-z0-9-]*", key[1]),
                     f"unexpected frame or size {key}")
             # Elements the layout hides at this size have no box: they are not on screen.
@@ -3083,11 +3092,11 @@ def gate(args):
 
 def verification_plan(folder, entry):
     source = folder / "verification-plan.json"
-    text = read_text(safe_path(source))
-    require(text, f"Missing {source}")
+    # An adjustment with no risk to run (style, copy) may have no plan or an empty one: the gate is its evidence.
+    text = read_text(safe_path(source)) or '{"scenarios": []}'
     plan = json.loads(text)
-    require(isinstance(plan, dict) and isinstance(plan.get("scenarios"), list) and plan["scenarios"],
-            f"{source}: provide the executable risk scenarios")
+    require(isinstance(plan, dict) and isinstance(plan.get("scenarios"), list),
+            f"{source}: scenarios must be a list")
     seen, declared = set(), None
     for row in plan["scenarios"]:
         # A manual scenario (`mode: manual`) has no command: the user checks it in the final review, or it is

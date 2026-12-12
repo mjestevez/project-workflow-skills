@@ -1378,6 +1378,38 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("longer --timeout", result["details"])
         self.assertEqual(self.run_cli("gate", "example", "--status")["outcome"], "not-run")
 
+    def test_an_adjustment_without_prototype_measures_only_the_geometry_of_its_dumps(self):
+        (self.folder / "feature.md").write_text("# Example\n\n## Visual states\n\n- `portal/reposo`\n",
+                                                encoding="utf-8")
+        (self.folder / "screenshots").mkdir()
+        for size, frame in (("default", [16, 60, 358, 40]), ("stress", [16, 60, 420, 40])):
+            (self.folder / f"screenshots/portal-reposo-{size}.json").write_text(json.dumps(
+                {"screen": "portal", "state": "reposo", "size": size, "viewport": {"width": 390, "height": 844},
+                 "elements": [{"id": "portal.salir", "frame": frame}]}), encoding="utf-8")
+        findings = self.run_cli("check-visual", "example", "--stage", "implementation")["findings"]
+        # No fixed elements to miss or reorder: only what the dumps measure.
+        self.assertEqual(findings, ["portal-reposo-stress.json: portal.salir leaves the screen (x 16, width 420 of 390)"])
+
+    def test_an_adjustment_that_changes_no_requirement_checks_verifies_and_closes(self):
+        self.handoff_ready()
+        (self.folder / "feature.md").write_text(
+            "# Example\n\n## Client Summary\n\n- El botón es rojo.\n\n## Delta\n\nNo requirement changes: a "
+            "presentation adjustment.\n", encoding="utf-8")
+        (self.folder / "verification-plan.json").unlink()
+        self.assertEqual(self.run_cli("check-delta", "example")["specs"], {})
+        self.run_cli("revision", "example", "--confirm", self.run_cli("revision", "example")["revision"])
+        self.assertTrue(self.run_cli("verify-handoff", "example", "--actor", "validator")["passed"])
+        self.submit("validator", "accept", {"criteria": [], "report": "ok"})
+        outside = tempfile.TemporaryDirectory()
+        self.addCleanup(outside.cleanup)
+        source = Path(outside.name) / "close.json"
+        source.write_text(json.dumps({"validation": (self.folder / "validation.md").read_text(encoding="utf-8")}))
+        self.commit("Implementation")
+        revision = self.run_cli("check-delta", "example")["revision"]
+        applied = self.run_cli("close", "example", "--approved-revision", revision, "--input", str(source), "--apply",
+                               "--board-approved")
+        self.assertEqual((applied["closed"], applied["specs"]), ("example", []))
+
     def test_manual_scenarios_and_deferred_items_close_into_the_pending_doc(self):
         self.handoff_ready()
         plan = json.loads((self.folder / "verification-plan.json").read_text(encoding="utf-8"))

@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.31.0
+
+- Released: 2026-12-12
+- Changes: the depth of the flow follows the risk of the change. An adjustment that changes no requirement (a color, a style, copy, an icon, a configuration value) goes planner (one launch) → implementer → the one validator it concerns, with no prototype and no `verification-plan.json`; `check-delta` accepts a delta with no spec operations and its close leaves the specs as they are, and `check-visual` measures an adjustment's dumps without a prototype (only their geometry). A restyle never needs a prototype. The prototype fixes, with `data-id`, only what the feature adds, changes or moves. The screen dump command is the same for every feature: a feature's frames, steps and sizes go in data in its folder (such as `screens.json`).
+- Automatic: none
+- Steps: a project whose screen dump command lists features or frames in its code moves them to each feature's data the next time the visual validator runs it.
+- Ask: none
+
 ## 0.30.1
 
 - Released: 2026-12-12
