@@ -581,6 +581,7 @@
       "skill": "feature-implementer",
       "label": "Implementador",
       "avatar": "developer",
+      "repair_avatar": "mechanic",
       "deny_read": [
         "*.png",
         "*.jpg",
