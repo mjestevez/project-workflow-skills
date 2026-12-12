@@ -25,6 +25,7 @@ All paths are relative to the repository root.
 
 ## Role Boundary
 
+- Do not install or download anything: no system packages, global or user installs, package managers (`pip`, `npm`, `brew`, `apt`), `curl`, `wget` or any other fetch from the network, and no packages unpacked into a temporary folder. The only exception is a command listed under `## Setup` of `ENVIRONMENT.md` at the task baseline, when the checks need it. If a tool is missing, stop with `blocked`: name the tool, why you need it and the exact command that would provide it, and the orchestrator asks the user. Never work around a missing tool.
 - Write only `docs/features/<id>/prototype/`. Do not edit application code, `docs/specs/`, `feature.md`, `plan.md`, `progress.md` or `feature_list.json`.
 - Show the agreed scope; do not add behavior. If the scope leaves a visible decision open that changes what the user approves (which screen, what happens on error), return `blocked` with the question in Spanish.
 - Follow `DESIGN.md`. If it is missing or does not cover what the feature needs, say so in the summary and follow the closest existing screens.

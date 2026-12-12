@@ -2737,8 +2737,23 @@ def static_checks():
 
 
 def setup_commands():
-    """ENVIRONMENT.md's `## Setup`: project-local installs (dependencies, browsers) agents may run without asking."""
-    return section_commands(SETUP_SECTIONS)
+    """ENVIRONMENT.md's `## Setup` as the task baseline had it: the project-local installs (dependencies, browsers)
+    agents may run without asking. A line added during the feature is not among them: it needs the user's
+    permission, and setup_added lists it."""
+    base = map_base()
+    if not base:
+        return section_commands(SETUP_SECTIONS)
+    try:
+        text = git("show", f"{base}:{ENVIRONMENT.as_posix()}")
+    except subprocess.CalledProcessError:
+        text = ""
+    return section_commands(SETUP_SECTIONS, text)
+
+
+def setup_added():
+    """The `## Setup` commands added since the task baseline, which no one has allowed yet."""
+    listed = setup_commands()
+    return [command for command in section_commands(SETUP_SECTIONS) if command not in listed]
 
 
 def shared_devices():
@@ -2801,8 +2816,8 @@ def exclusive_run(what, wait):
                 handle.close()
 
 
-def section_commands(names):
-    text = read_text(safe_path(ENVIRONMENT)) or ""
+def section_commands(names, text=None):
+    text = (read_text(safe_path(ENVIRONMENT)) or "") if text is None else text
     for title, _, body, end in sections(text, 2):
         if title.casefold() in names:
             return [code[0] for item in re.findall(r"^[-*]\s+(.+)$", text[body:end], re.M)
@@ -2985,7 +3000,8 @@ def gate(args):
             + ", ".join(invalid) if invalid else "",
             "Bash no ejecuta lo que necesita el gate: " + "; ".join(probe) if probe else "") if part)
         return {"passed": not missing and not down and not invalid and not probe, "environment": host,
-                "details": details, "probe": probe, "setup": setup_commands()}
+                "details": details, "probe": probe, "setup": setup_commands(),
+                "setup_added": setup_added()}
     tree = code_tree()
     checks = static_checks() if args.static else None
     if args.static and not checks:
@@ -3277,12 +3293,23 @@ def decide(args):
                  "choice": " ".join(args.choice.split()), "evidence": " ".join((args.evidence or "").split()),
                  "approval": " ".join((args.approval or "").split()),
                  "previous": previous[-1].get("seal") if previous else None}
+        if args.kind == "install":
+            # Who allowed it, as a fact: the user's answer, or a Setup command the task baseline already listed.
+            text = " ".join(f"{args.choice} {args.evidence or ''}".split())
+            listed = any(" ".join(command.split()) in text for command in setup_commands())
+            event["authorized"] = "user" if event["approval"] else "setup" if listed else None
         event["seal"] = handoff_seal(event)
         output.write((json.dumps(event, ensure_ascii=False) + "\n").encode())
         output.flush()
         os.fsync(output.fileno())
         unlock_file(output)
-    return {"recorded": len(previous) + 1, "seal": event["seal"]}
+    result = {"recorded": len(previous) + 1, "seal": event["seal"]}
+    if args.kind == "install":
+        result["authorized"] = event["authorized"]
+        if not event["authorized"]:
+            result["problems"] = ["An install with neither the user's approval (--approval) nor a `## Setup` command "
+                                  "the task baseline listed: the user did not allow it"]
+    return result
 
 
 def stage_plan(args):
@@ -3356,7 +3383,7 @@ def brief(args):
                       for item in read_decisions(args.id)[-10:]],
         "attempts": attempts(args.id)[-4:],
         "unexplained_failures": unexplained_failures(args.id),
-        "known_failures": known, "manual": manual_scenarios(args.id), "closing": closing, "setup": setup_commands(),
+        "known_failures": known, "manual": manual_scenarios(args.id), "closing": closing, "setup": setup_commands(), "setup_added": setup_added(),
         "progress": last_progress_entry(folder),
     }
 

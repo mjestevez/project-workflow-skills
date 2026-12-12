@@ -78,7 +78,7 @@ Classify before reacting. Record every recovery with `decide`.
 
 | Situation | Response |
 |---|---|
-| A required tool or browser is missing, and `brief`/`gate --preflight` list a `## Setup` command for it | Run that Setup command, record `decide --kind install`, relaunch the role that stopped |
+| A required tool or browser is missing, and `ENVIRONMENT.md` listed a `## Setup` command for it at the task baseline | Run that Setup command, record `decide --kind install`, relaunch the role that stopped. Any other install or download, a Setup line a role added during the feature included, needs the user's permission first: ask with the exact command, then record it with `decide --kind install --approval "<their answer>"` |
 | A tool or service is missing and no Setup command provides it | `ask_user` with the exact system command (`command`) and its source; run it only after the user approves that literal command |
 | A declared service or the integration backend is down (on the board, event `environment` with the blocker and the tail of start.log) | `integration-ensure` (it starts and probes it); if it fails, read the cause and `log_tail`, retry once with the cause fixed, otherwise ask the user with what you saw |
 | A command or role failed on something transient (network, a lock, a timeout) | Retry once; a `timeout` outcome reruns with a longer `--timeout`; the same failure twice is not transient |
@@ -95,9 +95,9 @@ Classify before reacting. Record every recovery with `decide`.
 
 ## Autonomy
 
-Decide alone, recording the decision: retries, Setup installs, baseline-explained failures, starting declared services, excluding unrelated untracked files, delta amendments that keep the behavior, sending repairs, the depth of the flow, and reusing evidence the Evidence reuse rule allows.
+Decide alone, recording the decision: retries, the Setup commands listed at the task baseline, baseline-explained failures, starting declared services, excluding unrelated untracked files, delta amendments that keep the behavior, sending repairs, the depth of the flow, and reusing evidence the Evidence reuse rule allows.
 
-Always ask: system installs or downloads (`sudo`, package managers, global installs, anything outside the repository), a delta change that alters the behavior, another round past a limit or budget, deferring a verification, deleting files or branches, anything irreversible. The approval gates follow the autonomy mode fixed at launch: manual asks both, review only the final one, automatic none; deferring still asks in every mode.
+Always ask: any other install or download (`sudo`, package managers, global or user installs, `curl`/`wget`, packages unpacked into a temporary folder, a Setup line added during the feature), a delta change that alters the behavior, another round past a limit or budget, deferring a verification, deleting files or branches, anything irreversible. The approval gates follow the autonomy mode fixed at launch: manual asks both, review only the final one, automatic none; deferring still asks in every mode.
 
 Never: commit, push, rebase, merge, switch branches, edit `docs/specs/`, edit code or documents yourself, stop the integration backend, run a role's checks for it.
 

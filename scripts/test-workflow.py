@@ -1443,10 +1443,20 @@ class WorkflowTest(unittest.TestCase):
         second = self.run_cli("decide", "example", "--kind", "baseline", "--trigger", "test_old fails",
                               "--choice", "accepted as known failure")
         self.assertEqual((first["recorded"], second["recorded"]), (1, 2))
+        # Who allowed an install is a fact: a Setup command already listed, the user's answer, or no one.
+        self.assertEqual((first["authorized"], "problems" in first), ("setup", False))
+        unallowed = self.run_cli("decide", "example", "--kind", "install", "--trigger", "Playwright missing",
+                                 "--choice", "downloaded the wheels from PyPI into /tmp")
+        self.assertIsNone(unallowed["authorized"])
+        self.assertIn("did not allow it", unallowed["problems"][0])
+        allowed = self.run_cli("decide", "example", "--kind", "install", "--trigger", "Playwright missing",
+                               "--choice", "pip install --user playwright", "--approval", "Sí, instálalo")
+        self.assertEqual(allowed["authorized"], "user")
         rows = [json.loads(line) for line in (self.folder / "decisions.jsonl").read_text().splitlines()]
         self.assertEqual(rows[1]["previous"], rows[0]["seal"])
+        self.assertEqual([row.get("authorized") for row in rows], ["setup", None, None, "user"])
         brief = self.run_cli("brief", "example")
-        self.assertEqual([item["kind"] for item in brief["decisions"]], ["install", "baseline"])
+        self.assertEqual([item["kind"] for item in brief["decisions"]], ["install", "baseline", "install", "install"])
         self.assertEqual(brief["setup"], ["npx playwright install chromium"])
         self.assertEqual((brief["state"]["delta"], brief["state"]["plan"]), (False, False))
         self.assertNotIn("next", brief)

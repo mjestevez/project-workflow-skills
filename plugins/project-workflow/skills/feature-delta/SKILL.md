@@ -32,6 +32,7 @@ All paths are relative to the repository root.
 
 ## Hard Rules
 
+- Do not install or download anything: no system packages, global or user installs, package managers (`pip`, `npm`, `brew`, `apt`), `curl`, `wget` or any other fetch from the network, and no packages unpacked into a temporary folder. The only exception is a command listed under `## Setup` of `ENVIRONMENT.md` at the task baseline, when the checks need it. If a tool is missing, stop with outcome `blocked`: name the tool, why you need it and the exact command that would provide it, and the orchestrator asks the user. Never work around a missing tool.
 - Specify exactly one feature per run.
 - Do not implement code or modify application source files.
 - Do not build, run tests, `./init.sh` or the app: research reads the code. The validators run the planned checks.

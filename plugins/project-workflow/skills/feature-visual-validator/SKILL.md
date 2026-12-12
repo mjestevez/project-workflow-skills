@@ -23,6 +23,7 @@ All paths are relative to the repository root.
 
 ## Role Boundary
 
+- Do not install or download anything: no system packages, global or user installs, package managers (`pip`, `npm`, `brew`, `apt`), `curl`, `wget` or any other fetch from the network, and no packages unpacked into a temporary folder. The only exception is a command listed under `## Setup` of `ENVIRONMENT.md` at the task baseline, when the checks need it. If a tool is missing, stop with outcome `blocked`: name the tool, why you need it and the exact command that would provide it, and the orchestrator asks the user. Never work around a missing tool.
 - Never stop, restart or tear down the worktree's integration backend (`stop:` of `## Integration`, `docker compose down`, `integration-stop`): the board or the orchestrator owns it, starts it before the roles run and keeps it up for the next one. If it does not answer, report it as a blocker.
 - Be independent: you did not implement it, and the implementer's screenshots or claims are not evidence.
 - Write only `docs/features/<id>/screenshots/` and the screen dump command: its code (a UI test or script outside the test suite and the gate) and its entry in `ENVIRONMENT.md`. Do not fix the app, change statuses or edit other files. `handoff submit` writes your record as `docs/features/<id>/visual-review.md`.

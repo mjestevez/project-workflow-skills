@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 0.30.1
+
+- Released: 2026-12-12
+- Changes: no role installs or downloads anything (system packages, user installs, package managers, `curl`/`wget`, packages unpacked into a temporary folder) except a `## Setup` command `ENVIRONMENT.md` listed at the task baseline: a missing tool stops the role with `blocked` and the exact command, and the orchestrator asks the user. `brief` and `gate --preflight` give `setup` as the task baseline listed it and `setup_added` for lines added during the feature; `decide --kind install` records who allowed it in `authorized` (`user`, `setup` or `null`, with a problem).
+- Automatic: none
+- Steps: none
+- Ask: none
+
 ## 0.30.0
 
 - Released: 2026-12-12
