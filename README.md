@@ -2,9 +2,9 @@
 
 **Project Workflow** reúne ocho skills de Codex para descubrir un producto, preparar el repositorio y entregar features verificadas. Cada feature se especifica como un delta sobre las specs funcionales. Las specs se actualizan al cerrar la feature, cuando el comportamiento ya se ha implementado y validado. Consulta la versión del plugin en [el manifiesto](plugins/project-workflow/plugin.json).
 
-El [tablero web opcional de Feature Board](https://github.com/mjestevez/workflow-board) se instala por separado.
+El tablero web opcional se instala desde su propio marketplace. [Feature Board](https://github.com/mjestevez/project-workflow-board)
 
-El marketplace también incluye **Project Standards**, un plugin independiente con la skill `work-standards` para aplicar estándares de ingeniería y entrega Git. Su política de rama admite excepciones del proyecto, como la de este repositorio, que trabaja directamente en `main`. [Documentación de Project Standards](plugins/project-standards/README.md)
+La skill `work-standards` para aplicar estándares de ingeniería y entrega Git se instala desde su propio marketplace. [Project Standards](https://github.com/mjestevez/project-standards)
 
 ## Instalación personal en Codex
 
@@ -17,12 +17,6 @@ codex plugin add project-workflow@mjestevez-workflows
 
 Estos comandos registran el marketplace e instalan el plugin en la configuración del usuario. Comprueba el resultado con `codex plugin list` y abre un chat nuevo; si la aplicación no actualiza el catálogo, reiníciala. Los proyectos pueden tener ajustes propios que deshabiliten el plugin.
 
-Para instalar Project Standards por separado desde el marketplace registrado:
-
-```powershell
-codex plugin add project-standards@mjestevez-workflows
-```
-
 ## Instalación en Claude Code
 
 ### Desde el marketplace
@@ -30,12 +24,6 @@ codex plugin add project-standards@mjestevez-workflows
 ```bash
 claude plugin marketplace add mjestevez/project-workflow-skills
 claude plugin install project-workflow@mjestevez-workflows
-```
-
-Para instalar Project Standards de forma opcional:
-
-```bash
-claude plugin install project-standards@mjestevez-workflows
 ```
 
 Comprueba la instalación con `claude plugin list`. En una sesión de Claude Code, ejecuta `/reload-plugins` o abre una nueva y usa, por ejemplo, `/project-workflow:build-brief` o `/project-workflow:feature-flow exportar-informes`. [Documentación de marketplaces de Claude Code](https://code.claude.com/docs/en/plugin-marketplaces)
@@ -56,13 +44,12 @@ Añade las rutas absolutas de las carpetas `skills/` a tu configuración global 
 {
   "$schema": "https://opencode.ai/config.json",
   "skills": [
-    "/ruta/project-workflow-skills/plugins/project-workflow/skills",
-    "/ruta/project-workflow-skills/plugins/project-standards/skills"
+    "/ruta/project-workflow-skills/plugins/project-workflow/skills"
   ]
 }
 ```
 
-En Windows puedes usar rutas como `C:/repos/project-workflow-skills/plugins/project-workflow/skills`. Ejecuta `opencode api skill.list` para comprobar el descubrimiento y prueba `@work-standards` o `@build-brief` en una sesión. Actualiza el clon con `git pull --ff-only`.
+En Windows puedes usar rutas como `C:/repos/project-workflow-skills/plugins/project-workflow/skills`. Ejecuta `opencode api skill.list` para comprobar el descubrimiento y prueba `@build-brief` en una sesión. Actualiza el clon con `git pull --ff-only`.
 
 Si dispones de un servidor HTTPS accesible desde OpenCode, puedes servir cada carpeta `skills/` completa y usar su URL en el mismo campo. Los catálogos incluyen un `index.json` y mantienen juntos los scripts, las referencias y las skills que comparten rutas relativas. El acceso anónimo al contenido de este repositorio en GitHub no está disponible. [Documentación de skills de OpenCode](https://opencode.ai/docs/skills/)
 
@@ -166,7 +153,7 @@ El parser usa los encabezados estructurales en inglés de las plantillas, como `
 
 ### Tablero de features
 
-Con [Feature Board](https://github.com/mjestevez/workflow-board) instalado, usa `feature-flow` y elige el modo interactivo. El tablero ejecuta el flujo que declara [el manifiesto de la skill](plugins/project-workflow/skills/feature-flow/references/workflow-manifest.md).
+Con [Feature Board](https://github.com/mjestevez/project-workflow-board) instalado, usa `feature-flow` y elige el modo interactivo. El tablero ejecuta el flujo que declara [el manifiesto de la skill](plugins/project-workflow/skills/feature-flow/references/workflow-manifest.md).
 
 ## Desarrollo y comprobación
 

@@ -1,9 +1,0 @@
-{
-  "name": "project-standards",
-  "version": "0.2.2",
-  "description": "Personal standards for autonomous implementation, valuable tests, simple code and Git delivery across project tasks.",
-  "author": {
-    "name": "mjestevez"
-  },
-  "repository": "https://github.com/mjestevez/project-workflow-skills"
-}
