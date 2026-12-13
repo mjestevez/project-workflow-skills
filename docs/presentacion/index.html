@@ -98,6 +98,38 @@ main{grid-row:3}footer{grid-row:4}
 .crew{display:flex;align-items:center;justify-content:center;margin-bottom:4vh}
 .crew canvas{width:min(14vw,11vh);filter:drop-shadow(0 0 16px #ab91ff55)}
 .crew i{width:min(7vw,10vh);height:2px;background:linear-gradient(90deg,var(--cyan),var(--pink));box-shadow:0 0 10px #2ef2ff77}
+#path{grid-template-columns:repeat(9,1fr)}
+#path:before{left:5.5556%;right:5.5556%}
+.example{grid-template-columns:43% 55%;gap:2%}
+.example .kicker{letter-spacing:.045em;font-size:clamp(12px,1vw,20px)}
+.example h2{font-size:min(4.6vw,8vh)}
+.example p{font-size:clamp(17px,min(1.8vw,3.3vh),38px)}
+.editor{display:block;padding:0;overflow:hidden;border:1px solid #52527b;background:#0c0d1bf5;border-radius:16px;box-shadow:0 20px 70px #08001288;font:500 min(1.53vw,2.7vh) / 1.56 var(--mono)}
+.editor figcaption,.editorFoot{background:#1b1b32;padding:.8em 1.3em;font-size:.81em;color:#dce5ff;overflow-wrap:anywhere}
+.editor figcaption:before{content:'●';color:var(--cyan);margin-right:.9em}
+.source{padding:1em 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.source>div{padding:0 .7em 0 3.2em;position:relative}
+.source>div:before{content:attr(data-line);position:absolute;left:.9em;color:#8586aa}
+.source .heading{color:var(--cyan)}
+.source .added,.source b{color:var(--mint)}
+.source .changed{color:var(--pink)}
+.source span{display:block}
+.source .previous{position:absolute;color:#e3def9}
+.editorFoot{color:var(--purple)}
+.editor button{width:100%;height:auto;aspect-ratio:auto;font:inherit;padding:.45em}
+.editorFoot button{color:var(--cyan);border:none;background:none;padding:0}
+.login{padding:1em 12%;display:grid;gap:.55em;text-align:center;font-family:system-ui}
+.login b{font-size:1.28em}
+.login span{background:#191a30;border-radius:8px;padding:.45em .8em;color:#bbbbd4;text-align:left}
+.login .google{background:white;color:#101124;font-weight:650}
+.login .google:hover,.login .google:focus-visible{color:#121528;background:var(--cyan)}
+.login div{font-size:.84em;color:var(--mint)}
+@media(max-aspect-ratio:1/1){
+ .example{grid-template-columns:1fr;gap:3vh}
+ .example h2{font-size:8vw}
+ .editor{font-size:clamp(12px,3.3vw,20px)}
+ #path{--size:min(8.7vw,54px)}
+}
 </style>
 <div id="deck">
 <header>
@@ -136,10 +168,10 @@ const slides = [
  [['Antes de registrarla','Busca duplicados, analiza el impacto y comprueba dependencias. Puede dividir una propuesta grande.'],['Con mi confirmación','Decidimos si cambia la interfaz y la registramos como borrador en el índice.']],null,'owner','Propuesta'],
  ['feature-flow','Orquestación','feature-flow','Coordina los agentes desde la planificación hasta el cierre. Puedo pedirle que complete una feature o que retome una a medias.',
  [['¿Por dónde sigue?','Lee el índice, las dependencias y el progreso guardado antes de delegar.'],['¿Cuándo intervengo?','Reviso el plan antes de programar y el resultado antes del cierre.']],null,'conductor','Coordinar'],
- ['feature-delta','Planificación · specified','feature-delta','Describe la diferencia entre el producto actual y el comportamiento que queremos conseguir.',
- [['Qué cambia','Identifica requisitos nuevos, modificados o eliminados y prepara un resumen y un plan.'],['Qué se mantiene','Las especificaciones vigentes se actualizan al cerrar la feature. El delta se revisa antes de implementar.']],null,'planner','Delta'],
+ ['feature-delta','Planificación · Requisitos','feature-delta','Describe la diferencia entre el producto actual y el comportamiento que queremos conseguir.',
+ [['Qué cambia','Identifica requisitos nuevos, modificados o eliminados y prepara el resumen para el cliente.'],['Qué se mantiene','Las especificaciones vigentes se actualizan al cerrar la feature. El delta se revisa antes de implementar.']],null,'planner','Delta'],
  ['feature-prototyper','Diseño · Solo si hay interfaz','feature-prototyper','Prepara una vista previa del cambio antes de escribir el código de la funcionalidad.',
- [['Reutilizar primero','Consulta la interfaz y el inventario de componentes. Distingue lo que reutiliza de lo que propone crear.'],['Primera aprobación','Reviso el prototipo junto al delta, el resumen y el plan. Si pido cambios, se ajustan antes de continuar.']],null,'designer','Prototipo'],
+ [['Reutilizar primero','Consulta la interfaz y el inventario de componentes. Distingue lo que reutiliza de lo que propone crear.'],['Siguiente paso','El Planner usa el prototipo para completar el plan técnico. Después reviso la propuesta completa.']],null,'designer','Prototipo'],
  ['feature-implementer','Desarrollo','feature-implementer','Implementa el plan aprobado y deja pruebas de lo que ha comprobado para que otro agente pueda revisarlo.',
  [['in_progress','Programa el cambio, ejecuta las comprobaciones y documenta cualquier desviación del plan.'],['implemented','Entrega el código y los resultados. La validación independiente sigue pendiente.']],null,'developer','Implementar'],
  ['feature-validator','Revisión independiente','feature-validator','Un agente distinto contrasta el código y las pruebas con el delta y las especificaciones del proyecto.',
@@ -272,9 +304,125 @@ setInterval(()=>{
  }
 },380);
 
+// Extractos didácticos. El índice y el flujo se generan a partir de las mismas diapositivas.
+const folder='docs/features/login-google/';
+const spec='docs/specs/auth.md';
+const examples=[
+ {after:'spec-baseline',name:'Spec inicial',title:'El acceso <em>actual</em>',
+  text:'La aplicación ya permite entrar con correo y contraseña. Queremos añadir Google sin perder ese acceso.',
+  file:spec,lines:['# Autenticación','## Requirements','### AUTH-001 — Métodos de acceso','Se ofrece solo correo y contraseña.','### AUTH-002 — Cerrar sesión','Al salir, se vuelve al formulario.']},
+ {after:'feature-propose',name:'Registro en el índice',title:'Una nueva <em>propuesta</em>',
+  text:'Registramos el cambio como borrador. Marcamos <code>visual</code> porque habrá un botón nuevo en la pantalla de acceso.',
+  file:'docs/features/feature_list.json',lines:['{','  "id": "login-google",','  "status": "draft",','  "visual": true','}']},
+ {after:'feature-delta',name:'Delta de acceso',title:'¿Qué <em>cambia?</em>',
+  text:'Ampliamos los métodos de acceso y añadimos una regla para Google. El cierre de sesión queda intacto.',
+  file:folder+'feature.md',lines:['## Delta','### `docs/specs/auth.md`','#### Added','##### AUTH-003 — Acceso con Google','Si cancelo, sigo sin sesión.','#### Modified','##### AUTH-001 — Métodos de acceso','Puedo elegir correo o Google.']},
+ {after:'feature-prototyper',name:'Prototipo de acceso',title:'Dos formas <em>de entrar</em>',
+  text:'El formulario sigue en su sitio. Prueba el botón de Google y cancela para comprobar el nuevo requisito.',
+  file:folder+'prototype/prototype.html',demo:true},
+ {after:'feature-prototyper',name:'Plan técnico',owner:'feature-delta',node:'Plan',title:'Vuelve el <em>Planner</em>',
+  text:'Con el prototipo delante, el mismo rol concreta cómo construir y probar el cambio. Ahora reviso y apruebo el conjunto.',
+  file:folder+'plan.md',lines:['# Plan — Acceso con Google','## Technical Approach','Reutilizar el formulario de acceso.','Gestionar la vuelta desde Google.','## Expected File Changes','- LoginView y AuthService','## Verification Plan','Probar ambos accesos y cancelar.']},
+ {after:'feature-implementer',name:'Evidencias',title:'¿Qué se ha <em>probado?</em>',
+  text:'El implementador registra las comprobaciones y sus resultados. El siguiente agente puede repetirlas.',
+  file:folder+'progress.md',lines:['# Comprobaciones','- [x] Botón y retorno de Google','- [x] Acceso con contraseña','- [x] Cancelación sin sesión','## Evidencia','login.test · 3 pruebas superadas']},
+ {after:'feature-validator',name:'Veredicto',title:'Una segunda <em>mirada</em>',
+  text:'El revisor reproduce los casos y comprueba que el acceso anterior sigue funcionando. Aún falta validar la interfaz.',
+  file:folder+'validation.md',lines:['# Revisión independiente','AUTH-001 · Ambos métodos visibles','AUTH-002 · Cierre sin regresiones','AUTH-003 · Cancelar no abre sesión','## Veredicto','accept']},
+ {after:'Cierre',name:'Spec actualizada',title:'El delta pasa <em>a la spec</em>',
+  text:'Tras la aprobación final, AUTH-001 cambia, AUTH-003 se incorpora y AUTH-002 permanece igual. Esta es la base de la próxima feature.',
+  file:spec,merge:true,lines:['# Autenticación','## Requirements','### AUTH-001 — Métodos de acceso','Se ofrece solo correo y contraseña.','### AUTH-002 — Cerrar sesión','Al salir, se vuelve al formulario.','### AUTH-003 — Acceso con Google','Si cancelo, sigo sin sesión.']}
+];
+const original=slides.splice(0);
+for(const slide of original){
+ slides.push(slide);
+ for(const ex of examples.filter(e=>e.after===slide[0])){
+  const owner=ex.owner||ex.after;
+  const source=original.find(s=>s[0]===owner);
+  slides.push([ex.name,'Ejemplo · '+owner,ex.title,ex.text,null,null,source[6],ex.node||source[7],ex]);
+ }
+}
+function nodeIndex(i){
+ const ex=slides[i][8];
+ return ex&&!ex.node?slides.findIndex(s=>s[0]===ex.after):i;
+}
+function renderExample(article,ex){
+ article.className='example';
+ const panel=article.querySelector('figure');
+ panel.className='editor';
+ panel.innerHTML='<figcaption>'+ex.file+'</figcaption>';
+ if(ex.demo){
+  const view=document.createElement('div');
+  view.className='login';
+  panel.append(view);
+  function show(state){
+   const choosing=state==='choose';
+   view.innerHTML=choosing?
+    '<b>Elige una cuenta</b><button data-go="ok">Cuenta de ejemplo</button><button data-go="cancel">Cancelar</button>':
+    state==='ok'?'<b>Sesión iniciada</b><button data-go="start">Cerrar sesión</button>':
+    '<b>Iniciar sesión</b><span>Correo electrónico</span><span>Contraseña</span><button data-go="ok">Entrar con contraseña</button><button class="google" data-go="choose">Continuar con Google</button>';
+   const hint=document.createElement('div');
+   hint.textContent=state==='cancel'?'AUTH-003 ✓ Cancelado · Sin sesión':'Simulación local · Sin datos reales';
+   view.append(hint);
+   if(state!=='start')view.querySelector('button').focus({preventScroll:true});
+  }
+  view.onclick=e=>{if(e.target.dataset.go)show(e.target.dataset.go)};
+  show('start');
+  return;
+ }
+ const code=document.createElement('div');
+ code.className='source';
+ panel.append(code);
+ ex.lines.forEach((s,i)=>{
+  const line=document.createElement('div');
+  line.dataset.line=pad(i+1);
+  line.textContent=s;
+  if(s.startsWith('#'))line.className='heading';
+  if(s.includes('Added')||s.includes('[x]')||s==='accept')line.className='added';
+  if(s.includes('Modified'))line.className='changed';
+  if(s.includes('": ')){
+   const [key,value]=s.split(': ');
+   line.textContent=key+': ';
+   const val=document.createElement('b');
+   val.textContent=value;
+   line.append(val);
+  }
+  code.append(line);
+ });
+ const footer=document.createElement('div');
+ footer.className='editorFoot';
+ footer.textContent='Extracto de ejemplo';
+ panel.append(footer);
+ if(ex.merge){
+  const target=code.children[3];
+  const before=target.textContent;
+  const replay=document.createElement('button');
+  replay.textContent='↻  Repetir integración';
+  footer.replaceChildren(replay);
+  function merge(){
+   code.getAnimations({subtree:true}).forEach(a=>a.cancel());
+   target.textContent='Puedo elegir correo o Google.';
+   target.className='changed';
+   for(const line of [...code.children].slice(6))line.className='added';
+   if(reduced.matches)return;
+   const previous=document.createElement('span');
+   previous.textContent=before;
+   previous.className='previous';
+   target.replaceChildren(previous,document.createElement('span'));
+   target.lastChild.textContent='Puedo elegir correo o Google.';
+   previous.animate([{opacity:1},{opacity:0,transform:'translateX(-20px)'}],{delay:1600,duration:450,fill:'forwards'});
+   for(const [i,line] of [target.lastChild,code.children[6],code.children[7]].entries()){
+    line.animate([{opacity:0,transform:'translateX(60px)'},{opacity:1,transform:'none'}],{delay:2000+650*i,duration:600,fill:'backwards'});
+   }
+  }
+  replay.onclick=merge;
+  merge();
+ }
+}
+
 const track=$('#path');
 slides.forEach((slide,i)=>{
- if(!slide[7])return;
+ if(!slide[7]||nodeIndex(i)!==i)return;
  const b=document.createElement('button');
  b.dataset.slide=i;
  b.title=slide[0];
@@ -288,6 +436,7 @@ slides.forEach((slide,i)=>{
  track.append(b);
 });
 function fold(article,n,enter){
+ n=nodeIndex(n);
  const orb=track.querySelector('[data-slide="'+n+'"] .orb').getBoundingClientRect();
  const box=article.getBoundingClientRect();
  const x=orb.x+orb.width/2-box.x-box.width/2;
@@ -312,7 +461,7 @@ function go(n){
  const fromNode=slides[index]?.[7];
  track.hidden=!node;
  if(node){
-  const pos=[...track.children].findIndex(b=>+b.dataset.slide===n);
+  const pos=[...track.children].findIndex(b=>+b.dataset.slide===nodeIndex(n));
   track.style.setProperty('--progress',100*pos/(track.children.length-1)+'%');
  }
  main.querySelectorAll('[aria-hidden="true"]:is(article)').forEach(el=>el.remove());
@@ -329,7 +478,8 @@ function go(n){
  if(n===0)article.className='cover';
  const heading=n?'h2':'h1';
  article.innerHTML=`<section><div class="kicker">${section}</div><${heading}>${title}</${heading}><p>${body}</p>${note?'<small>'+note+'</small>':''}</section><figure class="${items?'':'art'}">${items?items.map(([a,b],j)=>`<div class="row" style="--tone:${colors[j]}"><code>${a}</code><div>${b}</div></div>`).join(''):artwork(n>0)}</figure>`;
- if(Array.isArray(role)){
+ if(slides[n][8])renderExample(article,slides[n][8]);
+ else if(Array.isArray(role)){
   article.className='chapter';
   article.querySelector('figure').remove();
   article.querySelector('h2').innerHTML='<em>'+title+'</em>';
@@ -358,8 +508,9 @@ function go(n){
  $('#prev').disabled=n===0;
  $('#next').disabled=n===slides.length-1;
  document.querySelectorAll('[data-slide]').forEach(b=>{
-  b.classList.toggle('past',+b.dataset.slide<n);
-  if(+b.dataset.slide===n)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');
+  const active=b.parentElement===track?nodeIndex(n):n;
+  b.classList.toggle('past',+b.dataset.slide<active);
+  if(+b.dataset.slide===active)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');
  });
  document.title=name+' · Project Workflow';
  location.hash!==('#'+(n+1))&&history.replaceState(null,'','#'+(n+1));
