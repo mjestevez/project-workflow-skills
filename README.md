@@ -1,8 +1,10 @@
 # Project Workflow Skills
 
-**Project Workflow** reúne doce skills de Codex para descubrir un producto, preparar el repositorio y entregar features verificadas. Cada feature se especifica como un delta sobre las specs funcionales. Las specs se actualizan al cerrar la feature, cuando el comportamiento ya se ha implementado y validado. Consulta la versión del plugin en [el manifiesto](plugins/project-workflow/plugin.json).
+**Project Workflow 1.0.0** reúne doce skills para Codex, Claude Code y OpenCode para descubrir un producto, preparar el repositorio y entregar features verificadas. Cada feature se especifica como un delta sobre las specs funcionales. Las specs se actualizan al cerrar la feature, cuando el comportamiento ya se ha implementado y validado. Consulta la versión del plugin en [el manifiesto](plugins/project-workflow/plugin.json).
 
-El tablero web opcional se instala desde su propio marketplace. [Feature Board](https://github.com/mjestevez/project-workflow-board)
+Abre la [presentación interactiva](docs/presentacion/index.html) en tu navegador desde el clon local para seguir el ejemplo de inicio de sesión con Google desde la propuesta hasta la validación.
+
+El tablero web opcional [Workflow Board](https://github.com/mjestevez/project-workflow-board) se instala desde su propio marketplace. En modo servidor, el operador te guía para completar el brief, preparar el repositorio o migrarlo antes de abrir el tablero.
 
 La skill `work-standards` para aplicar estándares de ingeniería y entrega Git se instala desde su propio marketplace. [Project Standards](https://github.com/mjestevez/project-standards)
 
