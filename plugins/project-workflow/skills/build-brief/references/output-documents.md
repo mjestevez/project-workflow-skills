@@ -1,11 +1,11 @@
 # Output Documents
 
-Use these templates only when the corresponding concept has been discussed. Create documents lazily. Keep them short and deduplicated. Preserve the document language chosen by the user; ask before generating or rewriting if no language has been chosen. Prefer the compact set first; split optional documents only when they make the result clearer.
+Use agreed facts for each template. Document uncertainty without inventing requirements. Keep them short and deduplicated. Preserve the document language chosen by the user; ask before generating or rewriting if no language has been chosen. Prefer the compact set first; split optional documents only when they make the result clearer.
 
 
 ## Default Compact Set
 
-Use this set for most projects/features unless complexity requires a split:
+All four are required for new projects. For existing projects update only relevant documents:
 
 1. `CONTEXT.md`
 2. `docs/build-brief.md`

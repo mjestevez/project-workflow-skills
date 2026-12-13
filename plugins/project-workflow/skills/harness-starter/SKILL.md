@@ -44,8 +44,8 @@ All paths are relative to the repository root.
 In the Board, use its decision cards and final confirmation instead of native dialogs. During confirmed execution, skip all interview and confirmation prompts, including delegated ones.
 
 - Do not implement product code, initialize frameworks, install dependencies or modify application source.
-- Do not reopen product discovery unless the discovery docs are missing (new project) or contradictory enough to block the harness.
-- This skill itself writes only `AGENTS.md`, the `CLAUDE.md` symlink, `init.sh`, `ENVIRONMENT.md`, `DESIGN.md` and explicitly requested images under `docs/design/concepts/` for UI projects and `docs/features/feature_list.json` (as `[]` when it does not exist). Everything else is written by the delegated skills.
+- Reuse approved product decisions. Ask only about contradictions or missing facts that block the harness, during the interview.
+- This skill itself writes only `AGENTS.md`, the `CLAUDE.md` symlink, `init.sh`, `ENVIRONMENT.md`, `DESIGN.md` and explicitly requested images under `docs/design/concepts/` for UI projects and `docs/features/feature_list.json` (as `[]` when it does not exist). For incomplete new-project discovery, step 1 also permits restoring the three companion documents. Everything else is written by the delegated skills.
 - `AGENTS.md` is the single source of truth for agent instructions; `CLAUDE.md` is always a symlink to it, never a separate file.
 - Do not create a root `PROGRESS.md`, `ARCHITECTURE.md`, implementation plans or extra docs unless the user explicitly asks after this skill finishes.
 - Keep `AGENTS.md` short and routing-oriented. It is a landing page, not an encyclopedia.
@@ -56,7 +56,7 @@ In the Board, use its decision cards and final confirmation instead of native di
 
 ### 1. Detect The Project Type
 
-- **New project**: no application code yet. Discovery docs are required: `CONTEXT.md`, `docs/build-brief.md` (or `docs/product-brief.md`), `docs/domain-model.md`, `docs/risks-and-open-questions.md`. If they are missing, stop and tell the user to run `build-brief` first.
+- **New project**: no application code yet. Require an approved `docs/build-brief.md` or `docs/product-brief.md`. If neither exists, request `build-brief` first. If only companion documents are missing, continue the harness interview. Include the missing files in its summary. After confirmation, before scaffolding, derive only the missing `CONTEXT.md`, `docs/domain-model.md` and `docs/risks-and-open-questions.md` from the approved brief using the [discovery templates](../build-brief/references/output-documents.md). Preserve existing documents, record unknowns explicitly and never repeat discovery for missing files alone.
 - **Existing project**: application code exists (package manifests, source directories, tests). Discovery docs are optional; use them if present.
 
 Tell the user which type you detected and confirm.
@@ -104,6 +104,7 @@ In an existing project, leave `feature_list.json` empty unless the user wants to
 
 Before finishing, verify:
 
+- For a new project, verify the approved brief and its three companion documents are present.
 - `AGENTS.md` answers: what is the project, where the specs, features and feature list live, how to start, how to pick or resume a feature, how to verify, how to close a feature.
 - `CLAUDE.md` is a symlink to `AGENTS.md` (`ls -l CLAUDE.md`).
 - `init.sh` is executable (or tell the user to run `chmod +x init.sh`) and contains only real commands.

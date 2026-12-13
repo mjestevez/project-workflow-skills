@@ -35,7 +35,7 @@ In the Board, use its decision cards and final confirmation instead of native di
 
 ## Controlled Outputs
 
-Do not create every possible file by default. Start with the smallest useful document set and split only when complexity justifies it.
+For a new project, include all four documents below in the confirmation summary. Write and verify all four after approval, even for a small MVP. Keep each concise, use only agreed facts and mark unknowns explicitly. For a change to an existing project, update only relevant documents.
 
 Default compact set:
 
