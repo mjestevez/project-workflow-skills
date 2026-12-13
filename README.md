@@ -6,6 +6,8 @@ Abre la [presentación interactiva](docs/presentacion/index.html) en tu navegado
 
 El tablero web opcional [Workflow Board](https://github.com/mjestevez/project-workflow-board) se instala desde su propio marketplace. En modo servidor, el operador te guía para completar el brief, preparar el repositorio o migrarlo antes de abrir el tablero.
 
+[Ver la demo de Workflow Board (1 min 29 s)](docs/workflow-board-demo.mp4). La música es un fragmento de [«Loopster» de Kevin MacLeod](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1800007), con volumen ajustado y fundidos, bajo licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 La skill `work-standards` para aplicar estándares de ingeniería y entrega Git se instala desde su propio marketplace. [Project Standards](https://github.com/mjestevez/project-standards)
 
 ## Instalación personal en Codex
