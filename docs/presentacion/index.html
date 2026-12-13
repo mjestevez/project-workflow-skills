@@ -90,6 +90,14 @@ canvas{image-rendering:pixelated}
  .person{width:60px}
 }
 main{grid-row:3}footer{grid-row:4}
+.chapter{grid-template-columns:1fr;text-align:center;padding-inline:0}
+.chapter .kicker{justify-content:center}
+.chapter .kicker:after{content:"";width:2.6em;height:2px;background:currentColor;box-shadow:0 0 12px currentColor}
+.chapter h2{font-size:min(9vw,14vh);margin:.22em 0 .32em}
+.chapter p{max-width:36em;margin:auto;text-wrap:balance}
+.crew{display:flex;align-items:center;justify-content:center;margin-bottom:4vh}
+.crew canvas{width:min(14vw,11vh);filter:drop-shadow(0 0 16px #ab91ff55)}
+.crew i{width:min(7vw,10vh);height:2px;background:linear-gradient(90deg,var(--cyan),var(--pink));box-shadow:0 0 10px #2ef2ff77}
 </style>
 <div id="deck">
 <header>
@@ -116,12 +124,14 @@ const slides = [
  [['En el curso','github-flow coordinaba varias funcionalidades y publicaba las PR. La integración quedaba fuera del flujo.'],['Mi decisión','Dejé fuera github-flow. Un agente distinto revisa la implementación y yo decido si el resultado cumple lo acordado.']]],
  ['De 7 a 12 skills','Evolución','De 7 a <em>12 skills</em>','Conservé cinco roles y añadí siete. En lugar de feature-spec, ahora documento el producto por áreas y describo cada cambio por separado.',
  [['5 roles que conservé','build-brief, harness-starter, feature-flow, feature-implementer y feature-validator.'],['3 para gestionar cambios','spec-baseline, feature-propose y feature-delta.'],['4 de diseño y mantenimiento','feature-prototyper, feature-visual-validator, workflow-migrate y test-prune.']]],
+ ['01 · Preparación','Bloque 01 / 03','Preparación','¿Qué necesita saber un agente antes de empezar? Definimos el alcance, preparamos el repositorio y documentamos el punto de partida.',null,null,['owner','mechanic','archivist']],
  ['build-brief','Preparación · Descubrimiento','build-brief','Convierte una idea de producto en un alcance que el usuario y el agente entienden de la misma manera.',
  [['Entrevista','Pregunta quién va a usar el producto, qué necesita hacer y qué restricciones tiene.'],['Resultado','Un brief con el alcance del MVP, las decisiones tomadas y las cuestiones pendientes.']],null,'owner'],
  ['harness-starter','Preparación · Repositorio','harness-starter','Prepara el entorno para que cualquier agente sepa cómo arrancar el proyecto y encontrar el trabajo pendiente.',
  [['Punto de entrada','Configura AGENTS.md, CLAUDE.md, init.sh y el índice de funcionalidades.'],['Dos caminos','En un proyecto nuevo organiza el MVP. Si ya hay código, coordina la documentación de lo que existe.']],null,'mechanic'],
  ['spec-baseline','Preparación · Especificaciones','spec-baseline','Crea una referencia del producto organizada por áreas. Cada requisito describe un comportamiento que se puede comprobar.',
  [['Proyecto nuevo','Parte de lo acordado durante el descubrimiento.'],['Proyecto existente','Usa el código como evidencia. Las mejoras que todavía no existen se registran aparte.']],null,'archivist'],
+ ['02 · Flujo de trabajo','Bloque 02 / 03','Flujo de trabajo','Ya sabemos qué hace el producto. ¿Cómo incorporamos una nueva funcionalidad? Seguimos el cambio desde la propuesta hasta el cierre.',null,null,['planner','conductor','developer','inspector']],
  ['feature-propose','Entrada · draft','feature-propose','Permite incorporar una funcionalidad en cualquier momento, aunque no estuviera en la lista inicial del MVP.',
  [['Antes de registrarla','Busca duplicados, analiza el impacto y comprueba dependencias. Puede dividir una propuesta grande.'],['Con mi confirmación','Decidimos si cambia la interfaz y la registramos como borrador en el índice.']],null,'owner','Propuesta'],
  ['feature-flow','Orquestación','feature-flow','Coordina los agentes desde la planificación hasta el cierre. Puedo pedirle que complete una feature o que retome una a medias.',
@@ -138,6 +148,7 @@ const slides = [
  [['Qué mide','Identifica los elementos de la pantalla y comprueba cobertura, recortes y solapes.'],['Qué decide','Acepta el resultado, pide ajustes concretos con polish o explica qué bloquea la revisión.']],null,'photographer','Visual'],
  ['Cierre','Segunda aprobación · feature-flow','Cerrar la feature','Reviso el resultado. Si cambia el comportamiento acordado, volvemos al delta. Si lo apruebo, el coordinador cierra la tarea.',
  [['Aplicar el delta','Las especificaciones del proyecto incorporan el comportamiento validado.'],['Archivar y marcar done','Queda el historial del cambio y se desbloquean las funcionalidades que dependían de él.']],null,'archivist','Cierre'],
+ ['03 · Mantenimiento','Bloque 03 / 03','Mantenimiento','¿Qué pasa después del cierre? A medida que el proyecto crece, toca adaptar el flujo a nuevas versiones y revisar las pruebas repetidas.',null,null,['mechanic','robot']],
  ['workflow-migrate','Mantenimiento · Actualizaciones','workflow-migrate','Al actualizar las skills, adapta los proyectos que ya estaban usando una versión anterior.',
  [['Conserva el progreso','Migra la estructura del proyecto y las funcionalidades en curso siguiendo las notas de versión.'],['Cuándo pregunta','Automatiza los ajustes mecánicos y consulta las decisiones que cambian lo acordado. Registra la versión instalada.']],null,'mechanic'],
  ['test-prune','Mantenimiento · Pruebas','test-prune','Agrupa las pruebas por identificador de requisito para localizar las que comprueban lo mismo.',
@@ -257,7 +268,7 @@ let frame=0;
 setInterval(()=>{
  if(!document.hidden&&!reduced.matches){
   frame++;
-  document.querySelectorAll('.person,#path [aria-current] canvas').forEach(c=>paint(c,frame));
+  document.querySelectorAll('.person,.crew canvas,#path [aria-current] canvas').forEach(c=>paint(c,frame));
  }
 },380);
 
@@ -318,7 +329,18 @@ function go(n){
  if(n===0)article.className='cover';
  const heading=n?'h2':'h1';
  article.innerHTML=`<section><div class="kicker">${section}</div><${heading}>${title}</${heading}><p>${body}</p>${note?'<small>'+note+'</small>':''}</section><figure class="${items?'':'art'}">${items?items.map(([a,b],j)=>`<div class="row" style="--tone:${colors[j]}"><code>${a}</code><div>${b}</div></div>`).join(''):artwork(n>0)}</figure>`;
- if(role){
+ if(Array.isArray(role)){
+  article.className='chapter';
+  article.querySelector('figure').remove();
+  article.querySelector('h2').innerHTML='<em>'+title+'</em>';
+  const crew=document.createElement('div');
+  crew.className='crew';
+  role.forEach((character,i)=>{
+   if(i)crew.append(document.createElement('i'));
+   crew.append(buddy(character));
+  });
+  article.querySelector('section').prepend(crew);
+ }else if(role){
   article.className=title.length>=18?'skill long':'skill';
   const face=buddy(role);
   face.className='person';
