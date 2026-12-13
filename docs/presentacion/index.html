@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Project Workflow · Presentación</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:dark;--cyan:#2ef2ff;--pink:#ff65f6;--purple:#be91ff;--mint:#3dff9e;--muted:#c0c5de;--mono:"JetBrains Mono",ui-monospace,Menlo,monospace}
+body{margin:0;color:white;background:#07070d;font-family:"Space Grotesk",system-ui,sans-serif}
+#deck{position:relative;isolation:isolate;display:grid;grid-template-rows:auto 1fr auto;min-height:100svh;padding:4.6vh 5vw;overflow:hidden;background:radial-gradient(ellipse at 75% 65%,#6213a62b,transparent 42%),radial-gradient(ellipse at 89% 19%,#0089a723,transparent 39%),radial-gradient(ellipse at 0 0,#27164a77,transparent 52%)}
+#deck:before{content:"";position:absolute;inset:0;z-index:-1;background-image:linear-gradient(#ffffff08 1px,transparent 1px),linear-gradient(90deg,#ffffff08 1px,transparent 1px);background-size:50px 50px;mask-image:linear-gradient(120deg,#0009,#000)}
+header,footer,nav,button,.brand,.kicker,.count{display:flex;align-items:center}
+header,footer{justify-content:space-between;gap:2vw;position:relative;z-index:2}
+.brand{font-weight:680;letter-spacing:-.04em;font-size:clamp(17px,1.55vw,28px);gap:12px}
+.brand svg{width:1.75em;height:1.75em}
+nav{gap:10px}
+button{color:#ebecff;border:1px solid #ffffff27;background:#141424aa;padding:0;justify-content:center;cursor:pointer;width:clamp(42px,3.55vw,62px);aspect-ratio:1;border-radius:12px;transition:.2s}
+button:hover:not(:disabled),button:focus-visible{border-color:var(--cyan);color:var(--cyan);box-shadow:0 0 24px #2ef2ff22}
+button:disabled{opacity:.35;cursor:default}
+button svg{width:49%;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+#next{color:#041417;background:var(--cyan);box-shadow:0 0 25px #2ef2ff30}
+#next:hover:not(:disabled){background:white;color:#071018}
+main{position:relative;display:grid;align-items:center}
+article{grid-area:1/1;display:grid;grid-template-columns:52% 48%;align-items:center;padding:3vh 0 3vh 1vw;min-width:0}
+.kicker,.count,code,small{font:600 clamp(13px,1.12vw,22px) var(--mono)}
+.kicker{gap:14px;color:var(--cyan);text-transform:uppercase;letter-spacing:.14em}
+.kicker:before{content:"";width:2.6em;height:2px;background:currentColor;box-shadow:0 0 12px currentColor}
+h1,h2{letter-spacing:-.055em;line-height:1.03;margin:.37em 0;font-weight:740;text-wrap:balance}
+h1{font-size:min(9.1vw,15vh);line-height:.96}
+h2{font-size:min(5.15vw,9vh)}
+em{font-style:normal;color:transparent;background:linear-gradient(100deg,#43f5ff 4%,#7baaff 44%,#c18aff 72%,#ff65f6);background-clip:text;-webkit-background-clip:text}
+p{font-size:clamp(18px,min(2vw,3.55vh),42px);line-height:1.45;letter-spacing:-.02em;color:#dce5ff;margin:0;max-width:31em;text-wrap:pretty}
+.cover p{max-width:21em;text-wrap:balance}
+figure{margin:0;position:relative;display:grid;align-content:center;gap:1.3vh;padding-left:3vw}
+figure.art{padding:0;place-items:center}
+.art svg{width:110%;max-height:70vh;overflow:visible}
+.layer{animation:float 5s ease-in-out infinite alternate}
+@keyframes float{to{transform:translateY(-13px)}}
+.row{border:1px solid #ffffff21;border-left:3px solid var(--tone);border-radius:12px;background:linear-gradient(110deg,color-mix(in srgb,var(--tone) 9%,#101021),#10101eee);padding:clamp(14px,1.45vw,32px);box-shadow:0 12px 30px #0002}
+code{font-size:clamp(16px,1.53vw,30px);color:var(--tone)}
+.row div{margin-top:.45em;font-size:clamp(16px,1.45vw,30px);line-height:1.38;color:#eef0ff}
+small{display:block;color:var(--purple);margin-top:2em;line-height:1.6;overflow-wrap:anywhere}
+.count{gap:10px;color:#979cb6}
+.count strong{color:var(--cyan);font-size:1.3em}
+#rail{display:flex;flex:1;gap:6px}
+#rail button{position:relative;width:auto;aspect-ratio:auto;flex:1;height:38px;border:none;background:none;box-shadow:none}
+#rail button:before{content:"";width:100%;height:4px;background:#32334c;border-radius:4px}
+#rail .past:before{background:#318691}
+#rail [aria-current]:before,#rail button:hover:before{background:var(--cyan);box-shadow:0 0 14px #2ef2ff99}
+dialog{background:#10101efb;border:1px solid #41416b;border-radius:20px;width:min(820px,94vw);padding:24px;color:white}
+dialog::backdrop{background:#03030cbb;backdrop-filter:blur(14px)}
+#list{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:20px}
+#list button{width:100%;aspect-ratio:auto;justify-content:start;padding:14px;text-align:left;gap:14px;font:500 17px system-ui}
+#list span{color:var(--cyan);font-family:var(--mono)}
+#list [aria-current]{border-color:var(--cyan)}
+@media(max-aspect-ratio:1/1){
+ article{grid-template-columns:1fr;gap:3vh;padding:5vh 0}
+ h1{font-size:16vw}h2{font-size:9vw}
+ figure{padding:0}.art svg{width:85%;max-height:36vh}
+ #list{grid-template-columns:1fr}#rail{gap:2px}
+ .count{gap:4px}.brand{gap:6px}nav{gap:6px}
+}
+@media(prefers-reduced-motion:reduce){.layer{animation:none}*{transition:none!important}}
+
+.recipe{display:flex;align-items:center;gap:1.2em;--tone:var(--cyan)}
+.recipe>svg{width:24%;flex-shrink:0}
+.recipe button{margin-left:auto;color:var(--pink);border-color:#ff65f666;flex-shrink:0}
+.recipe [aria-pressed=true] svg{fill:currentColor;filter:drop-shadow(0 0 6px var(--pink))}
+.recipe [aria-pressed=true]{background:#ff65f61a}
+.recipe code{font-family:inherit;font-weight:bold;color:white}
+.recipe div div{color:var(--muted);font-size:clamp(14px,1.15vw,24px)}
+</style>
+<div id="deck">
+<header>
+<div class="brand"><svg viewBox="0 0 36 36" fill="none" stroke-width="2.4" stroke-linejoin="round"><path d="M2 11 18 3 34 11 18 19Z" stroke="#2ef2ff"/><path d="M2 18 18 26 34 18" stroke="#ab91ff"/><path d="M2 25 18 33 34 25" stroke="#ff65f6"/></svg>Project Workflow</div>
+<nav aria-label="Presentación">
+<button id="menu" title="Índice (I)" aria-label="Índice"><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg></button>
+<button id="full" title="Pantalla completa (F)" aria-label="Pantalla completa"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
+</nav></header>
+<main aria-live="polite"></main>
+<footer><div class="count"><strong id="current"></strong> / <span id="total"></span></div><div id="rail"></div>
+<nav aria-label="Diapositivas">
+<button id="prev" title="Anterior (←)" aria-label="Anterior"><svg viewBox="0 0 24 24"><path d="M20 12H4m7-7-7 7 7 7"/></svg></button>
+<button id="next" title="Siguiente (→)" aria-label="Siguiente"><svg viewBox="0 0 24 24"><path d="M4 12h16m-7-7 7 7-7 7"/></svg></button>
+</nav></footer>
+</div>
+<dialog><header class="brand">Índice<button id="close" aria-label="Cerrar índice">×</button></header><div id="list"></div></dialog>
+<script>
+const slides = [
+ ['Portada','12 skills para agentes de IA','Project<br><em>Workflow</em>','De una idea a una funcionalidad probada, paso a paso.'],
+ ['El problema','El reto','¿Dónde está <em>mi receta?</em>','Le pido a la IA que añada favoritos. El corazón cambia de color, pero al recargar la página la receta desaparece.',
+ [['01 · Guardar','Marco «Pasta al pesto» como favorita.'],['02 · Recargar','Vuelvo a abrir la aplicación.'],['03 · Comprobar','La lista está vacía. ¿Qué requisito faltaba?']]],
+ ['El punto de partida','DevExpert · .agents/skills','De <em>7 a 12</em> skills','Una skill guía al agente en una tarea concreta. El proyecto inicial ya separaba planificación, implementación y revisión.',
+ [['5 roles que conservé','build-brief, harness-starter, feature-flow, feature-implementer y feature-validator.'],['feature-spec','Preparaba una especificación por funcionalidad. Rediseñé esa parte del flujo.'],['github-flow','Coordinaba entregas en GitHub. Quedó fuera de mi plugin.']]],
+ ['Los cambios','Evolución','¿Qué <em>añadí?</em>','Separé lo que el producto ya hace de lo que queremos cambiar. También incorporé revisión visual y mantenimiento.',
+ [['Base y cambios','spec-baseline · feature-propose · feature-delta'],['Diseño y revisión visual','feature-prototyper · feature-visual-validator'],['Mantenimiento','workflow-migrate · test-prune']]],
+ ['Preparar el proyecto','Preparación','¿De dónde <em>partimos?</em>','Para una idea nueva, empiezo por los usuarios. Si ya hay código, lo uso para comprobar qué funciona hoy.',
+ [['build-brief','Entrevista al usuario y delimita la primera versión del producto.'],['harness-starter','Prepara instrucciones, arranque e índice de tareas. Coordina la documentación inicial.'],['spec-baseline','Documenta cada área. Ya podemos buscar y abrir recetas, pero aún no guardarlas.']]],
+ ['Proponer favoritos','Propuesta · draft','<em>Guardar</em> recetas','Con feature-propose reviso el impacto de la idea antes de registrarla como borrador.',
+ [['Duplicados','¿Hay otra petición para guardar recetas?'],['Dependencias','Necesitamos poder abrir la ficha de una receta.'],['Cambio visual','Acordamos añadir un corazón y confirmamos la propuesta.']]],
+ ['Coordinar el flujo','Orquestación','¿Quién lleva <em>el hilo?</em>','feature-flow consulta el estado de la tarea, delega cada fase en agentes especializados y permite retomar el trabajo.',
+ [['01 · Planificar','Preparar el cambio y, si hay interfaz, el prototipo.'],['02 · Implementar','Programar lo acordado y registrar pruebas.'],['03 · Validar y cerrar','Revisar el resultado, corregir y solicitar la aprobación final.']],'«Usa feature-flow para continuar favoritos»'],
+ ['Definir el cambio','Planificación · specified','La regla que <em>faltaba</em>','Con feature-delta describo qué requisitos se añaden, cambian o eliminan. La documentación actual se conserva hasta el cierre.',
+ [['Dado que…','He guardado «Pasta al pesto» en favoritos.'],['Cuando…','Recargo la página y abro mis favoritos.'],['Entonces…','La receta sigue en la lista.']]],
+ ['Revisar el diseño','Primera aprobación','¿Así lo <em>queríamos?</em>','feature-prototyper reutiliza componentes de la aplicación para mostrar el cambio antes de programarlo.',
+ [['Sin marcar','♡   Pasta al pesto'],['En favoritos','♥   Pasta al pesto'],['Mi decisión','Reviso resumen, plan y prototipo juntos. Puedo pedir cambios o aprobarlos.']],'Los cambios internos se saltan el prototipo.'],
+ ['Implementar','Código · feature-implementer','¿Ya está <em>terminada?</em>','El agente implementa el plan y comprueba su trabajo. Todavía falta que otro agente revise el resultado.',
+ [['in_progress','Programar el guardado y la recuperación de favoritos.'],['Evidencias','Ejecutar pruebas y registrar los resultados y las desviaciones.'],['implemented','Entregar el cambio para una revisión independiente.']]],
+ ['Validar el comportamiento','Revisión · feature-validator','Volvemos a <em>recargar</em>','Otro agente contrasta el resultado con los requisitos y busca regresiones. Si la receta desaparece, la tarea vuelve a implementación.',
+ [['revise','Detalla el fallo. Corregimos el guardado y repetimos la prueba.'],['block','Si no puede verificar el resultado, explica qué impide continuar.'],['accept','La receta sigue ahí y las demás comprobaciones pasan.']]],
+ ['Validar la interfaz','Revisión · feature-visual-validator','¿Y si el corazón <em>tapa el título?</em>','Una vez aceptado el código, el validador compara los elementos de la pantalla real con el prototipo.',
+ [['Medición','Comprueba cobertura, solapes y recortes.'],['polish','El corazón invade el título. Se pide más espacio y se vuelve a revisar.'],['accept / block','Acepta el diseño verificado o explica por qué no puede validarlo.']]],
+ ['Cerrar la tarea','Segunda aprobación','Ahora sí, <em>guardada.</em>','Reviso el resultado y doy el visto bueno. Si pido cambiar la regla, volvemos al delta antes de continuar.',
+ [['Aplicar el delta','Conservar los favoritos pasa a ser un requisito vigente.'],['Archivar','feature-flow guarda la documentación del cambio.'],['done','La tarea queda cerrada y puede desbloquear otras que dependan de ella.']]],
+ ['Mantenimiento','Fuera del ciclo habitual','Dos skills <em>de apoyo</em>','Las utilizo cuando actualizo el flujo o cuando varias pruebas comprueban exactamente lo mismo.',
+ [['workflow-migrate','Adapta el proyecto y las tareas en curso al nuevo formato. Consulta los cambios que afectan a lo acordado.'],['test-prune','Agrupa pruebas por requisito. Propone fusionar o borrar casos repetidos y solo aplica lo que apruebo.']]],
+ ['Conclusión','Project Workflow · 12 skills','Una idea.<br><em>Una prueba.</em>','Guardo la receta, recargo la página y ahí sigue. Podemos seguir la misma regla desde la propuesta hasta la prueba final.',null,'¿Preguntas?']
+];
+</script>
+<script>
+const $=s=>document.querySelector(s), pad=n=>String(n).padStart(2,'0');
+const colors=['#2ef2ff','#bb95ff','#ff65f6'];
+function artwork(end){
+ const tiles=[2,1,0].map(i=>{
+  const color=colors[i],y=158+i*101;
+  return `<g transform="translate(300 ${y})" color="${color}">
+   <defs><linearGradient id="glass${i}" x2="1" y2="1"><stop stop-color="${color}" stop-opacity=".5"/><stop offset=".46" stop-color="#161737" stop-opacity=".93"/><stop offset="1" stop-color="${color}" stop-opacity=".32"/></linearGradient></defs>
+   <g class="layer" style="animation-delay:-${i}s">
+   <path d="M-206 0v15q0 7 12 13L-16 121q16 8 32 0L194 28q12-6 12-13V0" fill="#14132f" stroke="currentColor" stroke-width="2" filter="url(#glow)"/>
+   <path d="M-194 -11-16 -104Q0 -112 16 -104L194 -11Q218 0 194 12L16 105Q0 113 -16 105L-194 12Q-218 0 -194 -11Z" fill="url(#glass${i})" stroke="currentColor" stroke-width="2.5" filter="url(#glow)"/>
+   <path d="M-175 0 0 -91 175 0 0 91Z" fill="none" stroke="currentColor" opacity=".55" stroke-dasharray="3 5"/>
+   ${[0,1,2].map(n=>`<circle cx="${148+n*11}" cy="${39-n*5.7}" r="2.7" fill="currentColor"/>`).join('')}
+   ${i?'':`<path d="${end?'M-60 0 -15 30 63 -31':'M-36 -18 -77 3 -36 24 M36 -24 77 -3 36 18 M16 -35 -16 35'}" fill="none" stroke="#dcffff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)"/>`}
+   </g></g>`
+ }).join('');
+ return `<svg viewBox="0 0 600 540" aria-hidden="true"><defs><filter id="glow" x="-60%" width="220%" y="-70%" height="240%"><feGaussianBlur stdDeviation="7" result="blur"/><feMerge><feMergeNode in="blur"/><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge></filter></defs>
+ ${[0,1,2,3].map(i=>`<g transform="translate(300 270) scale(${i%2?-1:1} ${i<2?1:-1})" stroke="${colors[i%3]}" fill="none"><path d="M100 75 252 155v41l32 17 M112 48 272 132v32" opacity=".5"/><circle cx="284" cy="213" r="4" filter="url(#glow)"/><circle cx="272" cy="164" r="3"/></g>`).join('')}
+ ${tiles}</svg>`
+}
+const main=$('main'), dialog=$('dialog'), reduced=matchMedia('(prefers-reduced-motion: reduce)');
+let index=-1;
+function go(n){
+ if(n<0||n>=slides.length||n===index)return;
+ const [name,section,title,body,items,note]=slides[n];
+ const dir=n>index?1:-1, animate=!reduced.matches&&index>=0;
+ const old=main.firstElementChild;
+ main.querySelectorAll('[aria-hidden="true"]:is(article)').forEach(el=>el.remove());
+ main.getAnimations({subtree:true}).filter(a=>a.effect.getTiming().iterations!==Infinity).forEach(a=>a.finish());
+ if(old){
+  if(animate){
+   old.setAttribute('aria-hidden','true');
+   old.animate([{opacity:1},{opacity:0,transform:'translateX('+(-dir*9)+'vw) scale(.93)',filter:'blur(8px)'}],{duration:290,fill:'forwards'}).onfinish=()=>old.remove();
+  }else old.remove();
+ }
+ index=n;
+ const article=document.createElement('article');
+ if(n===0)article.className='cover';
+ const heading=n?'h2':'h1';
+ article.innerHTML=`<section><div class="kicker">${section}</div><${heading}>${title}</${heading}><p>${body}</p>${note?'<small>'+note+'</small>':''}</section><figure class="${items?'':'art'}">${items?items.map(([a,b],j)=>`<div class="row" style="--tone:${colors[j]}"><code>${a}</code><div>${b}</div></div>`).join(''):artwork(n>0)}</figure>`;
+ if(name==='Revisar el diseño'){
+  const figure=article.querySelector('figure');
+  figure.firstElementChild.remove();
+  figure.firstElementChild.outerHTML=`<div class="row recipe">
+   <svg viewBox="0 0 120 120" aria-hidden="true">
+    <circle cx="60" cy="60" r="57" fill="#222346" stroke="#958dcb" stroke-width="2"/>
+    <circle cx="60" cy="60" r="45" fill="#14132a" stroke="#7061af"/>
+    ${Array.from({length:13},(_,j)=>`<ellipse cx="60" cy="54" rx="33" ry="15" transform="rotate(${j*31} 60 60)" fill="none" stroke="${j%2?'#ffcd72':'#d99c57'}" stroke-width="3"/>`).join('')}
+    <path d="M56 59Q34 61 34 39Q56 38 56 59M58 60Q59 33 80 37Q83 58 58 60" fill="#3dff9e"/>
+    <g fill="#ff6379"><circle cx="68" cy="76" r="8"/><circle cx="36" cy="66" r="6"/><circle cx="81" cy="52" r="6"/></g>
+   </svg>
+   <div><code>Pasta al pesto</code><div role="status">Pulsa el corazón</div></div>
+   <button aria-pressed="false" aria-label="Marcar como favorita"><svg viewBox="0 0 24 24"><path d="M12 21 3 12C-2 5 7 -1 12 6 17 -1 26 5 21 12Z"/></svg></button>
+  </div>`;
+  const heart=figure.querySelector('button');
+  heart.onclick=()=>{
+   const saved=heart.getAttribute('aria-pressed')==='false';
+   heart.setAttribute('aria-pressed',String(saved));
+   figure.querySelector('[role=status]').textContent=saved?'Guardada en favoritos':'Sin guardar';
+   if(!reduced.matches)heart.animate([{transform:'scale(1)'},{transform:'scale(1.25)'},{transform:'scale(1)'}],350);
+  };
+ }
+ main.prepend(article);
+ if(animate){
+  article.querySelectorAll('section>*,.row,figure>svg').forEach((el,j)=>{
+   el.animate([{opacity:0,transform:'perspective(900px) translateX('+dir*85+'px) rotateY('+dir*12+'deg)'},{opacity:1,transform:'none'}],{delay:125+j*52,duration:510,easing:'cubic-bezier(.15,.82,.22,1)',fill:'backwards'});
+  });
+ }
+ $('#current').textContent=pad(n+1);
+ $('#prev').disabled=n===0;
+ $('#next').disabled=n===slides.length-1;
+ document.querySelectorAll('[data-slide]').forEach(b=>{
+  b.classList.toggle('past',+b.dataset.slide<n);
+  if(+b.dataset.slide===n)b.setAttribute('aria-current','step');else b.removeAttribute('aria-current');
+ });
+ document.title=name+' · Project Workflow';
+ location.hash!==('#'+(n+1))&&history.replaceState(null,'','#'+(n+1));
+ window.scrollTo(0,0);
+}
+slides.forEach(([name],i)=>{
+ for(const target of ['#list','#rail']){
+  const b=document.createElement('button');
+  b.dataset.slide=i;
+  b.title=pad(i+1)+' · '+name;
+  b.setAttribute('aria-label',b.title);
+  if(target==='#list')b.innerHTML='<span>'+pad(i+1)+'</span>'+name;
+  b.onclick=()=>{dialog.close();go(i)};
+  $(target).append(b);
+ }
+});
+$('#total').textContent=slides.length;
+$('#menu').onclick=()=>{dialog.showModal();$('#list [aria-current]').focus()};
+$('#close').onclick=()=>dialog.close();
+$('#prev').onclick=()=>go(index-1);
+$('#next').onclick=()=>go(index+1);
+$('#full').onclick=async()=>{
+ try{if(document.fullscreenElement)await document.exitFullscreen();else await document.documentElement.requestFullscreen()}
+ catch{alert('Usa la opción de pantalla completa de tu navegador.')}
+};
+addEventListener('keydown',e=>{
+ if(e.metaKey||e.ctrlKey||e.altKey||dialog.open)return;
+ if(e.key===' '&&e.target.matches('button:focus-visible'))return;
+ const actions={ArrowRight:index+1,PageDown:index+1,' ':index+1,ArrowLeft:index-1,PageUp:index-1,Home:0,End:slides.length-1};
+ if(Object.hasOwn(actions,e.key)){e.preventDefault();go(actions[e.key])}
+ if(e.key.toLowerCase()==='i')$('#menu').click();
+ if(e.key.toLowerCase()==='f')$('#full').click();
+});
+let start;
+main.ontouchstart=e=>start=e.touches[0];
+main.ontouchend=e=>{
+ const x=e.changedTouches[0].clientX-start.clientX,y=e.changedTouches[0].clientY-start.clientY;
+ if(Math.abs(x)>Math.max(55,Math.abs(y)*1.5))go(index-Math.sign(x));
+};
+function fromHash(){const n=Number(location.hash.slice(1));go(Number.isInteger(n)&&n>=1&&n<=slides.length?n-1:0)}
+addEventListener('hashchange',fromHash);
+fromHash();
+</script>
+</html>
