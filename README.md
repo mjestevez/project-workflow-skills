@@ -2,11 +2,7 @@
 
 **Project Workflow 1.0.0** reúne doce skills para Codex, Claude Code y OpenCode para descubrir un producto, preparar el repositorio y entregar features verificadas. Cada feature se especifica como un delta sobre las specs funcionales. Las specs se actualizan al cerrar la feature, cuando el comportamiento ya se ha implementado y validado. Consulta la versión del plugin en [el manifiesto](plugins/project-workflow/plugin.json).
 
-Abre la [presentación interactiva](docs/presentacion/index.html) en tu navegador desde el clon local para seguir el ejemplo de inicio de sesión con Google desde la propuesta hasta la validación.
-
 El tablero web opcional [Workflow Board](https://github.com/mjestevez/project-workflow-board) se instala desde su propio marketplace. En modo servidor, el operador te guía para completar el brief, preparar el repositorio o migrarlo antes de abrir el tablero.
-
-La skill `work-standards` para aplicar estándares de ingeniería y entrega Git se instala desde su propio marketplace. [Project Standards](https://github.com/mjestevez/project-standards)
 
 ## Instalación personal en Codex
 
@@ -87,37 +83,51 @@ En proyectos con interfaz, `DESIGN.md` indica dónde consultar los componentes, 
 
 `build-brief` recoge los requisitos y las referencias visuales existentes. En proyectos con interfaz, `harness-starter` crea o actualiza `DESIGN.md` y el inventario visual. Para adoptar el inventario en proyectos con un harness anterior, utiliza `workflow-migrate`. La migración conserva el catálogo existente y no modifica la aplicación.
 
-En cada cambio de interfaz, el prototipo y el plan identifican qué reutilizar, ampliar o crear. Quien implementa mantiene el inventario y los ejemplos junto al código. El validador de código comprueba la reutilización y el impacto sobre otros consumidores. El validador visual usa el plan para medir los estados afectados. La revisión de código también se aplica a ajustes sin prototipo. Las tareas sin interfaz no necesitan inventario.
+El plan y el prototipo, cuando lo hay, indican qué componentes reutilizar, ampliar o crear. Quien implementa mantiene el inventario y los ejemplos junto al código. La validación visual comprueba los estados afectados en la aplicación. Las tareas sin interfaz no necesitan inventario.
 
 ## Ciclo de una feature
 
+`feature-propose` registra la idea como `draft`. Cuando sus dependencias están en `done`, `feature-flow` coordina el trabajo. Este es el recorrido de un cambio de comportamiento en el modo **Con aprobaciones**.
+
 ```mermaid
+%%{init: {"flowchart": {"rankSpacing": 32, "nodeSpacing": 28, "padding": 10}}}%%
 flowchart TD
-    A["Idea o elemento del MVP"] --> B["feature-propose: confirmar y registrar · draft"]
-    B --> C["feature-delta: delta, resumen y plan · specified"]
-    B --> P["feature-prototyper: prototipo (si es visual)"]
-    C --> D{"¿Propuesta confirmada?"}
-    P --> D
-    D -->|Pedir cambios| C
-    D -->|Confirmar| F["feature-implementer · in_progress"]
-    F --> G["Verificación del implementador · implemented"]
-    G --> H{"feature-validator"}
-    G --> V{"feature-visual-validator (si es visual)"}
-    H -->|revise| F
-    V -->|nota < 9| F
-    H -->|block| I["Pausa hasta resolver el bloqueo"]
-    H -->|accept| K{"¿Revisión final?"}
-    V -->|nota ≥ 9| K
-    K -->|Pedir ajustes| F
-    K -->|Aprobar| L["Aplicar delta, archivar y marcar done"]
-    L --> M["Comprobaciones finales y entrega Git"]
+    inicio(["Propuesta · draft"]) --> delta["Delta y criterios de aceptación"]
+    delta -->|Con prototipo| proto["Prototipo"]
+    proto --> plan["Plan · specified"]
+    delta -->|Sin prototipo| plan
+    plan --> propuesta{{"¿Apruebas la propuesta?"}}
+    propuesta -.->|Pedir cambios| delta
+    propuesta -->|Sí| impl["Implementar · in_progress"]
+    impl --> pruebas["Verificar · implemented"]
+    pruebas --> funcional["Validación funcional"]
+    funcional -.->|Corregir| impl
+    funcional -->|Cambia la interfaz| visual["Validación visual"]
+    funcional -->|Sin cambios visuales| revision{{"¿Apruebas la entrega?"}}
+    visual -.->|Corregir| impl
+    visual -->|Aceptada| revision
+    revision -.->|Pedir ajustes| impl
+    revision -->|Sí| cierre(["Cierre · done"])
+
+    classDef decision fill:#fff3cd,stroke:#b7791f,color:#523500
+    classDef check fill:#e0f2fe,stroke:#0284c7,color:#0c3657
+    classDef done fill:#d1fae5,stroke:#059669,color:#064e3b
+    class propuesta,revision decision
+    class funcional,visual check
+    class cierre done
 ```
 
-Con el tablero, las dos aprobaciones se hacen en la web. Fuera del tablero, las skills solicitan las decisiones mediante un diálogo síncrono. En Codex, si el diálogo no está disponible en el modo actual, la skill pide cambiar a modo Plan y espera. En OpenCode, las skills usan `question` en un cliente interactivo.
+**Cuándo se necesita un prototipo.** Se prepara entre el delta y el plan si se añade una pantalla o se añaden, eliminan o mueven elementos. Un cambio de estilo puede requerir validación visual sin necesitar prototipo.
 
-Antes de implementar, el flujo también puede pedir una decisión de diseño si el plan deja abierta una cuestión relevante. Si la revisión final implica cambiar el comportamiento acordado, se vuelve al delta y se confirma la nueva propuesta. Las dependencias se consideran satisfechas cuando llegan a `done`.
+**Qué se valida.** En `implemented` el implementador ya ha probado su trabajo. Un agente independiente comprueba el comportamiento y, si cambia la interfaz, otro revisa las pantallas tras la aceptación funcional. Para un ajuste sin cambios de requisitos, como corregir un texto, basta la validación que corresponda. Si hay un bloqueo, el flujo se pausa hasta resolverlo.
 
-`feature-flow` requiere un entorno con subagentes independientes. Usa agentes configurados en el proyecto cuando están disponibles. Las skills de cada rol también se pueden invocar por separado. El orquestador sigue la política Git aplicable y se ocupa del commit y del push según esa política. Los subagentes entregan sus cambios y evidencias al orquestador.
+**Qué ocurre si pides cambios.** Las flechas discontinuas indican dónde se retoma el trabajo. Se actualizan los artefactos afectados y se repiten las comprobaciones necesarias. Si cambia el comportamiento acordado, se revisa el delta y se solicita una nueva aprobación. Al cerrar la feature, el orquestador aplica el delta a las especificaciones vigentes y archiva los documentos.
+
+**Aprobaciones.** El [modo de autonomía](plugins/project-workflow/skills/feature-flow/assets/workflow.json) se fija al iniciar cada feature. **Solo revisión final** omite la aprobación de la propuesta y **Cierre automático** omite ambas aprobaciones. Las validaciones se mantienen en los tres modos.
+
+En el tablero, las decisiones se toman en la web. En una sesión, el agente las solicita mediante un diálogo. Si el diálogo no está disponible en Codex, la skill pide cambiar a modo Plan y espera. En OpenCode usa `question` en un cliente interactivo.
+
+`feature-flow` requiere subagentes independientes. Cada rol entrega sus cambios y evidencias al orquestador, que comprueba el cierre y se encarga del commit y del push según la política Git del proyecto. También puedes invocar la skill de cada rol por separado.
 
 ### Dónde queda el trabajo
 
