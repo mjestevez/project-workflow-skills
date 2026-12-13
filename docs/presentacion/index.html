@@ -62,13 +62,34 @@ dialog::backdrop{background:#03030cbb;backdrop-filter:blur(14px)}
 }
 @media(prefers-reduced-motion:reduce){.layer{animation:none}*{transition:none!important}}
 
-.recipe{display:flex;align-items:center;gap:1.2em;--tone:var(--cyan)}
-.recipe>svg{width:24%;flex-shrink:0}
-.recipe button{margin-left:auto;color:var(--pink);border-color:#ff65f666;flex-shrink:0}
-.recipe [aria-pressed=true] svg{fill:currentColor;filter:drop-shadow(0 0 6px var(--pink))}
-.recipe [aria-pressed=true]{background:#ff65f61a}
-.recipe code{font-family:inherit;font-weight:bold;color:white}
-.recipe div div{color:var(--muted);font-size:clamp(14px,1.15vw,24px)}
+#deck{grid-template-rows:auto auto 1fr auto}
+#path{position:relative;display:grid;grid-template-columns:repeat(8,1fr);margin:3vh 0 0;gap:0}
+#path[hidden]{display:none}
+#path:before{content:"";position:absolute;left:6.25%;right:6.25%;top:calc(var(--size)/2);height:2px;background:linear-gradient(90deg,var(--cyan) var(--progress),#41416b var(--progress));box-shadow:0 0 14px #2ef2ff55}
+#path{--size:clamp(48px,5vw,86px)}
+#path button{position:relative;flex-direction:column;justify-content:start;gap:9px;width:100%;aspect-ratio:auto;background:none;border:none;box-shadow:none;font:600 clamp(12px,1.05vw,22px) var(--mono);color:#afb6d3}
+.orb{display:grid;place-items:center;width:var(--size);height:var(--size);background:#101026;border:2px solid #444467;border-radius:50%;transition:.28s}
+.orb canvas{width:63%;filter:saturate(.6)}
+canvas{image-rendering:pixelated}
+#path .past .orb{border-color:var(--cyan)}
+#path button:is([aria-current],:hover){color:var(--pink)}
+#path button:is([aria-current],:hover) .orb{border-color:var(--pink);box-shadow:0 0 22px #ff65f678,inset 0 0 16px #ff65f640;transform:scale(1.12)}
+#path button[aria-current] canvas{filter:none}
+#path button.optional .orb{border-style:dashed}
+.person{width:clamp(78px,7vw,150px);display:block;margin-bottom:2vh;filter:drop-shadow(0 0 16px #9b64ff55)}
+.skill h2{font-size:min(4.4vw,8vh);overflow-wrap:anywhere;letter-spacing:-.05em}
+.skill.long h2{font-size:min(3.75vw,7vh)}
+#path:not([hidden]) ~ main article{padding-top:2vh;padding-bottom:2vh}
+#path:not([hidden]) ~ main .person{display:none}
+#list{max-height:68vh;overflow:auto}
+@media(max-aspect-ratio:1/1){
+ #path{--size:clamp(32px,9vw,54px)}
+ #path button{font-size:0;gap:0}
+ .skill h2,.skill.long h2{font-size:7.6vw}
+ .skill p{font-size:17px}
+ .person{width:60px}
+}
+main{grid-row:3}footer{grid-row:4}
 </style>
 <div id="deck">
 <header>
@@ -77,6 +98,7 @@ dialog::backdrop{background:#03030cbb;backdrop-filter:blur(14px)}
 <button id="menu" title="Índice (I)" aria-label="Índice"><svg viewBox="0 0 24 24"><path d="M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z"/></svg></button>
 <button id="full" title="Pantalla completa (F)" aria-label="Pantalla completa"><svg viewBox="0 0 24 24"><path d="M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6"/></svg></button>
 </nav></header>
+<nav id="path" aria-label="Flujo de trabajo" hidden></nav>
 <main aria-live="polite"></main>
 <footer><div class="count"><strong id="current"></strong> / <span id="total"></span></div><div id="rail"></div>
 <nav aria-label="Diapositivas">
@@ -87,34 +109,40 @@ dialog::backdrop{background:#03030cbb;backdrop-filter:blur(14px)}
 <dialog><header class="brand">Índice<button id="close" aria-label="Cerrar índice">×</button></header><div id="list"></div></dialog>
 <script>
 const slides = [
- ['Portada','12 skills para agentes de IA','Project<br><em>Workflow</em>','De una idea a una funcionalidad probada, paso a paso.'],
- ['El problema','El reto','¿Dónde está <em>mi receta?</em>','Le pido a la IA que añada favoritos. El corazón cambia de color, pero al recargar la página la receta desaparece.',
- [['01 · Guardar','Marco «Pasta al pesto» como favorita.'],['02 · Recargar','Vuelvo a abrir la aplicación.'],['03 · Comprobar','La lista está vacía. ¿Qué requisito faltaba?']]],
- ['El punto de partida','DevExpert · .agents/skills','De <em>7 a 12</em> skills','Una skill guía al agente en una tarea concreta. El proyecto inicial ya separaba planificación, implementación y revisión.',
- [['5 roles que conservé','build-brief, harness-starter, feature-flow, feature-implementer y feature-validator.'],['feature-spec','Preparaba una especificación por funcionalidad. Rediseñé esa parte del flujo.'],['github-flow','Coordinaba entregas en GitHub. Quedó fuera de mi plugin.']]],
- ['Los cambios','Evolución','¿Qué <em>añadí?</em>','Separé lo que el producto ya hace de lo que queremos cambiar. También incorporé revisión visual y mantenimiento.',
- [['Base y cambios','spec-baseline · feature-propose · feature-delta'],['Diseño y revisión visual','feature-prototyper · feature-visual-validator'],['Mantenimiento','workflow-migrate · test-prune']]],
- ['Preparar el proyecto','Preparación','¿De dónde <em>partimos?</em>','Para una idea nueva, empiezo por los usuarios. Si ya hay código, lo uso para comprobar qué funciona hoy.',
- [['build-brief','Entrevista al usuario y delimita la primera versión del producto.'],['harness-starter','Prepara instrucciones, arranque e índice de tareas. Coordina la documentación inicial.'],['spec-baseline','Documenta cada área. Ya podemos buscar y abrir recetas, pero aún no guardarlas.']]],
- ['Proponer favoritos','Propuesta · draft','<em>Guardar</em> recetas','Con feature-propose reviso el impacto de la idea antes de registrarla como borrador.',
- [['Duplicados','¿Hay otra petición para guardar recetas?'],['Dependencias','Necesitamos poder abrir la ficha de una receta.'],['Cambio visual','Acordamos añadir un corazón y confirmamos la propuesta.']]],
- ['Coordinar el flujo','Orquestación','¿Quién lleva <em>el hilo?</em>','feature-flow consulta el estado de la tarea, delega cada fase en agentes especializados y permite retomar el trabajo.',
- [['01 · Planificar','Preparar el cambio y, si hay interfaz, el prototipo.'],['02 · Implementar','Programar lo acordado y registrar pruebas.'],['03 · Validar y cerrar','Revisar el resultado, corregir y solicitar la aprobación final.']],'«Usa feature-flow para continuar favoritos»'],
- ['Definir el cambio','Planificación · specified','La regla que <em>faltaba</em>','Con feature-delta describo qué requisitos se añaden, cambian o eliminan. La documentación actual se conserva hasta el cierre.',
- [['Dado que…','He guardado «Pasta al pesto» en favoritos.'],['Cuando…','Recargo la página y abro mis favoritos.'],['Entonces…','La receta sigue en la lista.']]],
- ['Revisar el diseño','Primera aprobación','¿Así lo <em>queríamos?</em>','feature-prototyper reutiliza componentes de la aplicación para mostrar el cambio antes de programarlo.',
- [['Sin marcar','♡   Pasta al pesto'],['En favoritos','♥   Pasta al pesto'],['Mi decisión','Reviso resumen, plan y prototipo juntos. Puedo pedir cambios o aprobarlos.']],'Los cambios internos se saltan el prototipo.'],
- ['Implementar','Código · feature-implementer','¿Ya está <em>terminada?</em>','El agente implementa el plan y comprueba su trabajo. Todavía falta que otro agente revise el resultado.',
- [['in_progress','Programar el guardado y la recuperación de favoritos.'],['Evidencias','Ejecutar pruebas y registrar los resultados y las desviaciones.'],['implemented','Entregar el cambio para una revisión independiente.']]],
- ['Validar el comportamiento','Revisión · feature-validator','Volvemos a <em>recargar</em>','Otro agente contrasta el resultado con los requisitos y busca regresiones. Si la receta desaparece, la tarea vuelve a implementación.',
- [['revise','Detalla el fallo. Corregimos el guardado y repetimos la prueba.'],['block','Si no puede verificar el resultado, explica qué impide continuar.'],['accept','La receta sigue ahí y las demás comprobaciones pasan.']]],
- ['Validar la interfaz','Revisión · feature-visual-validator','¿Y si el corazón <em>tapa el título?</em>','Una vez aceptado el código, el validador compara los elementos de la pantalla real con el prototipo.',
- [['Medición','Comprueba cobertura, solapes y recortes.'],['polish','El corazón invade el título. Se pide más espacio y se vuelve a revisar.'],['accept / block','Acepta el diseño verificado o explica por qué no puede validarlo.']]],
- ['Cerrar la tarea','Segunda aprobación','Ahora sí, <em>guardada.</em>','Reviso el resultado y doy el visto bueno. Si pido cambiar la regla, volvemos al delta antes de continuar.',
- [['Aplicar el delta','Conservar los favoritos pasa a ser un requisito vigente.'],['Archivar','feature-flow guarda la documentación del cambio.'],['done','La tarea queda cerrada y puede desbloquear otras que dependan de ella.']]],
- ['Mantenimiento','Fuera del ciclo habitual','Dos skills <em>de apoyo</em>','Las utilizo cuando actualizo el flujo o cuando varias pruebas comprueban exactamente lo mismo.',
- [['workflow-migrate','Adapta el proyecto y las tareas en curso al nuevo formato. Consulta los cambios que afectan a lo acordado.'],['test-prune','Agrupa pruebas por requisito. Propone fusionar o borrar casos repetidos y solo aplica lo que apruebo.']]],
- ['Conclusión','Project Workflow · 12 skills','Una idea.<br><em>Una prueba.</em>','Guardo la receta, recargo la página y ahí sigue. Podemos seguir la misma regla desde la propuesta hasta la prueba final.',null,'¿Preguntas?']
+ ['Portada','12 skills para agentes de IA','Project<br><em>Workflow</em>','Cómo adapté las skills del curso para seguir desarrollando un producto después del MVP.'],
+ ['Después del MVP','Punto de partida · DevExpert','¿Y después <em>del MVP?</em>','Las siete skills del curso me ayudaban a definir el producto, arrancar el proyecto y ejecutar la lista inicial. Al seguir desarrollando, me faltaban dos cosas.',
+ [['Nuevas funcionalidades','¿Cómo registro una idea que no estaba en el plan inicial, compruebo dependencias y evito duplicados?'],['Una referencia común','Cada feature tenía su propia especificación. Para saber cómo funcionaba el producto tenía que reconstruirlo a partir de esos documentos.']]],
+ ['Revisión en solitario','Punto de partida · github-flow','¿Quién revisa <em>mi PR?</em>','Si trabajo solo y soy el autor, ¿qué gano revisando mi propia petición de cambios?',
+ [['En el curso','github-flow coordinaba varias funcionalidades y publicaba las PR. La integración quedaba fuera del flujo.'],['Mi decisión','Dejé fuera github-flow. Un agente distinto revisa la implementación y yo decido si el resultado cumple lo acordado.']]],
+ ['De 7 a 12 skills','Evolución','De 7 a <em>12 skills</em>','Conservé cinco roles y añadí siete. En lugar de feature-spec, ahora documento el producto por áreas y describo cada cambio por separado.',
+ [['5 roles que conservé','build-brief, harness-starter, feature-flow, feature-implementer y feature-validator.'],['3 para gestionar cambios','spec-baseline, feature-propose y feature-delta.'],['4 de diseño y mantenimiento','feature-prototyper, feature-visual-validator, workflow-migrate y test-prune.']]],
+ ['build-brief','Preparación · Descubrimiento','build-brief','Convierte una idea de producto en un alcance que el usuario y el agente entienden de la misma manera.',
+ [['Entrevista','Pregunta quién va a usar el producto, qué necesita hacer y qué restricciones tiene.'],['Resultado','Un brief con el alcance del MVP, las decisiones tomadas y las cuestiones pendientes.']],null,'owner'],
+ ['harness-starter','Preparación · Repositorio','harness-starter','Prepara el entorno para que cualquier agente sepa cómo arrancar el proyecto y encontrar el trabajo pendiente.',
+ [['Punto de entrada','Configura AGENTS.md, CLAUDE.md, init.sh y el índice de funcionalidades.'],['Dos caminos','En un proyecto nuevo organiza el MVP. Si ya hay código, coordina la documentación de lo que existe.']],null,'mechanic'],
+ ['spec-baseline','Preparación · Especificaciones','spec-baseline','Crea una referencia del producto organizada por áreas. Cada requisito describe un comportamiento que se puede comprobar.',
+ [['Proyecto nuevo','Parte de lo acordado durante el descubrimiento.'],['Proyecto existente','Usa el código como evidencia. Las mejoras que todavía no existen se registran aparte.']],null,'archivist'],
+ ['feature-propose','Entrada · draft','feature-propose','Permite incorporar una funcionalidad en cualquier momento, aunque no estuviera en la lista inicial del MVP.',
+ [['Antes de registrarla','Busca duplicados, analiza el impacto y comprueba dependencias. Puede dividir una propuesta grande.'],['Con mi confirmación','Decidimos si cambia la interfaz y la registramos como borrador en el índice.']],null,'owner','Propuesta'],
+ ['feature-flow','Orquestación','feature-flow','Coordina los agentes desde la planificación hasta el cierre. Puedo pedirle que complete una feature o que retome una a medias.',
+ [['¿Por dónde sigue?','Lee el índice, las dependencias y el progreso guardado antes de delegar.'],['¿Cuándo intervengo?','Reviso el plan antes de programar y el resultado antes del cierre.']],null,'conductor','Coordinar'],
+ ['feature-delta','Planificación · specified','feature-delta','Describe la diferencia entre el producto actual y el comportamiento que queremos conseguir.',
+ [['Qué cambia','Identifica requisitos nuevos, modificados o eliminados y prepara un resumen y un plan.'],['Qué se mantiene','Las especificaciones vigentes se actualizan al cerrar la feature. El delta se revisa antes de implementar.']],null,'planner','Delta'],
+ ['feature-prototyper','Diseño · Solo si hay interfaz','feature-prototyper','Prepara una vista previa del cambio antes de escribir el código de la funcionalidad.',
+ [['Reutilizar primero','Consulta la interfaz y el inventario de componentes. Distingue lo que reutiliza de lo que propone crear.'],['Primera aprobación','Reviso el prototipo junto al delta, el resumen y el plan. Si pido cambios, se ajustan antes de continuar.']],null,'designer','Prototipo'],
+ ['feature-implementer','Desarrollo','feature-implementer','Implementa el plan aprobado y deja pruebas de lo que ha comprobado para que otro agente pueda revisarlo.',
+ [['in_progress','Programa el cambio, ejecuta las comprobaciones y documenta cualquier desviación del plan.'],['implemented','Entrega el código y los resultados. La validación independiente sigue pendiente.']],null,'developer','Implementar'],
+ ['feature-validator','Revisión independiente','feature-validator','Un agente distinto contrasta el código y las pruebas con el delta y las especificaciones del proyecto.',
+ [['accept','Cumple los requisitos y supera las comprobaciones de regresión.'],['revise','Indica qué corregir y devuelve la tarea a implementación.'],['block','Explica qué impide verificar el resultado y pausa el flujo.']],null,'inspector','Validar'],
+ ['feature-visual-validator','Revisión · Solo si hay interfaz','feature-visual-validator','Tras la aceptación del código, compara la pantalla real con el prototipo aprobado.',
+ [['Qué mide','Identifica los elementos de la pantalla y comprueba cobertura, recortes y solapes.'],['Qué decide','Acepta el resultado, pide ajustes concretos con polish o explica qué bloquea la revisión.']],null,'photographer','Visual'],
+ ['Cierre','Segunda aprobación · feature-flow','Cerrar la feature','Reviso el resultado. Si cambia el comportamiento acordado, volvemos al delta. Si lo apruebo, el coordinador cierra la tarea.',
+ [['Aplicar el delta','Las especificaciones del proyecto incorporan el comportamiento validado.'],['Archivar y marcar done','Queda el historial del cambio y se desbloquean las funcionalidades que dependían de él.']],null,'archivist','Cierre'],
+ ['workflow-migrate','Mantenimiento · Actualizaciones','workflow-migrate','Al actualizar las skills, adapta los proyectos que ya estaban usando una versión anterior.',
+ [['Conserva el progreso','Migra la estructura del proyecto y las funcionalidades en curso siguiendo las notas de versión.'],['Cuándo pregunta','Automatiza los ajustes mecánicos y consulta las decisiones que cambian lo acordado. Registra la versión instalada.']],null,'mechanic'],
+ ['test-prune','Mantenimiento · Pruebas','test-prune','Agrupa las pruebas por identificador de requisito para localizar las que comprueban lo mismo.',
+ [['Detectar repeticiones','Compara casos entre capas y datos de prueba distintos que verifican la misma regla.'],['Con mi aprobación','Propone qué fusionar o eliminar por área. Solo aplica los cambios que apruebo.']],null,'robot'],
+ ['Conclusión','Project Workflow · 12 skills','Después <em>del MVP</em>','Cada nueva funcionalidad parte de lo que el proyecto ya hace. Al cerrar el cambio, la documentación vuelve a reflejar el producto.',null,'¿Preguntas?']
 ];
 </script>
 <script>
@@ -138,18 +166,151 @@ function artwork(end){
  ${tiles}</svg>`
 }
 const main=$('main'), dialog=$('dialog'), reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const palette={"a":"#1686a2","t":"#15c5c6","d":"#15506b","j":"#ffe0b6","K":"#14101f","H":"#6b3f2a","B":"#e8b84a","S":"#f4c39a","C":"#3dff9e","c":"#1fae66","V":"#8b5cff","v":"#5b3cc4","P":"#ff3df2","L":"#4a4f6e","l":"#6c7299","g":"#bfe9ff","G":"#3dff9e","W":"#ffffff","A":"#2ef2ff","b":"#a0703c","R":"#ff4d6d","Y":"#ffc53d","k":"#b5482b","O":"#ff9f43","o":"#c46a1a","N":"#2a3f9e","U":"#3d5afe","u":"#2536a8","h":"#392338","T":"#ae6040","s":"#d78367","D":"#12605a","M":"#acffde","F":"#282940","I":"#acb6da","J":"#fff1a3","X":"#d1a5ff","p":"#bf266d","E":"#659fff"};
+const sprites={
+ "owner": [
+  "......SSSSSS..........SSjjSSSSSs.......SjWWjSSSSSSs......SjSjSSSSSSSs......SSHHSSSSHHss.....sSKKKKKSKKKKKs....SKKWggKKWggKKs....sHKKggKSKggKHs.....HHKKKssKKKHH......hHHTSSSSTHHh.......hHHhWWhHHh.......atdhHHHHhdta.....attWdhhhhdWtta...attbWWWIIWWWbtta..taSScccLLLWWSSat..aSssWcWWWWWWssSa..dssbWWWLWWWWbssd.....bbbbbbbbbb....",
+  "..J...SSSSSS.......JWJSSjjSSSSSs......JSjWWjSSSSSSs......SjSjSSSSSSSs......SSHHSSSSHHss.....sSKKKKKSKKKKKs....SKKWggKKWggKKs....sHKgKgKSgKgKHs.....HHKKKssKKKHH......hHHTSSSSTHHh.......hHHhWWhHHh.......atdhHHHHhdta.....attWdhhhhdWtta...attbWWWIIWWWbtta..taSScccLLLWWSSat..aSssWcWWWWWWssSa..dssbWWWLLWWWbssd.....bbbbbbbbbb....",
+  "......SSSSSS........W.SSjjSSSSSs.......SjWWjSSSSSSs......SjSjSSSSSSSs......SSHHSSSSHHss.....sSKKKKKSKKKKKs....SKKWggKKWggKKs....sHKggKKSggKKHs.....HHKKKssKKKHH......hHHTSSSSTHHh.......hHHhWWhHHh.......atdhHHHHhdta.....attWdhhhhdWtta...attbWWWIIWWWbtta..taSScccLLLWWSSat..aSssWcWWWWWWssSa..dssbWWWLLLWWbssd.....bbbbbbbbbb....",
+  "......SSSSSS..........SSjjSSSSSs.......SjWWjSSSSSSs......SjSjSSSSSSSs......SSHHSSSSHHss.....sSKKKKKSKKKKKs....SKKWggKKWggKKs....sHKgKgKSgKgKHs.....HHKKKssKKKHH......hHHTSSSSTHHh.......hHHhWWhHHh.......atdhHHHHhdta.....attWdhhhhdWtta...attbWWWIIWWWbtta..taSScccLLLWWSSat..aSssWcWWWWWWssSa..dssbWWWLLLLWbssd.....bbbbbbbbbb...."
+ ],
+ "developer": [
+  ".....H.HH.HH..........HHHTHHHHHT.......HHTTHHHHTHHH......HHHHHhHHHHhh......hHHhhSSShHSh.....DFKKKKKSKKKKKD...MCFKWggKKWggKFCc..CcFKgKgKSgKgKFcD..cDFsFFFSSFFFsFDD...DLhsSShhSSshCD.....cLLshssshCCc.....cCMWKKKKKKWMCc...cCWKIIIIIIIIKWCc..CCcKFLCLLLLFKcCC..CSSKFLLCLLLFKccC..cSSKFLCLCCLFKSSc..DDDKFFFFFFFFKssD....IllllllllllI...",
+  ".....H.HH.HH..........HHHTHHHHHT.......HHTTHHHHTHHH......HHHHHhHHHHhh......hHHhhSSShHSh.....DFKKKKKSKKKKKD...MCFKWggKKWggKFCc..CcFKgKgKSgKgKFcD..cDFsFFFSSFFFsFDD...DLhsSShhSSshCD.....cLLshssshCCc.....cCMWKKKKKKWMCc...cCWKIIIIIIIIKWCc..CCcKFLCLLLLFKcCC..CccKFLLCLLLFKSSC..cSSKFLCLCCLFKSSc..DssKFFFFFFFFKDDD....IllllllllllI...",
+  ".....H.HH.HH..........HHHTHHHHHT.......HHTTHHHHTHHH......HHHHHhHHHHhh......hHHhhSSShHSh.....DFKKKKKSKKKKKD...MCFKWggKKWggKFCc..CcFKgKgKSgKgKFcD..cDFsFFFSSFFFsFDD...DLhsSShhSSshCD.....cLLshssshCCc.....cCMWKKKKKKWMCc...cCWKIIIIIIIIKWCc..CCcKFLCLLLLFKcCC..CSSKFLLCLLLFKccC..cSSKFLCLWCLFKSSc..DDDKFFFFFFFFKssD....IllllllllllI...",
+  ".....H.HH.HH..........HHHTHHHHHT.......HHTTHHHHTHHH......HHHHHhHHHHhh......hHHhhSSShHSh.....DFKKKKKSKKKKKD...MCFKWggKKWggKFCc..CcFKgKgKSgKgKFcD..cDFsFFFSSFFFsFDD...DLhsSShhSSshCD.....cLLshssshCCc.....cCMWKKKKKKWMCc...cCWKIIIIIIIIKWCc..CCcKFLCLLLLFKcCC..CccKFLLCLLLFKccC..cSSKFLCLWWLFKSSc..DssKFFFFFFFFKssD....IllllllllllI..."
+ ],
+ "planner": [
+  "......BBBBB...........BYYJYYBBB........BYJJYYBYYBB......BYYJBBbBBYYBb.....BYBBbSSSsbBYBb....BJbSSSSSSSSBYb....BYbSSSSSSSSBJb...BBYsKSSSSKSsBYb...BYBssSSSSSSssBBb.BBYbbsSSRRSSsbBYb.YBBbXVssssssVXbBb.bbbvVXXWllWXXVvbb...VXbWlWWlWPlbVv...vVVbcWcWLYWWbCCv..vVVbWcWWYSSWbVvv..vSSbWWWKSsSXVVVv...ssbWWWWWsvvvvv......bbbbbbbbbb....",
+  "......BBBBB...........BYYJYYBBB........BYJJYYBYYBB......BYYJBBbBBYYBb.....BYBBbSSSsbBYBb....BJbSSSSSSSSBYb....BYbSSSSSSSSBJb...BBYsSSKSSSSKBYb...BYBssSSSSSSssBBb..BYbbsSSRRSSsbBYbB.BBbXVssssssVXbBbY.bbvVXXWllWXXVvbbb..VXbWlWWlWWlPVv...vVVbcWcWLLWYbCCv..vVVbWcWWWWYSSVvv..vSSbWWWLLKSsSXVv...ssbWWWWWWWsvvv......bbbbbbbbbb....",
+  "......BBBBB...........BYYJYYBBB........BYJJYYBYYBB......BYYJBBbBBYYBb.....BYBBbSSSsbBYBb....BJbSSSSSSSSBYb....BYbSSSSSSSSBJb...BBYsSSKSSSSKBYb...BYBssSSSSSSssBBb..BYbbsSSRRSSsbBYbB.BBbXVssssssVXbBbY.bbvVXXWllWXXVvbbb..VXbWlWWlWWlbPv...vVVbcWcWLLWWYCCv..vVVbWcWWWWWYSSvv..vSSbWWWLLLKSsSXv...ssbWWWWWWWWsvv......bbbbbbbbbb....",
+  "......BBBBB...........BYYJYYBBB........BYJJYYBYYBB......BYYJBBbBBYYBb.....BYBBbSSSsbBYBb....BJbSSSSSSSSBYb....BYbSSSSSSSSBJb...BBYsKSSSSKSsBYb...BYBssSSSSSSssBBb.BBYbbsSSRRSSsbBYb.YBBbXVssssssVXbBb.bbbvVXXWllWXXVvbb...VXbWlWWlWWlbVv...vVVbcWcWPLWWbCCv..vVVbWcWYWWWWbVvv..vSSbcWYSSLLWbvvv...ssbWKSsSXVVVVV......bbbbsvvvvvvv..",
+  "......BBBBB...........BYYJYYBBB........BYJJYYBYYBB......BYYJBBbBBYYBb.....BYBBbSSSsbBYBb....BJbSSSSSSSSBYb....BYbSSSSSSSSBJb...BBYsKSSSSKSsBYb...BYBssSSSSSSssBBb.BBYbbsSSRRSSsbBYb.YBBbXVssssssVXbBb.bbbvVXXWllWXXVvbb...VXbWlWWlPWlbVv...vVVbcWcWYLWWbCCv..vVVbWcWYSSWWbVvv..vSSbcWKSsSXVVVVv...ssbWcWWsvvvvvv......bbbbbbbbbb....",
+  "......BBBBB...........BYYJYYBBB........BYJJYYBYYBB......BYYJBBbBBYYBb.....BYBBbSSSsbBYBb....BJbSSSSSSSSBYb....BYbSSSSSSSSBJb...BBYsSKSSSSKsBYb...BYBssSSSSSSssBBb..BYbbsSSRRSSsbBYb..BBbXVssssssPXbBb..bbvVXXWllWYXVvbb...VXbWlWWlYSSbVv...vVVbcWcWKSsSXVVv..vVVbWcWWWWsvvvvv..vSSbcWcLLLLWbvvv...ssbWcWWWWWWb........bbbbbbbbbb...."
+ ],
+ "designer": [
+  "......pP.............pPPPPPPPP........PXXPPPPPPPp......PXXPPPPPPPPpp.....pPPppppppppppp.....kTOkkSSSSkTTk.....TkTSSSSSSSSTk....kTkSKSSSSKSSskT...kTksRSSSSSSRskT...kkYksSSRRSSskYk...TkkoOssssssOokT...kTLLLLLLLLLLLLTk..oOFAAAALPAAAAFOo..WWFgggLWgggggFWW..oSSgPLWSSggggFOo..WssgPKSsSWOOOOOW...oFggggsooooooo.....llllllllllll...",
+  "......pP.............pPPPPPPPP........PXXPPPPPPPp......PXXPPPPPPPPpp.....pPPppppppppppp.....kTOkkSSSSkTTk.....TkTSSSSSSSSTk....kTkSKSSSSKSSskT...kTksRSSSSSSRskT...kkYksSSRRSSskYk...TkkoOssssssOokT...kTLLLLLLLLPLLLTk..oOFAAAAALWAAAFOo..WWFggggLWSSggFWW..oSSgPPgKSsSWOOOo..WssgPPgggsoooooW...oFgggggggggg.......llllllllllll...",
+  "......pP.............pPPPPPPPP........PXXPPPPPPPp......PXXPPPPPPPPpp.....pPPppppppppppp.....kTOkkSSSSkTTk.....TkTSSSSSSSSTk....kTkSSSKSSSSKskT...kTksRSSSSSSRskT...kkYksSSRRSSskYk...TkkoOssssssOokT...kTLLLLLLLLLLPLTk..oOFAAAAAAALWAFOo..WWFggggggLWSSFWW..oSSgPPgLLKSsSWOo..WssgPPgggggsoooW...oFgggggggggg.......llllllllllll...",
+  "......pP.............pPPPPPPPP........PXXPPPPPPPp......PXXPPPPPPPPpp.....pPPppppppppppp.....kTOkkSSSSkTTk.....TkTSSSSSSSSTk....kTkSSSKSSSSKskT...kTksRSSSSSSRskT...kkYksSSRRSSskYk...TkkoOssssssOokT...kTLLLLLLLLLLLPTk..oOFAAAAAAAALWFOo..WWFgggggggLWSSWW..oSSgPPgLLLKSsSWo..WssgPPggggggsooW...oFgggggggggg.......llllllllllll...",
+  "......pP.............pPPPPPPPP........PXXPPPPPPPp......PXXPPPPPPPPpp.....pPPppppppppppp.....kTOkkSSSSkTTk.....TkTSSSSSSSSTk....kTkSSSKSSSSKskT...kTksRSSSSSSRskT...kkYksSSRRSSskYk...TkkoOssssssOokT...kTLLLLLLLLLLLLTk..oOFAAAAAAAALPFOo..WWFgggggggLWgFWW..oSSgPPgLLLWSSFOo..WssgPPgggKSsSWOW...oFggggggggsooo.....llllllllllll...",
+  "......pP.............pPPPPPPPP........PXXPPPPPPPp......PXXPPPPPPPPpp.....pPPppppppppppp.....kTOkkSSSSkTTk.....TkTSSSSSSSSTk....kTkSSSKSSSSKskT...kTksRSSSSSSRskT...kkYksSSRRSSskYk...TkkoOssssssOLPT...kTLLLLLLLLLLWLTk..oOFAAAAAAALWSSOo..WWFgggggggKSsSWW..oSSgPPgLLLLgsooo..WssgPPgggccggooW...oFgggggggggg.......llllllllllll..."
+ ],
+ "inspector": [
+  "......UUUUUU..........UEEEUUUUUu.......UEUUYJJYUUUu.....UUUNNBYYBNNNu......KFFLLLLFFFK.......HSHHHSSHHHSH......HSSSSSSSSSSH......HsKSSSSKSSsH.......sHTHssHTHs........hHHHhhHHHh........hsSSSSSSsh......YYUEWssssWEUYY...uUEgIIlYIIgUEUUu..UUEgWLoLWWgUYJUu..UUEgWoSSWWgUUYUu..uSSgKSsSEUUUUUUu...ssgIIsNNNNNNNN.....NNNNNYYNNNNN...",
+  "......UUUUUU..........UEEEUUUUUu.......UEUUYJJYUUUu.....UUUNNBYYBNNNu......KFFLLLLFFFK.......HSHHHSSHHHSH......HSSSSSSSSSSH......HsKSSSSKSSsH.......sHTHssHTHs........hHHHhhHHHh........hsSSSSSSsh......YYUEWssssWEUYY...uUEgIIllIYgUEUUu..UUEgWLLLoWgUYJUu..UUEgWWWoSSgUUYUu..uSSgLLKSsSEUUUUu...ssgIIIIsNNNNNN.....NNNNNYYNNNNN...",
+  "......UUUUUU..........UEEEUUUUUu.......UEUUYJJYUUUu.....UUUNNBYYBNNNu......KFFLLLLFFFK.......HSHHHSSHHHSH......HSSSSSSSSSSH......HsSKSSSSKSsH.......sHTHssHTHs........hHHHhhHHHh........hsSSSSSSsh......YYUEWssssWEUYY...uUEgIIllIIgYEUUu..UUEgWLLLWWoUYJUu..UUEgWWWWWoSSUYUu..uSSgLLLLKSsSEUUu...ssgIIIIIIsNNNN.....NNNNNYYNNNNN...",
+  "......UUUUUU..........UEEEUUUUUu.......UEUUYJJYUUUu.....UUUNNBYYBNNNu......KFFLLLLFFFK.......HSHHHSSHHHSH......HSSSSSSSSSSH......HsKSSSSKSSsH.......sHTHssHTHs........hHHHhhHHHh........hsSSSSSSsh......YYUEWsssYWEUYY...uUEgIIlloIgUEUUu..UUEgWLLoSSgUYJUu..UUEgWWKSsSEUUUUu..uSSgLLLLsNNNNNNu...ssgIIIIIIgNN.......NNNNNYYNNNNN..."
+ ],
+ "photographer": [
+  "........UUUU...........UEEEUUUUu........UEUYJJYUUUu......UUUUBYYBNNNu.....NFFLLLLFFFTTH....KFFTHHSSSSSHTH......HTSSSSSSSSTHY.....HSSKSSSSKSsHHT....TsRSSSSSSRsHTTH...hHsSSRRSSshhHTH....UEssssssEU.HT...YYUFgWWWWFFFYYh..uUEIIULLLLggLFUu..UULggLFIIIFLFFUu..uSSFFFlWAAEFRSSu..ussKFFlAKUEFKssu...EEFLFLVUuVLFEE....UUFFFFLVLFFFUU..",
+  "........UUUU...........UEEEUUUUu........UEUYJJYUUUu......UUUUBYYBNNNu.....NFFLLLLFFFTTH....KFFTHHSSSSSHTH......HTSSSSSSKSTHY.....HShhhSSSFFFHHT....TIISLLLLggLFTTH...LggLFIIIFLFFHTH..SSFFFlWAAEFRSST...ssKFFlAKUEFKssh..uEEFLFLVUuVLFEEu..UUUFFFFLVLFFFUUu..uUUUFKUUUUKFUUUu..uUUUUFKKKKFUUUUu...uuuuuuuuuuuuuu.....NNNNNYYNNNNN...",
+  "........UUUU...........UEEEUUUUu........UEUYJJYUUUu......UUUUBYYBNNNu.....NFFLLLLFFFTTH....KFFTHHSSSSSHTH......HTSSSSSSKSTHY.....HShhhSSSFFFHHT....TIISLLLLggLFTTH...LggLFlllFLFFHTH..SSFFFlVVVlFRSST...ssKFFlVKVlFKssh..uEEFLFlVVVlLFEEu..UUUFFFFlllFFFUUu..uUUUFKUUUUKFUUUu..uUUUUFKKKKFUUUUu...uuuuuuuuuuuuuu.....NNNNNYYNNNNN...",
+  "........UUUU...........UEEEUUUUu........UEUYJJYUUUu......UUUUBYYBNNNu.....NFFLLLLFFFTTH....KFFTHHSSSSSHTH......HTSKSSSSKSTHY.....HSSKSSSSKSsHHT....TsRSSSSSSRsHTTH...hHsSSRRSFFFhHTH....IIsLLLLggLFHT...YLggLFIIIFLFFYh..uSSFFFlWAAEFRSSu..UssKFFlAKUEFKssu..uEEFLFLVUuVLFEEu..uUUFFFFLVLFFFUUu...uuuuuuuuuuuuuu.....NNNNNYYNNNNN..."
+ ],
+ "mechanic": [
+  "........oo.............OOOOOOO..........OJJOYOOOoo.......OYYOOYoOOHoo......OOOOOOOOOOOOo.....HTTsssssooooo.....HHSSSSSSSSHh......HSKSSSSKSSsH......hsTTTssTTTLh.......hHHHhhHHHh........hsSSSSSRRSS.....OOEgssssWRSssJ...oOJIIIOOWlOUJOoo..OOIFWWIWlRUYUUOo..JSSlYWWlIluUUoJJ..ossFlllNNNuUUOOo...oullluuuuuUuuo.....NNINNllNNNNN...",
+  "........oo.............OOOOOOO..........OJJOYOOOoo.......OYYOOYoOOHoo......OOOOOOOOOOOOo.....HTTsssssooooo.....HHSSSSSSSSHh......HSKSSSSKSSsH......hsTTTssTTTLh.......hHHHhhHHHh........hsSSSSSSsh......OOEgssssssUEOo...oOJIIIOOOORRSSOo..OOIFWWIWWWkSssJo..JSSlYWWllluUJOoJ..ossFlllNNNuUUOOo...oullluuuuuUuuo.....NNINNllNNNNN...",
+  "........oo.............OOOOOOO..........OJJOYOOOoo.......OYYOOYoOOHoo......OOOOOOOOOOOOo.....HTTsssssooooo.....HHSSSSSSSSHh......HSKSSSSKSSsH......hsTTTssTTTLh.......hHHHhhHHHh........hsSSSSSSsh......OOEgssssssUEOo...oOJIIIOOOOOUUJOo..OOIFWWIUURUYUUOo..JSSlYWWWWWRRSSJJ..ossFlllNNNuSssJo...oullluuuuuUJOo.....NNINNllNNNNN...",
+  "........oo.............OOOOOOO..........OJJOYOOOoo.......OYYOOYoOOHoo......OOOOOOOOOOOOo.....HTTsssssooooo.....HHSSSSSSSSHh......HSKSSSSKSSsH......hsTTTssTTTLh.......hHHHhhHHHh........hsSSSSSSsh......OOEgssssssUEOo...oOJIIIOOOORRSSOo..OOIFWWIWWWkSssJo..JSSlYWWllluUJOoJ..ossFlllNNNuUUOOo...oullluuuuuUuuo.....NNINNllNNNNN..."
+ ],
+ "robot": [
+  "........AA................Il............WgggggggII.......WgIIIIIIIIIl.....gWFFFFFFFFFFIl...UEIFKKKKKKKKKIlU.EUWIKgAKKKgAKKIWEUEUgIKAAKKKAAKKIgEUuUEIFKKKKKKKKKIEUu.uNgWgggIIIIIIlNu....lIIIIIIIIlll.........LLllLL........EUIIIIIIIIIIUE...EIIFCKKKKKKKFuUE..ullWKCKAWKKKFIIu...LIFCKKKKKKKW.l......FKKEEKKKKFI.......llllllllll....",
+  "........AA................Il............WgggggggII.......WgIIIIIIIIIl.....gWFFFFFFFFFFIl...UEIFKKKKKKKKKIlU.EUWIKgAKKKgAKKIWEUEUgIKAAKKKAAKKIgEUuUEIFKKKKKKKKKIEUu.uNgWgggIIIIIIlNu....lIIIIIIIIlll.........LLllLL........EUIIIIIIIIIIUE...EUuFCKKKKKKKFIIE..uIIFKCKAAWKKWllu...l.WCKKKKKKKFIL.....IFKKEEEKKKF........llllllllll....",
+  "........AA................Il............WgggggggII.......WgIIIIIIIIIl.....gWFFFFFFFFFFIl...UEIFKKKKKKKKKIlU.EUWIKgAKKKgAKKIWEUEUgIKAAKKKAAKKIgEUuUEIFKKKKKKKKKIEUu.uNgWgggIIIIIIlNu....lIIIIIIIIlll.........LLllLL........EUIIIIIIIIIIUE...EIIFCKKKKKKKFuUE..ullWKCKAAAWKFIIu...LIFCKKKKKKKW.l......FKKEEEEKKFI.......llllllllll....",
+  "........AA................Il............WgggggggII.......WgIIIIIIIIIl.....gWFFFFFFFFFFIl...UEIFKKKKKKKKKIlU.EUWIKgAKKKgAKKIWEUEUgIKAAKKKAAKKIgEUuUEIFKKKKKKKKKIEUu.uNgWgggIIIIIIlNu....lIIIIIIIIlll.........LLllLL........EUIIIIIIIIIIUE...EUuFCKKKKKKKFIIE..uIIFKCKAAAAWWllu...l.WCKKKKKKKFIL.....IFKKEEEEEKF........llllllllll...."
+ ],
+ "conductor": [
+  ".......WW..W..........W.WWWgWW.W........gWWgWWWWgW........WWggWgggWW........WgSSgSSSgW........IgggSSgggI........gSKSSSSKSg........ISKSSSSKSI.......gIsSSSSSSsIg..W.WW.IsSShhSSsI..W..gIL.LRSSSSRL...g...FLLWRRWWRRWLWY....FLFFRkRRkRFFgI....LFFFLgWWgLFFLF....FFFLLWYgWLLFFF.....KFFFLWWLFFFK......KFFFFYgFFFFK......KKKKKLLKKKKK...",
+  "....W..WW..Wg.........W.WWWgWW.W........gWWgWWWWgW........WWggWgggWW........WgSSgSSSgW........IgggSSgggI........gSKSSSSKSg........ISKSSSSKSI.......gIsSSSSSSsIg.......IsSSHHSSsI.........LsSSSSsL........FLWRRWWRRWLF..W.WWLFFRkRRkRFFLFg..gILFFLgWWgLFFWY....FLFLLWYgWLLFgI....FLFFFLWWLFFFLF.....KFFFFYgFFFFK......KKKKKLLKKKKK...",
+  ".......WW..W..........W.WWWgWW.W........gWWgWWWWgW........WWggWgggWW........WgSSgSSSgW........IgggSSgggI........gSKSSSSKSg........ISKSSSSKSI.......gIsSSSSSSsIg.......IsSSHHSSsI.........LsSSSSsL........FLWRRWWRRWLF.....FLFFRkRRkRFFLF....LFFFLgWWgLFFFL...WWFFLLWYgWLLFWW...gILFFFLWWLFFFYggW..FLFFFFYgFFFFLF....FLKKKKLLKKKKK...",
+  ".....g.WW.WW.W........W.WWWgWW.W........gWWgWWWWgW........WWggWgggWW........WgSSgSSSgW........IgggSSgggI........gKSSSSKSSg........IKSSSSKSSI.......gIsSSSSSSsIg.......IsSSHHSSsI.........LsSSSSsW......WWFLWRRWWRRWgF....gILFFRkRRkRFFYW....FLFFLgWWgLFFgI....FLFLLWYgWLLFLF.....KFFFLWWLFFFK......KFFFFYgFFFFK......KKKKKLLKKKKK..."
+ ],
+ "archivist": [
+  ".......gIII............WggIIIIl.........gIIIlllIll.......gIlSSSSSSlIl......IlSSSSSSSSll......lSFFFSSFFFSI......IFWggFFWggFI......IFgKgSSgKgFI......lSFFFssFFFSI.......lIsIllIsIl.........lIIhhobSS.......HbWlIIIHHssH.....ggWWWWWTTTWgHg...gWgWLLLWRRRgIHWg..WSSWWWWWWWWgUbgW..IssWLLWWWWWgLHgI...ggWWWWWWWWgHHg.....hhhhhhhhhhhh...",
+  ".......gIII............WggIIIIl.........gIIIlllIll.......gIlSSSSSSlIl......IlSSSSSSSSll......lSFFFSSFFFSI......IFWggFFWggFI......IFgKgSSgKgFI......lSFFFssFobSS.......lIsIllIHHss........lIIhhTTTWg......HbWlIIIRRRgI.....ggWWWWWWWWgbHg...gWgWLLLWWWWgHHWg..WSSWWWWWWWWgUbgW..IssWLLWWWWWgLHgI...ggWWWWWWWWgHHg.....hhhhhhhhhhhh...",
+  ".......gIII............WggIIIIl.........gIIIlllIll.......gIlSSSSSSlIl......IlSSSSSSSSll......lSFFFSSFFFSI......IFWggFFWggFI......IFgKgSSgKgFI......lSFFFssFFFSI.......lIsIllIsIl.........lIIhhIIl........HbWlIIIIlWbH.....gHbWWgDobSSbHg...gWgWWWWWHHssHHWg..WggWLLLTTTWgUbgW..ISSWWWWRRRgILHgI...ssWLLWWWWWgHHg.....gWWWWWWWWghh...",
+  ".......gIII............WggIIIIl.........gIIIlllIll.......gIlSSSSSSlIl......IlSSSSSSSSll......lSFFFSSFFFSI......IFWggFFWggFI......IFgKgSSgKgFI......lSFFFssFFFSI.......lIsIllIsobSS.......lIIhhIIHHss.....gWWWWWWWTTTWg....ggWLLLWWWcRRgI...gSSWWWWcWcWgYHWg..WssWLLWWcWWYWYgW..IggWWWWWWWWgYHgI...gHHHHHYYHHHHHg.....hhhhhhhhhhhh...",
+  ".......gIII............WggIIIIl.........gIIIlllIll.......gIlSSSSSSlIl......IlSSSSSSSSll......lSFFFSSFFFSI......IFWggFFWggFI......IFgKgSSgKgFI......lSFFFssFFFSI.......lIsIllIsIobSS......lIIhhIIlHHss....HbWlIIIIlTTTWg...ggWWWWWWWWRRRgI..gWgWLLLWWWcgHHWg..WSSWWWWcWcWgUbgW..IssWLLWWcWWgLHgI...ggWWWWWWWWgHHg.....hhhhhhhhhhhh...",
+  ".......gIII............WggIIIIl.........gIIIlllIll.......gIlSSSSSSlIl......IlSSSSSSSSll......lSFFFSSFFFSI......IFWggFFWggFI......IFgKgSSgKgFI......lSFFFssFFFSI.......lIsIllIsIobSS......lIIhhIIlHHss....HbWlIIIIlTTTWg...ggWWWWWWWWRRRgI..gWgWLLLWWWcgHHWg..WSSWWWWcWcWgUbgW..IssWLLWWcWWgLHgI...ggWWWWWWWWgHHg.....hhhhhhhhhhhh..."
+ ]
+};
+// Fotogramas de los personajes de Workflow Board. Cada letra representa un píxel.
+function buddy(role){
+ const canvas=document.createElement('canvas');
+ canvas.width=canvas.height=18;
+ canvas.setAttribute('aria-hidden','true');
+ canvas.dataset.role=role;
+ paint(canvas,0);
+ return canvas;
+}
+function paint(canvas,frame){
+ const ctx=canvas.getContext('2d'),frames=sprites[canvas.dataset.role];
+ ctx.clearRect(0,0,18,18);
+ for(const [i,pixel] of [...frames[frame%frames.length]].entries()){
+  if(pixel==='.')continue;
+  ctx.fillStyle=palette[pixel];
+  ctx.fillRect(i%18,Math.floor(i/18),1,1);
+ }
+}
+let frame=0;
+setInterval(()=>{
+ if(!document.hidden&&!reduced.matches){
+  frame++;
+  document.querySelectorAll('.person,#path [aria-current] canvas').forEach(c=>paint(c,frame));
+ }
+},380);
+
+const track=$('#path');
+slides.forEach((slide,i)=>{
+ if(!slide[7])return;
+ const b=document.createElement('button');
+ b.dataset.slide=i;
+ b.title=slide[0];
+ b.setAttribute('aria-label',slide[0]);
+ if(slide[1].includes('Solo si'))b.className='optional';
+ const orb=document.createElement('span');
+ orb.className='orb';
+ orb.append(buddy(slide[6]));
+ b.append(orb,slide[7]);
+ b.onclick=()=>go(i);
+ track.append(b);
+});
+function fold(article,n,enter){
+ const orb=track.querySelector('[data-slide="'+n+'"] .orb').getBoundingClientRect();
+ const box=article.getBoundingClientRect();
+ const x=orb.x+orb.width/2-box.x-box.width/2;
+ const y=orb.y+orb.height/2-box.y-box.height/2;
+ const frames=[
+  {opacity:0,transform:'translate('+x+'px,'+y+'px) scale(.035,.08)',filter:'blur(8px)'},
+  {opacity:1,transform:'translate(0,0) scale(1)',filter:'blur(0)'}
+ ];
+ const animation=article.animate(enter?frames:frames.reverse(),{
+  delay:enter?265:0,duration:enter?520:265,fill:enter?'backwards':'forwards',
+  easing:enter?'cubic-bezier(.16,.85,.25,1)':'cubic-bezier(.65,0,.9,.45)'
+ });
+ if(!enter)animation.onfinish=()=>article.remove();
+}
 let index=-1;
 function go(n){
  if(n<0||n>=slides.length||n===index)return;
  const [name,section,title,body,items,note]=slides[n];
  const dir=n>index?1:-1, animate=!reduced.matches&&index>=0;
+ const [role,node]=slides[n].slice(6);
  const old=main.firstElementChild;
+ const fromNode=slides[index]?.[7];
+ track.hidden=!node;
+ if(node){
+  const pos=[...track.children].findIndex(b=>+b.dataset.slide===n);
+  track.style.setProperty('--progress',100*pos/(track.children.length-1)+'%');
+ }
  main.querySelectorAll('[aria-hidden="true"]:is(article)').forEach(el=>el.remove());
  main.getAnimations({subtree:true}).filter(a=>a.effect.getTiming().iterations!==Infinity).forEach(a=>a.finish());
  if(old){
   if(animate){
    old.setAttribute('aria-hidden','true');
-   old.animate([{opacity:1},{opacity:0,transform:'translateX('+(-dir*9)+'vw) scale(.93)',filter:'blur(8px)'}],{duration:290,fill:'forwards'}).onfinish=()=>old.remove();
+   if(fromNode&&node)fold(old,index,false);
+   else old.animate([{opacity:1},{opacity:0,transform:'translateX('+(-dir*9)+'vw) scale(.93)',filter:'blur(8px)'}],{duration:290,fill:'forwards'}).onfinish=()=>old.remove();
   }else old.remove();
  }
  index=n;
@@ -157,30 +318,16 @@ function go(n){
  if(n===0)article.className='cover';
  const heading=n?'h2':'h1';
  article.innerHTML=`<section><div class="kicker">${section}</div><${heading}>${title}</${heading}><p>${body}</p>${note?'<small>'+note+'</small>':''}</section><figure class="${items?'':'art'}">${items?items.map(([a,b],j)=>`<div class="row" style="--tone:${colors[j]}"><code>${a}</code><div>${b}</div></div>`).join(''):artwork(n>0)}</figure>`;
- if(name==='Revisar el diseño'){
-  const figure=article.querySelector('figure');
-  figure.firstElementChild.remove();
-  figure.firstElementChild.outerHTML=`<div class="row recipe">
-   <svg viewBox="0 0 120 120" aria-hidden="true">
-    <circle cx="60" cy="60" r="57" fill="#222346" stroke="#958dcb" stroke-width="2"/>
-    <circle cx="60" cy="60" r="45" fill="#14132a" stroke="#7061af"/>
-    ${Array.from({length:13},(_,j)=>`<ellipse cx="60" cy="54" rx="33" ry="15" transform="rotate(${j*31} 60 60)" fill="none" stroke="${j%2?'#ffcd72':'#d99c57'}" stroke-width="3"/>`).join('')}
-    <path d="M56 59Q34 61 34 39Q56 38 56 59M58 60Q59 33 80 37Q83 58 58 60" fill="#3dff9e"/>
-    <g fill="#ff6379"><circle cx="68" cy="76" r="8"/><circle cx="36" cy="66" r="6"/><circle cx="81" cy="52" r="6"/></g>
-   </svg>
-   <div><code>Pasta al pesto</code><div role="status">Pulsa el corazón</div></div>
-   <button aria-pressed="false" aria-label="Marcar como favorita"><svg viewBox="0 0 24 24"><path d="M12 21 3 12C-2 5 7 -1 12 6 17 -1 26 5 21 12Z"/></svg></button>
-  </div>`;
-  const heart=figure.querySelector('button');
-  heart.onclick=()=>{
-   const saved=heart.getAttribute('aria-pressed')==='false';
-   heart.setAttribute('aria-pressed',String(saved));
-   figure.querySelector('[role=status]').textContent=saved?'Guardada en favoritos':'Sin guardar';
-   if(!reduced.matches)heart.animate([{transform:'scale(1)'},{transform:'scale(1.25)'},{transform:'scale(1)'}],350);
-  };
+ if(role){
+  article.className=title.length>=18?'skill long':'skill';
+  const face=buddy(role);
+  face.className='person';
+  article.querySelector('section').prepend(face);
+  if(name===title)article.querySelector('h2').innerHTML='<em>'+title+'</em>';
  }
  main.prepend(article);
- if(animate){
+ if(animate&&node)fold(article,n,true);
+ else if(animate){
   article.querySelectorAll('section>*,.row,figure>svg').forEach((el,j)=>{
    el.animate([{opacity:0,transform:'perspective(900px) translateX('+dir*85+'px) rotateY('+dir*12+'deg)'},{opacity:1,transform:'none'}],{delay:125+j*52,duration:510,easing:'cubic-bezier(.15,.82,.22,1)',fill:'backwards'});
   });
