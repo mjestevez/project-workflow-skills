@@ -8,16 +8,6 @@ El tablero web opcional [Workflow Board](https://github.com/mjestevez/project-wo
 
 La skill `work-standards` para aplicar estándares de ingeniería y entrega Git se instala desde su propio marketplace. [Project Standards](https://github.com/mjestevez/project-standards)
 
-## Demo de Workflow Board
-
-Del brief a la web en funcionamiento en 1 min 29 s.
-
-https://github.com/user-attachments/assets/a8be6884-9014-4ede-87ab-39daffa29a0b
-
-[Descargar el vídeo en MP4](docs/workflow-board-demo.mp4)
-
-La música es un fragmento de [«Loopster» de Kevin MacLeod](https://incompetech.com/music/royalty-free/index.html?isrc=USUAN1800007), con volumen ajustado y fundidos, bajo licencia [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-
 ## Instalación personal en Codex
 
 Con el contenido publicado en GitHub:
