@@ -41,9 +41,11 @@ All paths are relative to the repository root.
 
 ## Hard Rules
 
+In the Board, use its decision cards and final confirmation instead of native dialogs. During confirmed execution, skip all interview and confirmation prompts, including delegated ones.
+
 - Do not implement product code, initialize frameworks, install dependencies or modify application source.
 - Do not reopen product discovery unless the discovery docs are missing (new project) or contradictory enough to block the harness.
-- This skill itself writes only `AGENTS.md`, the `CLAUDE.md` symlink, `init.sh`, `ENVIRONMENT.md`, the visual inventory in `DESIGN.md` for UI projects and `docs/features/feature_list.json` (as `[]` when it does not exist). Everything else is written by the delegated skills.
+- This skill itself writes only `AGENTS.md`, the `CLAUDE.md` symlink, `init.sh`, `ENVIRONMENT.md`, `DESIGN.md` and explicitly requested images under `docs/design/concepts/` for UI projects and `docs/features/feature_list.json` (as `[]` when it does not exist). Everything else is written by the delegated skills.
 - `AGENTS.md` is the single source of truth for agent instructions; `CLAUDE.md` is always a symlink to it, never a separate file.
 - Do not create a root `PROGRESS.md`, `ARCHITECTURE.md`, implementation plans or extra docs unless the user explicitly asks after this skill finishes.
 - Keep `AGENTS.md` short and routing-oriented. It is a landing page, not an encyclopedia.
@@ -65,7 +67,15 @@ Check which target files exist (`AGENTS.md`, `CLAUDE.md`, `init.sh`, `docs/specs
 
 If `CLAUDE.md` exists as a regular file, do not delete it: merge its useful content into `AGENTS.md`, show the user what was moved, and ask before replacing it with the symlink.
 
-### 3. Write The Repo-Level Files
+### 3. Confirm The Harness And Write The Repo-Level Files
+
+Before writing, settle the project type, file merges, language, startup checks, functional areas and any initial backlog decisions required by delegated skills. Include the following design decisions only for UI projects.
+
+Review the brief, existing interface, design assets and catalog. Preserve authoritative sources. Where direction is missing, agree on the foundations and whether optional concept images are wanted. Default to written guidance alone. Offer generation only when available. Resolve tool limitations before confirmation. Use the [design guide](references/design.md) for the template and image rules.
+
+Present one summary covering files, decisions, checks, delegated work and, for UI projects, the visual inventory and any explicitly requested concepts. A confirmed Board summary covers these decisions for this skill and its delegates. Apply only that plan without another interview. Report unexpected blockers without choosing new scope or asking follow-up questions.
+
+For UI projects create or update `DESIGN.md` with the agreed foundations. Only when explicitly approved, use `imagegen` for one to three concepts, save them in `docs/design/concepts/` and link them with their prompts as inspiration. Do not infer approval of a generated image from approval to generate it.
 
 Before scaffolding a UI project, establish the [visual inventory](../feature-flow/references/visual-inventory.md) in `DESIGN.md` from the existing interface or agreed brief. Preserve existing guidance and link the canonical catalog. When merging existing or custom agent instructions, include a short pointer to reuse the inventory and keep it current. Skip this for projects without a UI.
 
@@ -99,6 +109,7 @@ Before finishing, verify:
 - `init.sh` is executable (or tell the user to run `chmod +x init.sh`) and contains only real commands.
 - `docs/features/feature_list.json` is valid JSON.
 - `gate --preflight` lists every tool of `ENVIRONMENT.md` as present on this host, or the user knows what to install.
+- For UI projects, verify the inventory in `DESIGN.md` and the links to any approved sources and requested concepts. Skip design files entirely for non-UI projects.
 - The delegated skills passed their own quality gates.
 - No extra files were created.
 

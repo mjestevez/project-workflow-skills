@@ -21,6 +21,8 @@ Use this skill to turn an unclear project, significant feature, or product chang
 
 ## Hard Rules
 
+In the Board, use its decision cards and final confirmation instead of native dialogs. During confirmed execution, skip all interview and confirmation prompts, including delegated ones.
+
 - Do not implement code.
 - Do not create `AGENTS.md`, `features.yaml`, `PROGRESS.md`, issue backlogs, task plans, or implementation plans until the user explicitly asks after discovery is complete.
 - Ask one question at a time. Include a recommended answer when useful.
@@ -28,8 +30,7 @@ Use this skill to turn an unclear project, significant feature, or product chang
 - Create or update only the controlled discovery documents listed below.
 - Keep documents concise and maintainable. Avoid context rot, duplicated statements, and stale open questions.
 - Before creating or updating discovery documents, ask which language to use for project documents if the user has not already chosen it. Do not assume from the conversation language.
-- For products/features with a visual interface, discover existing design assets and create or update `DESIGN.md` after the MVP or new-feature direction is clear.
-- If the user asks to create design direction and no source-of-truth design exists, use the `imagegen` skill for a small number of UI concept images, then save the accepted project-bound images under `docs/design/concepts/` and reference them from `DESIGN.md`.
+- Record UI requirements and existing references in the brief. Leave visual direction, concept images, `DESIGN.md` and the visual inventory to `harness-starter`. Never request or generate concepts during discovery.
 - Treat this as a teaching workflow: explain why each artifact exists when introducing it. If the user mentions training, a workshop, a course, or students, read `references/teaching-notes.md` before starting (see Teaching Mode below).
 
 ## Controlled Outputs
@@ -48,8 +49,6 @@ Optional split-out documents, only when they would reduce confusion rather than 
 - `docs/user-and-access-model.md` — use when roles, permissions, ownership, revocation, or access rules are central to the project.
 - `docs/technical-discovery.md` — use when stack, integrations, data, deployment, or operational constraints require focused treatment.
 - `docs/mvp-scope.md` — use when the MVP boundaries are large enough that they would make `docs/build-brief.md` hard to read.
-- `DESIGN.md` — use when the MVP or feature has a visual interface. If the user already has app designs, screenshots, Figma/Pencil files, brand guidelines, or references, capture how they should be used. If not, create an initial design direction with tokens and rationale.
-- `docs/design/concepts/*.png` — optional generated UI concept images when the user explicitly wants image-generated design direction and no authoritative design assets exist. These are visual references, not implementation artifacts.
 - `docs/adr/*.md` — use only for hard-to-reverse decisions with real trade-offs.
 
 Read `references/output-documents.md` before writing or updating these files.
@@ -138,30 +137,9 @@ Narrow the project to a vertical slice that proves the riskiest useful behavior.
 
 Capture explicit non-goals. Non-goals are part of the product definition.
 
-### 7. Discover Product Design Direction
+### 7. Record Existing UI Constraints
 
-Run this step after the MVP or new-feature direction is clear, and only when the product/feature has a visual interface.
-
-First discover whether the user already has design inputs:
-
-- Figma, Pencil, Sketch, screenshots, wireframes, design docs, or brand guidelines,
-- screenshots of the existing product being replaced,
-- reference products or visual inspiration,
-- logo, colors, typography, component library, or marketing site constraints.
-
-If design assets exist, record where they are and whether they are source of truth, inspiration, outdated, or partial.
-
-If design assets do not exist, decide whether the user wants generated visual concepts before locking `DESIGN.md`. If yes, use the `imagegen` skill in its default built-in mode for 1-3 concept mockups that show the product feel across the most important surfaces. Good defaults are:
-
-- one primary user-facing screen for the MVP's first workflow,
-- one secondary operational or edge-state screen when the MVP has internal users,
-- one compact mobile or responsive variant when mobile behavior is materially important.
-
-Treat generated UI images as direction-setting references. Do not assume generated text, exact spacing, or component details are authoritative. Save only accepted or useful project-bound concepts under `docs/design/concepts/`, record the prompt and role in `DESIGN.md`, and mark each concept as source of truth, inspiration, rejected, or needs iteration.
-
-Create or update `DESIGN.md` for agents. Seed its [visual inventory](../feature-flow/references/visual-inventory.md) from accepted foundations and existing UI, linking any current catalog. Use it to give future coding agents persistent visual direction: design tokens plus human-readable rationale. Do not over-design every screen; define enough visual identity, layout principles, core screens, components, and accessibility expectations to prevent agents from improvising inconsistent UI.
-
-`DESIGN.md` should be useful for an MVP or a significant new feature. For a non-visual project, explicitly mark visual design as not applicable in the relevant brief and do not create `DESIGN.md`.
+For a visual product, record target surfaces, accessibility needs, existing references and their authority in the brief. If there are no references, say so and continue. Pass any explicit design requests along as requirements for the harness. Skip this step for projects without a UI.
 
 ### 8. Record Decisions Sparingly
 
@@ -184,7 +162,7 @@ Run this step when discovery is about to close, or when the user explicitly asks
 - Mark remaining questions as `Blocking next phase`, `Implementation-time`, or `Later`.
 - Mark unresolved critical sections with the decision needed and why it blocks or can be deferred.
 - Check that relevant access revocation/expiry, verification/testing, observability, operational ownership, and MVP validation have an agreed position or an explicit open decision.
-- For visual products/features, check that design assets were either referenced or `DESIGN.md` was created with enough direction for future UI implementation. If `imagegen` was used, verify that project-bound concept images are saved under `docs/design/concepts/`, referenced from `DESIGN.md`, and clearly marked as directional rather than exact UI source.
+- For UI projects, check that agreed constraints and any existing references are recorded. Missing design assets never block discovery.
 - Keep each document concise enough to be reread by an agent; if a document grows large, summarize decisions and move details to later planning docs only when the user asks.
 
 ### 10. Stop Condition
@@ -197,12 +175,11 @@ Stop discovery when there is enough information to answer:
 - What access rules matter?
 - What technology constraints shape the project?
 - What is the MVP vertical slice?
-- If visual UI exists: what visual direction or design source should agents follow?
-- If generated design concepts exist: which images are accepted as inspiration, and what prompt or constraint produced them?
+- If visual UI exists: which UI requirements and existing references apply?
 - What is explicitly out of scope?
 - What remains unknown?
 
-Before treating the brief as agreed, summarize the decisions, scope boundaries and open items and ask the user to confirm the summary. If any decision still blocks the next phase, keep it open and identify what would resolve it. After confirmation, ask whether to proceed to the next phase, such as deriving `AGENTS.md`, feature slices, or an implementation plan.
+Before writing, settle decisions required for discovery, including document language and any ADR approvals. Present the decisions, scope, deferred items and files for confirmation. A confirmed Board summary is the final approval. Apply and verify only that summary, report the result and stop. Do not reopen questions or launch the harness.
 
 ## Teaching Mode
 

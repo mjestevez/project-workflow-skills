@@ -2,7 +2,7 @@
   "skills": [
     {
       "name": "build-brief",
-      "version": "65a294ea5d6aa668844015077c238120ac66eb5b6852d58c8393635fe7467f8b",
+      "version": "c394fcf167f292932353e75b3b8261a9dc74cea97e6b7a5a460fe37c05260fb9",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -87,10 +87,11 @@
     },
     {
       "name": "harness-starter",
-      "version": "a60bc964f81a676520b8ef865bac9b6f13b5acd04ecf95c32827a201d1fb7af6",
+      "version": "eb0d186f178bcdeb9e6ac761d4851bcbe87f93468ce0ce4b60af772a070911c9",
       "files": [
         "SKILL.md",
-        "agents/openai.yaml"
+        "agents/openai.yaml",
+        "references/design.md"
       ]
     },
     {

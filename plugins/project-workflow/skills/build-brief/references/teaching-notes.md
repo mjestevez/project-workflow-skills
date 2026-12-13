@@ -23,8 +23,6 @@ Show that project documentation is not ceremony. Each artifact exists to remove 
 - `docs/user-and-access-model.md`: prevents security and permission ambiguity.
 - `docs/technical-discovery.md`: prevents hidden platform/integration constraints.
 - `docs/mvp-scope.md`: prevents overbuilding.
-- `DESIGN.md`: prevents visual drift and gives implementation agents stable UI direction before feature work starts.
-- `docs/design/concepts/`: keeps generated visual concepts close to the repo when `imagegen` is used for direction rather than leaving them as ephemeral chat artifacts.
 - `docs/risks-and-open-questions.md`: prevents pretending unknowns are decisions.
 - ADRs: preserve the reasoning behind expensive decisions.
 
@@ -32,7 +30,6 @@ Show that project documentation is not ceremony. Each artifact exists to remove 
 
 - Do not create every file at once just to look organized.
 - Do not let the agent implement after discovery.
-- Do not let generated UI mockups become unreviewed product truth; write the accepted direction into `DESIGN.md`.
 - Do not turn the glossary into a PRD.
 - Do not accept vague terms like "admin", "content", "access", "project", or "status" without examples.
 - Do not hide trade-offs; they are the point of the exercise.

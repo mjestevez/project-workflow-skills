@@ -83,7 +83,7 @@ Para usar las confirmaciones del workflow, abre un cliente que admita el diálog
 
 En proyectos con interfaz, `DESIGN.md` indica dónde consultar los componentes, estilos, iconos y ejemplos reales. Si ya hay un catálogo, enlázalo con su ruta o comando de previsualización. La [guía del inventario](plugins/project-workflow/skills/feature-flow/references/visual-inventory.md) incluye un formato mínimo para proyectos que aún no tienen uno.
 
-`build-brief` recoge la dirección aprobada y `harness-starter` identifica lo que ya existe. Para adoptar el inventario en proyectos con un harness anterior, utiliza `workflow-migrate`. La migración conserva el catálogo existente y no modifica la aplicación.
+`build-brief` recoge los requisitos y las referencias visuales existentes. En proyectos con interfaz, `harness-starter` crea o actualiza `DESIGN.md` y el inventario visual. Para adoptar el inventario en proyectos con un harness anterior, utiliza `workflow-migrate`. La migración conserva el catálogo existente y no modifica la aplicación.
 
 En cada cambio de interfaz, el prototipo y el plan identifican qué reutilizar, ampliar o crear. Quien implementa mantiene el inventario y los ejemplos junto al código. El validador de código comprueba la reutilización y el impacto sobre otros consumidores. El validador visual usa el plan para medir los estados afectados. La revisión de código también se aplica a ajustes sin prototipo. Las tareas sin interfaz no necesitan inventario.
 
@@ -128,7 +128,7 @@ Antes de implementar, el flujo también puede pedir una decisión de diseño si 
 | `docs/specs/<area>.md` | Requisitos vigentes e historial por área. |
 | `docs/features/archive/<id>/` | Artefactos de la feature cerrada, incluido `validation.md`. |
 
-Las rutas de proyecto se resuelven desde el repositorio sobre el que trabajas. Las skills, sus referencias y la CLI se cargan desde el plugin instalado. `build-brief` puede usar ImageGen para conceptos visuales si el entorno lo ofrece y se solicitan.
+Las rutas de proyecto se resuelven desde el repositorio sobre el que trabajas. Las skills, sus referencias y la CLI se cargan desde el plugin instalado. `harness-starter` puede usar ImageGen para conceptos visuales si el entorno lo ofrece y se solicitan.
 
 ## CLI de Python
 
