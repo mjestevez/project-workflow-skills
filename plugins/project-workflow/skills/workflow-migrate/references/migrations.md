@@ -10,6 +10,16 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 1.1.0
+
+- Released: 2026-12-16
+- Changes: Session approvals support conversation. The orchestrator coordinates setup and closing uses accepted evidence. Role context and preflight use declared scenario prerequisites. New closures summarize coverage, timing and delivery metrics.
+- Automatic: none
+- Steps:
+  - Project: review tool, service and integration declarations in `ENVIRONMENT.md`. In the main checkout with a feature index, run `migrate --archive` to report affected closures and net bytes saved. Apply archive cleanup separately only when requested. Recording 1.1.0 does not require deleting review artifacts.
+  - Open features: for each existing verification plan run `gate <id> --preflight --diagnose` in its checkout. Report missing or undeclared prerequisites to the planner. Add `requires` when planning new or revised scenarios. Existing plans remain readable. Preserve approvals, evidence and sealed handoffs. Record coverage and timing prospectively only.
+- Ask: none
+
 ## 1.0.0
 
 - Released: 2026-12-13
