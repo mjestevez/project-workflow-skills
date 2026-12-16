@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 1.1.2
+
+- Released: 2026-12-16
+- Changes: Board implementers and visual validators can inspect the approved HTML and sampled images under contract 10. Reopen the board after updating the workflow.
+- Automatic: none
+- Steps: none
+- Ask: none
+
 ## 1.1.1
 
 - Released: 2026-12-16

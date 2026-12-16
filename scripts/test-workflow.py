@@ -732,12 +732,40 @@ class WorkflowTest(unittest.TestCase):
         page.write_text(page.read_text().replace("accent:feeding", "accent:feeding accent:sleep"))
         self.assertIn("duplicate data-fidelity", check("design")["problems"][0])
 
+    def test_contract_10_visual_read_permissions(self):
+        manifest = json.loads((CLI.parent.parent / "assets/workflow.json").read_text(encoding="utf-8"))
+        self.assertEqual(manifest["contract"], 10)
+        roles = manifest["roles"]
+        for role in ("implementer", "visual"):
+            self.assertEqual(roles[role]["deny_read"], ["*/feature_list.json"])
+            self.assertEqual(roles[role]["max_read_lines"], 250)
+        self.assertIn("*.png", roles["validator"]["deny_read"])
+
+    def test_board_read_guard_with_visual_roles(self):
+        import runpy
+        board = CLI.parents[6] / "workflow-board/plugins/feature-board/skills/feature-board/scripts/read_guard.py"
+        if not board.is_file():
+            self.skipTest("Optional sibling Workflow Board checkout")
+        guard = runpy.run_path(str(board))["Guard"]
+        manifest = json.loads((CLI.parent.parent / "assets/workflow.json").read_text(encoding="utf-8"))
+        self.prototype()
+        capture = self.folder / "screenshots/list.png"
+        capture.parent.mkdir()
+        capture.write_bytes(b"png")
+        for role in ("implementer", "visual", "validator"):
+            reader = guard(manifest, "sample", self.root, role)
+            self.assertIsNotNone(reader.decide("read", {"path": str(self.folder.parent / "feature_list.json")}))
+            blocked = reader.decide("view_image", {"path": str(capture)})
+            self.assertEqual(bool(blocked), role == "validator")
+            if role != "validator":
+                self.assertIsNone(reader.decide("read", {"path": str(self.folder / "prototype/prototype.html")}))
+
     def test_fidelity_upgrade_keeps_legacy_visual_projects(self):
         self.prototype()
         (self.root / ".project-workflow.json").write_text('{"version":"1.1.0"}', encoding="utf-8")
         self.commit("Existing visual project")
         result = self.run_cli("migrate", "--apply")
-        self.assertEqual(result["pending"], ["1.1.1"])
+        self.assertEqual(result["pending"], ["1.1.1", "1.1.2"])
         self.assertEqual(result["applied"], [])
         self.assertNotIn("archive", result)
         self.run_cli("migrate", "--record")

@@ -550,8 +550,7 @@
       "avatar": "photographer",
       "node": "visual",
       "deny_read": [
-        "*/feature_list.json",
-        "*/prototype/prototype.html"
+        "*/feature_list.json"
       ],
       "max_read_lines": 250,
       "task_suffix": "Judge it independently: you did not implement it. The task baseline is commit {baseline}.",
@@ -583,14 +582,7 @@
       "avatar": "developer",
       "repair_avatar": "mechanic",
       "deny_read": [
-        "*.png",
-        "*.jpg",
-        "*.jpeg",
-        "*.webp",
-        "*.gif",
-        "*.heic",
-        "*/feature_list.json",
-        "*/prototype/prototype.html"
+        "*/feature_list.json"
       ],
       "max_read_lines": 250,
       "node": "implementacion",

@@ -1,10 +1,10 @@
 # Project Workflow Skills
 
-**Project Workflow 1.1.1** reúne doce skills para Codex, Claude Code y OpenCode para descubrir un producto, preparar el repositorio y entregar features verificadas. Cada feature se especifica como un delta sobre las specs funcionales. Las specs se actualizan al cerrar la feature, cuando el comportamiento ya se ha implementado y validado. Consulta la versión del plugin en [el manifiesto](plugins/project-workflow/plugin.json).
+**Project Workflow 1.1.2** reúne doce skills para Codex, Claude Code y OpenCode para descubrir un producto, preparar el repositorio y entregar features verificadas. Cada feature se especifica como un delta sobre las specs funcionales. Las specs se actualizan al cerrar la feature, cuando el comportamiento ya se ha implementado y validado. Consulta la versión del plugin en [el manifiesto](plugins/project-workflow/plugin.json).
 
 El tablero web opcional [Workflow Board](https://github.com/mjestevez/project-workflow-board) se instala desde su propio marketplace. En modo servidor, el operador te guía para completar el brief, preparar el repositorio o migrarlo antes de abrir el tablero.
 
-Desde 1.1.0, `workflow-migrate` solo registra la versión 1.1.1. Los prototipos, volcados y aprobaciones existentes siguen siendo válidos.
+Desde 1.1.0, `workflow-migrate` solo registra la versión 1.1.2. Los prototipos, volcados y aprobaciones existentes siguen siendo válidos.
 
 Al actualizar desde 1.0.0, ejecuta `workflow-migrate` en cada proyecto. La [migración a 1.1.0](plugins/project-workflow/skills/workflow-migrate/references/migrations.md#110) revisa los requisitos de las features abiertas y estima el ahorro de normalizar el histórico. Si hay capturas o prototipos que retirar, se pide una sola confirmación para todo el histórico antes de aplicar cambios.
 
