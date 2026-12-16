@@ -1063,6 +1063,22 @@ class WorkflowTest(unittest.TestCase):
         self.assertEqual(self.run_cli(*command, "--apply")["changed"], 0)
         self.assertEqual(snapshot(), after)
 
+    def test_existing_archive_header_gets_metrics_once_and_retains_historical_notes(self):
+        folder = self.archived_example()
+        old = "# Old\n\n<!-- project-workflow:archive-v1 -->\n## Resumen del cierre\n\n### Limitaciones\n\nCustom note\n"
+        (folder / "feature.md").write_text(old, encoding="utf-8")
+        (folder / "validation.md").write_text("## Notes\n456/458, external delivery untested.\n", encoding="utf-8")
+        self.commit("First archive format")
+        self.run_cli("migrate", "--archive", "--apply")
+        self.assertEqual(self.run_cli("migrate", "--archive")["changed"], 0)
+        text = (folder / "feature.md").read_text(encoding="utf-8")
+        self.assertEqual(text.count("### Métricas"), 1)
+        self.assertTrue(text.endswith("Custom note\n"))
+        coverage = self.run_cli("metrics", "example")["coverage"]
+        self.assertIn("456/458", coverage["reported_notes"]["Notes"])
+        self.assertIsNone(coverage["suites"])
+        self.assertIsNone(coverage["limited"])
+
     def test_archive_cleanup_rejects_untracked_review_files_and_links(self):
         folder = self.archived_example()
         extra = folder / "prototype/local"
@@ -1516,6 +1532,7 @@ CASES
         self.assertEqual(row["coverage"][0]["previous"], unit["failures"])
         self.assertEqual(row["coverage"][1]["status"], "skipped")
         self.assertEqual(self.run_cli("metrics", "example")["coverage"]["suites"], row["coverage"])
+        self.assertEqual(self.run_cli("check-evidence", "example")["coverage"]["suites"], row["coverage"])
         self.assertTrue(self.run_cli("handoff", "verify", "example", "--handoff", delivery["handoff_id"])["valid"])
         report = (self.folder / "validation.md").read_text(encoding="utf-8")
         self.assertIn("456/458", report)
@@ -1804,6 +1821,37 @@ CASES
         review = self.run_cli("policy", "example", "--review")
         self.assertTrue(review["ok"], review)
         self.run_cli("policy", "example", "--approve", review["token"], "--channel", "conversation")
+
+    def test_close_carries_nine_scenarios_baseline_failures_and_untested_delivery(self):
+        self.handoff_ready()
+        path = self.folder / "verification-plan.json"
+        template = json.loads(path.read_bytes())["scenarios"][0]
+        scenarios = [dict(template, id=f"case-{i}") for i in range(9)]
+        path.write_text(json.dumps({"scenarios": scenarios}), encoding="utf-8")
+        self.run_cli("revision", "example", "--confirm", self.run_cli("revision", "example")["revision"])
+        self.assertTrue(self.run_cli("verify-handoff", "example", "--actor", "validator")["passed"])
+        failures = ["guards", "buttons"]
+        data = {"criteria": [dict(id=s["id"], result="passed") for s in scenarios],
+                "coverage": [dict(suite="Unitarias", environment="local", source="reused", evidence="test log",
+                                  passed=456, total=458, failures=failures,
+                                  baseline=dict(revision="abc123", evidence="baseline log", failures=failures)),
+                             dict(suite="Entrega externa", environment="device", source="skipped", evidence="sin proveedor")]}
+        self.assertTrue(self.submit("validator", "accept", data)["ok"])
+        self.approve_for_close()
+        self.run_cli("measure", "example", "--phase", "close")
+        self.assertTrue(self.run_cli("close", "example", "--check")["ready"])
+        self.run_cli("measure", "example", "--stop", "--ready", "yes")
+        self.assertEqual(self.run_cli("close", "example", "--apply")["closed"], "example")
+        info = self.run_cli("metrics", "example")
+        self.assertEqual(info["coverage"]["known_failures"], [])
+        self.assertTrue(info["timing"]["first_close_ready"])
+        self.assertTrue(info["coverage"]["limited"])
+        self.assertEqual(len(info["coverage"]["scenarios"]["checks"]), 9)
+        self.assertEqual(info["coverage"]["scenarios"]["checks"][0]["environment"], "any")
+        text = (self.folder.parent / "archive/example/feature.md").read_text(encoding="utf-8")
+        for marker in ("9 de 9", "456/458", "2 fallos previos", "Entrega externa", "Sin ejecutar", "sin proveedor"):
+            self.assertIn(marker, text)
+            self.assertIn(marker, str(info["summary"]))
 
     def test_old_journal_finishes_before_archive_migration(self):
         self.handoff_ready()

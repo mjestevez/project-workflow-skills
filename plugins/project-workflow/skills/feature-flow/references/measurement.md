@@ -1,9 +1,10 @@
-# Measuring a feature
+# Session timing
 
-One owner records one timeline per feature. In session the orchestrator uses the CLI. On the board leave collection to the board owner. A client without timing support still has the recorded attempts and handoffs. Never ask the user to provide telemetry or infer effort from gaps between commits.
+The orchestrator owns one clock per active feature. On the board leave it to the board owner. Never ask for telemetry.
 
-- Once the feature exists, switch at each phase boundary with `measure <id> --phase PHASE --role ROLE`. Phases are `proposal`, `delta`, `prototype`, `plan`, `implementation`, `validation`, `visual`, `close`. Roles are `flow` (default), `planner`, `prototyper`, `implementer`, `validator`, `visual`. A switch ends the previous interval and starts the next at the same instant.
-- Use `--kind active` (default) for work, `repeat` for repeated work. Before a wait, switch within the same phase to `approval` for a planned approval, `product` for a user decision, `permission` for authorization, `service` for a service wait, `environment` for a prerequisite or `channel` for a missing interaction mechanism. Switch back on resume. End unrelated breaks with `--stop`. Use `--discard` for an interval whose end was lost. Open or discarded intervals contribute no time.
-- Pass only observed deltas for the **ending** interval: `--input-tokens`, `--output-tokens`, `--bytes-read` and its byte-identical subset `--repeated-bytes`. Omit missing counters. Never convert bytes into tokens or reuse cumulative totals.
-- Time the first closure check with `measure <id> --phase close`. After each check and before applying the close run `measure <id> --stop --ready yes` when both ready and ok, otherwise use `--ready no`. Do not update the timeline during journal recovery.
-- `metrics <id>` reports observed counts and seconds. Phase seconds are wall-clock intervals, not billable CPU time. Human time includes approvals, product and permission waits. The independent verification durations may overlap these intervals. Never sum them together. Missing observations are unknown. Usage totals cover reported intervals only. See `workflow-timing.json` for the individual intervals.
+- Switch with `measure <id> --phase PHASE [--role ROLE] [--kind KIND]`. Use proposal, delta, prototype, plan, implementation, validation, visual or close. Use the dispatched role or flow (default).
+- Use active (default) or repeat for work. Switch before waits to approval (planned), product (decision), permission, service, environment or channel (missing interaction tool). Switch back on resume. Use `--stop` before unrelated breaks or `--discard` for a lost endpoint.
+- Each switch or stop can report observed deltas for the ending interval via `--input-tokens`, `--output-tokens`, `--bytes-read` and its byte-identical subset `--repeated-bytes`. Omit missing counters. Never estimate tokens.
+- Time each close check. Before applying, run `measure <id> --stop --ready yes` when both ready and ok, otherwise use `--ready no`. Skip measurement during recovery.
+
+`metrics <id>` sums completed intervals. Never add verification durations to phase times, which may overlap them.

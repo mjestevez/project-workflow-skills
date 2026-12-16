@@ -17,7 +17,7 @@ The CLI is a set of tools: it computes, runs and records, and returns facts. It 
 | `log` | `<id> --title TITLE [--input FILE]` | every role that writes `progress.md` |
 | `check-role` | `<id> --role {planner,prototyper,implementer,validator,visual} [--outcome OUTCOME]` | orchestrator: what the role left, with `problems` where it differs from what the outcome usually leaves |
 | `handoff` | `{brief,submit,verify,defer,migrate} <id> [--role {implementer,validator,visual}] [--outcome OUTCOME] [--input FILE] [--handoff ID] [--candidate TREE] [--since UNIX_TIME] [--contract N] [--item KEY] [--approval TEXT] [--reason TEXT]` | implementer and validators (`brief`, `submit`); orchestrator (`verify`, `defer`); board (`migrate`) |
-| `check-evidence` | `<id>` | orchestrator and board: the final review's candidate, known failures, deferred items, manual scenarios and reuses, with `problems` (no acceptance, stale evidence, open findings) |
+| `check-evidence` | `<id>` | orchestrator and board: the final review's candidate, suite coverage, known failures, deferred items, manual scenarios and reuses, with `problems` (no acceptance, stale evidence, open findings) |
 | `reuse` | `<id> --actor {implementer,validator,visual} --reason TEXT` | orchestrator: carries a verification over to the current code tree and host (see Evidence) |
 | `evidence` | `<id> [--actor {implementer,validator,visual}]` | orchestrator: what changed since each verification record, as facts (see Evidence) |
 | `verify-handoff` | `<id> --actor {implementer,validator,visual} [--partial] [--timeout SECONDS] [--baseline COMMIT] [--fresh]` | implementer and validators, on the candidate they deliver |
@@ -98,6 +98,4 @@ The `revisions` object distinguishes four values.
 
 `stage-plan` lists the untracked files that belong to the feature (its folder, files in folders the repository already has, paths that `plan.md` or `progress.md` names) and the untracked folders and top-level files nothing in the feature accounts for, which stay out of the commit.
 
-## Suite evidence
-
-Validator handoffs may include a `coverage` array alongside the report and criteria. Each row names `suite`, `environment`, `source` (run, reused, manual, skipped or unknown) and `evidence` (a short reference or reason). For executed checks supply integer `passed`, `total` and all distinct failing IDs in `failures`. Split omitted checks into separate skipped rows without counts. Include `baseline` only for an actual comparison of the same checks and environment, with `revision`, `evidence` and the complete list of `failures` at that revision. Missing comparison leaves failures unclassified, even if the report calls them historical. This declaration supplements the independent gate, never replaces it.
+See [suite evidence](coverage.md) for validator coverage rows.

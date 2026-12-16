@@ -119,7 +119,7 @@ In session, after closing and committing, give a concise handoff. Its headings a
 - `Qué cambia en la app`: the validator's client summary, in plain words, including differences from the summary confirmed before implementation.
 - `Specs actualizadas`: one line per spec (e.g. `scoring.md: +SCO-003, ~SCO-001`).
 - `Cómo probarlo`: the automatic command (usually `./init.sh`) plus concrete manual steps when the feature has observable behavior; state env vars, services or ports needed.
-- `Validación`: verdict and the most relevant checks that actually ran.
+- `Validación`: use `metrics <id>` for results and limitations. Separate passed scenarios, prior failures, unclassified failures and untested boundaries. Keep missing measurements unknown.
 - `Commit`: hash and message, plus push result or the specific blocker.
 - `Siguiente`: next feature id and its next role.
 

@@ -84,6 +84,10 @@ def measure(skills, case):
         for role in CASES[case]:
             skill = read(ROLES[role] + "/SKILL.md")
             refs = list(references(case, role, skill))
+            if role == "flow" and b"(measurement.md)" in guide:
+                refs.append("flow/references/measurement.md")
+            if role == "validator" and b"references/coverage.md" in skill:
+                refs.append("flow/references/coverage.md")
             instructions = len(project) + len(skill) + sum(len(read(ref)) for ref in refs)
             context = handoff = repeated = b""
             if role == "flow":

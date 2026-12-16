@@ -2283,6 +2283,71 @@ ARCHIVE_MARKER = "<!-- project-workflow:archive-v1 -->"
 REVIEW_LINK = re.compile(r"!?\[([^\]\n]+)\]\((?:\./)?(?:prototype|screenshots)/[^)\n]*\)")
 
 
+METRICS_MARKER = "<!-- project-workflow:metrics-v1 -->"
+
+
+def metric_lines(data, archive=False):
+    """Compact human view. Keep times from two overlapping sources separate."""
+    coverage = data["coverage"]
+    lines = []
+    scenarios = coverage["scenarios"]
+    if coverage["limited"]:
+        lines.append("Validación funcional aprobada con limitaciones")
+    if not archive and coverage["known_failures"]:
+        lines.append("Fallos conocidos del control automático — " + ", ".join(coverage["known_failures"]))
+    if not archive and scenarios and scenarios["passed"] is not None:
+        lines.append(f"Escenarios automáticos aprobados — {scenarios['passed']} de {scenarios['total']}")
+    if coverage["suites"]:
+        for row in coverage["suites"]:
+            result = {"skipped": "Sin ejecutar", "unknown": "Sin datos"}.get(row["status"],
+                      f"{row['passed']}/{row['total']}")
+            details = [row["suite"], result, row["environment"]]
+            for key, label in (("previous", "fallos previos"), ("regressions", "regresiones"),
+                               ("unclassified", "fallos sin comparación con la base")):
+                if row[key]:
+                    details.append(f"{len(row[key])} {label}")
+            if row["status"] in ("skipped", "unknown"):
+                details.append(row["evidence"])
+            lines.append(" · ".join(" ".join(part.split()) for part in details))
+    elif coverage["report"]:
+        lines.append("Suites complementarias — Sin datos estructurados. Consultar el informe de validación.")
+    implementation = data["implementation"]
+    if implementation:
+        repairs = implementation["repairs"]
+        lines.append(f"Entregas — {implementation['deliveries']} · Reparaciones funcionales — {repairs['functional']} "
+                     f"· Visuales — {repairs['visual']} · Hallazgos recurrentes — {len(implementation['recurring'])}")
+    attempts_summary = data["attempts"]
+    if attempts_summary:
+        line = f"Verificaciones — {attempts_summary['count']} · Reintentos sobre el mismo candidato — {attempts_summary['same_candidate_retries']}"
+        if attempts_summary["environment_retries"] is not None:
+            line += f" · Por entorno — {attempts_summary['environment_retries']}"
+        lines.append(line)
+    timing = data["timing"]
+    if timing and timing["phase_seconds"]:
+        totals = {}
+        for phase in timing["phase_seconds"].values():
+            for kind, seconds in phase.items():
+                totals[kind] = totals.get(kind, 0) + seconds
+        names = {"active": "Trabajo", "repeat": "Repetición", "human": "Espera humana", "service": "Servicio",
+                 "channel": "Canal", "environment": "Entorno"}
+        lines.append(" · ".join(f"{names[kind]} — {seconds:.1f} s" for kind, seconds in totals.items()))
+        lines.append(f"Aprobaciones previstas — {timing['planned_approvals']} · Pausas — {sum(timing['pauses'].values())}")
+        if timing["first_close_ready"] is not None:
+            lines.append("Cierre listo al primer intento — " + ("Sí" if timing["first_close_ready"] else "No"))
+    else:
+        lines.append("Tiempos de fase — Sin datos")
+    return lines
+
+
+def archive_metrics(folder):
+    data = feature_metrics(folder)
+    lines = [METRICS_MARKER, "### Métricas", ""]
+    for line in metric_lines(data, archive=True):
+        # Evidence can mention retired links. Keep it plain text inside this navigation header.
+        lines.append("- " + html.escape(line).replace("[", "&#91;").replace("]", "&#93;"))
+    return "\n".join(lines) + "\n\n"
+
+
 def archive_header(folder, entry, feature, validation):
     """Report only recorded facts. Old archives may predate any of the structured records."""
     unknown = "Sin información registrada"
@@ -2381,6 +2446,12 @@ def archive_updates(folder, entry, validation):
             lead = revised[:pos]
             separator = "" if not lead or lead.endswith("\n\n") else "\n" if lead.endswith("\n") else "\n\n"
             revised = lead + separator + (header + revised[pos:] if headings else header.rstrip() + "\n")
+        if name == "feature.md" and METRICS_MARKER not in revised.splitlines():
+            start = revised.index(ARCHIVE_MARKER) + len(ARCHIVE_MARKER)
+            limit = re.search(r"(?m)^### Limitaciones\r?$", revised[start:])
+            if limit:
+                pos = start + limit.start()
+                revised = revised[:pos] + archive_metrics(folder) + revised[pos:]
         if revised != text:
             updates[name] = revised
     return updates
@@ -3835,7 +3906,7 @@ def attempt_metrics(rows):
 
 
 TIMELINE = "workflow-timing.json"
-PHASES = ("proposal", "delta", "prototype", "plan", "implementation", "validation", "visual", "close")
+TIMING_PHASES = ("proposal", "delta", "prototype", "plan", "implementation", "validation", "visual", "close")
 ACTIVITIES = ("active", "repeat", "service", "approval", "channel", "environment", "product", "permission")
 USAGE = ("input_tokens", "output_tokens", "bytes_read", "repeated_bytes")
 ACTORS = ("flow", "planner", "prototyper", "implementer", "validator", "visual")
@@ -3916,9 +3987,10 @@ def feature_metrics(folder):
     implementer = record("verification-implementer.json")
     visual = record("verification-visual.json")
     suites = None
-    if latest and latest in valid and latest.get("outcome") in ("accept", "revise"):
-        if latest["outcome"] == "revise" or not acceptance_problem(latest, validator):
-            suites = latest.get("coverage")
+    accepted = bool(latest and latest in valid and not latest.get("problems")
+                    and not acceptance_problem(latest, validator))
+    if accepted or (latest and latest in valid and latest.get("outcome") == "revise"):
+        suites = latest.get("coverage")
     scenarios = record("verification-plan.json").get("scenarios")
     results = validator.get("results")
     summary = None
@@ -3926,7 +3998,15 @@ def feature_metrics(folder):
         manual = [s["id"] for s in scenarios if s.get("mode") == "manual"]
         passed = sum(s.get("mode") != "manual" and results.get(s["id"]) == 0
                      for s in scenarios) if isinstance(results, dict) else None
-        summary = {"total": len(scenarios), "passed": passed, "manual": manual}
+        checks = []
+        for scenario in scenarios:
+            ident = scenario["id"]
+            code = results.get(ident) if isinstance(results, dict) else None
+            checks.append({"id": ident, "environment": scenario.get("environment"),
+                           "mode": scenario.get("mode", "command"),
+                           "status": "manual" if ident in manual else "unknown" if code is None
+                           else "passed" if code == 0 else "failed"})
+        summary = {"total": len(scenarios), "passed": passed, "manual": manual, "checks": checks}
     records = [r for r in (implementer, validator, visual) if r]
     known = sorted({x for r in records for x in r.get("known_failures", [])})
     report = read_text(safe_path(folder / "validation.md"))
@@ -3939,7 +4019,10 @@ def feature_metrics(folder):
     for item in decisions_in(folder):
         kind = item.get("kind", "other")
         decisions[kind] = decisions.get(kind, 0) + 1
-    return {"timing": timing_metrics(folder), "coverage": {"scenarios": summary, "suites": suites,
+    limited = accepted and bool(known or (summary and summary["passed"] != summary["total"])
+                                or any(row["status"] != "pass" for row in suites or []))
+    return {"timing": timing_metrics(folder),
+            "coverage": {"scenarios": summary, "suites": suites, "limited": limited if accepted and (limited or suites) else None,
                          "candidate": latest.get("candidate") if latest and latest in valid else None,
                          "known_failures": known if any("known_failures" in r for r in records) else None,
                          "report": "validation.md" if report else None, "reported_notes": historical or None},
@@ -3953,7 +4036,8 @@ def metrics(args):
     require(entry, f"Unknown feature: {args.id}")
     folder = feature_path(args.id, entry["status"] == "done")
     require(folder.is_dir(), f"Missing feature folder: {folder}")
-    return {"id": args.id, "status": entry["status"], **feature_metrics(folder)}
+    data = feature_metrics(folder)
+    return {"id": args.id, "status": entry["status"], "summary": metric_lines(data), **data}
 
 
 def attempts_command(args):
@@ -4133,8 +4217,10 @@ def verify_attempt(args):
     except StepFailed as error:
         # A step that did not pass is the attempt's result: the role reads the cause and decides what to do.
         cause = " ".join(str(error).split())[:500]
+        environment_error = isinstance(error, EnvironmentUnavailable) or any(
+            steps.get(name, {}).get("outcome") == "environment" for name in ("gate", "static"))
         finished.update(outcome="failed", error=type(error).__name__, cause=cause,
-                        failure_kind="environment" if isinstance(error, EnvironmentUnavailable) else "check")
+                        failure_kind="environment" if environment_error else "check")
         return {"actor": args.actor, "passed": False, "cause": str(error), "steps": steps,
                 "attempt": attempt["attempt"]}
     except (KeyboardInterrupt, SystemExit) as error:
@@ -4441,6 +4527,8 @@ def acceptance_problem(handoff, record):
     """A later block or replacement verification must not inherit an older accept in the report."""
     if handoff["outcome"] != "accept" or handoff.get("seal") != handoff_seal(handoff):
         return "latest handoff has no sealed acceptance"
+    if any(row.get("regressions") for row in handoff.get("coverage", [])):
+        return "coverage reports new failures on the candidate"
     # An explicit reuse appends to the record. Check its accepted prefix without changing the file.
     original = dict(record)
     reuses = list(original.get("reused_for", []))
@@ -4527,7 +4615,9 @@ def check_evidence(args):
     reused = {actor: [item for item in json.loads(read_text(verification_record_path(feature_path(args.id), actor))
                                                   or "{}").get("reused_for", []) if item.get("tree") == candidate["tree"]]
               for actor in ("validator", "visual")}
-    return {**candidate, "known_failures": known, "deferred": deferred, "manual": manual_scenarios(args.id),
+    coverage = feature_metrics(feature_path(args.id))["coverage"]
+    coverage.pop("reported_notes")  # The complete historical excerpts belong to metrics, not each review.
+    return {**candidate, "coverage": coverage, "known_failures": known, "deferred": deferred, "manual": manual_scenarios(args.id),
             "reused": {actor: items for actor, items in reused.items() if items},
             "problems": problems, "ok": not problems}
 
@@ -4883,7 +4973,7 @@ def cli():
     command = commands.add_parser("measure", help="switch or end a measured workflow interval")
     command.add_argument("id")
     action = command.add_mutually_exclusive_group(required=True)
-    action.add_argument("--phase", choices=PHASES)
+    action.add_argument("--phase", choices=TIMING_PHASES)
     action.add_argument("--stop", action="store_true")
     action.add_argument("--discard", action="store_true")
     command.add_argument("--role", choices=ACTORS, default="flow")

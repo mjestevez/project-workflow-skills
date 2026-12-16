@@ -166,6 +166,8 @@ Las skills llaman a [`workflow.py`](plugins/project-workflow/skills/feature-flow
 | `scaffold feature <id> --input <archivo.json>` | Crea `feature.md` (resumen, motivación, alcance acordado e impacto en las specs) y `progress.md` con los datos confirmados. La skill registra la entrada en el índice. |
 | `scaffold harness` | Completa los archivos iniciales del repositorio. Admite un resumen en español o inglés, o documentos preparados con `--agents` y `--init`. |
 | `gate [id] --preflight --diagnose` | Consulta la plataforma y las dependencias de cada escenario. Sin `--diagnose`, el preflight puede arrancar todos los servicios aplicables del proyecto. |
+| `metrics <id>` | Consulta la [cobertura y las métricas](#métricas-y-cobertura) de una feature activa o archivada. |
+| `measure` | Registra los intervalos observados por el orquestador y el consumo que declare el cliente. |
 | `close` | Comprueba el cierre con `--check`, aplica el delta y archiva con `--apply`, reanuda con `--resume` y limpia el registro de recuperación con `--finish` tras el commit. |
 
 Normalmente basta con invocar la skill correspondiente. Para inspeccionar un proyecto desde una terminal, usa la ruta absoluta al script instalado y apunta al proyecto que quieras consultar:
@@ -179,6 +181,24 @@ python3 /ruta/al/workflow.py --root /ruta/al/proyecto check-delta --next-id EXP
 En sesión, tras la aprobación final, `close <id> --check` lee `validation.md` y obtiene la revisión aceptada de la evidencia del validador. El resultado distingue el diseño, la revisión original, la aceptación vigente y la revisión actual del delta y sus especificaciones. Si falta evidencia, `accepted_delta` queda en `null`. Con `ready` y `ok` en `true`, el orquestador ejecuta `close <id> --apply`. El comando comprueba de nuevo el candidato antes de archivar. Workflow Board conserva su propio mecanismo de aprobación y sus argumentos explícitos. [Procedimiento de cierre](plugins/project-workflow/skills/feature-flow/references/closing.md)
 
 El parser usa los encabezados estructurales en inglés de las plantillas, como `Delta`, `Added`, `Requirements` y `History`. La prosa conserva el idioma del proyecto. Si un repositorio existente tradujo esos encabezados, normalízalos antes de automatizar el cierre.
+
+### Métricas y cobertura
+
+Consulta una feature activa o cerrada desde la raíz del proyecto con `python3 /ruta/al/workflow.py metrics <id>`. El comando devuelve JSON sin escribir en el proyecto. El campo `summary` contiene el resumen en español. Los campos sin datos se indican con `null`.
+
+| Campo | Qué mide |
+|---|---|
+| `coverage` | Escenarios, suites por entorno y origen, comparación con la base y fallos conocidos. Si el informe antiguo solo tiene prosa, `reported_notes` conserva las notas disponibles. |
+| `implementation` | Entregas y reparaciones por categoría al cambiar de candidato. Un hallazgo es recurrente si aparece con el mismo identificador y categoría sobre candidatos distintos. |
+| `attempts` | Intentos, desenlaces y segundos de verificación por rol. Un reintento de entorno requiere un fallo de prerrequisitos seguido de otro intento del mismo rol y tipo sobre el mismo candidato. |
+| `decisions`, `evidence_reuses` | Decisiones registradas por clase y reutilizaciones explícitas de evidencias. |
+| `timing` | Tiempos por fase, esperas, repeticiones, aprobaciones previstas, pausas, primer intento de cierre y consumo observado por rol. |
+
+El validador aporta [evidencias por suite](plugins/project-workflow/skills/feature-flow/references/coverage.md). Una suite puede tener fallos previos aunque pasen todos los escenarios de la feature. El CLI solo clasifica fallos frente a una comparación registrada por el validador. Distingue entre una prueba omitida y un resultado desconocido. Las cifras de una feature activa describen los registros disponibles. Comprueba su vigencia con `check-evidence <id>` antes de aprobar.
+
+En sesión, el orquestador registra los cambios de actividad con [measure](plugins/project-workflow/skills/feature-flow/references/measurement.md). El tiempo de verificación puede solaparse con el de fase. Los intervalos abiertos o descartados no suman tiempo. Los tokens y los bytes son contadores independientes. Si el cliente o el tablero no comunica un dato, el CLI no lo estima.
+
+El cierre incorpora un resumen a `feature.md`. La migración del histórico también puede añadirlo a cabeceras anteriores, sin reconstruir esperas ni atribuir fallos a partir de texto libre.
 
 ### Histórico de features
 

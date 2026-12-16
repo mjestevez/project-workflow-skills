@@ -63,3 +63,14 @@ python3 scripts/benchmark-context.py
 | repair | flow | 33892 | 981 | 0 | 0 | 1 | 34873 |
 | repair | implementer | 18612 | 1841 | 674 | 0 | 1 | 21127 |
 | repair | validator | 19504 | 1795 | 788 | 0 | 2 | 22087 |
+
+## Coste de las métricas del punto 7
+
+Repetimos el piloto con el mismo script sobre `18d0f8e` y la entrega de métricas. El recorrido incluye una lectura de las instrucciones de medición por el orquestador y de la referencia de cobertura por el validador cuando existen. El coste de los comandos al registrar intervalos y de consultar el informe final queda fuera de esta medición de entrega por rol.
+
+| Caso | Antes (B) | Con métricas (B) | Diferencia (B) |
+|---|---:|---:|---:|
+| copy | 106539 | 109177 | +2638 |
+| visual | 148270 | 150908 | +2638 |
+| repair | 78087 | 80725 | +2638 |
+| Total | 332896 | 340810 | +7914 |

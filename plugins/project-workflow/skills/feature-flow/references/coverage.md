@@ -1,0 +1,3 @@
+# Suite evidence
+
+Validator handoffs may include a `coverage` array alongside the report and criteria. Each row names `suite`, `environment`, `source` (run, reused, manual, skipped or unknown) and `evidence` (a short reference or reason). For executed checks supply integer `passed`, `total` and all distinct failing IDs in `failures`. Split omitted checks into separate skipped rows without counts. Include `baseline` only for an actual comparison of the same checks and environment, with `revision`, `evidence` and the complete list of `failures` at that revision. Missing comparison leaves failures unclassified, even if the report calls them historical. This declaration supplements the independent gate, never replaces it.
