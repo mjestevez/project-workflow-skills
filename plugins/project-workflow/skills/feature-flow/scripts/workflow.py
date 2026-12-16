@@ -1299,6 +1299,60 @@ def entries(data, key, value, problems):
     return items
 
 
+def coverage_rows(rows):
+    """Classify named failures only against a recorded comparison of the same suite and environment."""
+    require(isinstance(rows, list), "coverage must be an array")
+    result = []
+    for row in rows:
+        require(isinstance(row, dict) and all(isinstance(row.get(k), str) and row[k].strip()
+                for k in ("suite", "environment", "source", "evidence")), "Incomplete coverage evidence")
+        source = row["source"]
+        require(source in ("run", "reused", "manual", "skipped", "unknown"), "Invalid coverage source")
+        failures = row.get("failures", [])
+        baseline = row.get("baseline")
+        def valid_ids(ids):
+            return (isinstance(ids, list) and all(isinstance(x, str) and x.strip() for x in ids)
+                    and len(ids) == len(set(ids)))
+        require(valid_ids(failures), "Expected distinct failure IDs")
+        if baseline is not None:
+            require(isinstance(baseline, dict) and valid_ids(baseline.get("failures"))
+                    and all(isinstance(baseline.get(k), str) and baseline[k].strip() for k in ("revision", "evidence")),
+                    "Provide baseline revision, evidence and failing IDs")
+        passed, total = row.get("passed"), row.get("total")
+        if source in ("skipped", "unknown"):
+            require(not failures and passed is None and total is None and baseline is None,
+                    "Unverified suites cannot have results")
+            status = source
+        else:
+            require(type(passed) is int and type(total) is int and 0 <= passed <= total and total > 0
+                    and passed + len(failures) == total, "Provide counts and every failed test ID")
+            status = "pass" if not failures else "failed"
+        comparison = set(baseline["failures"]) if baseline else None
+        result.append({"suite": row["suite"], "environment": row["environment"], "source": source,
+                       "evidence": row["evidence"], "status": status, "passed": passed, "total": total,
+                       "baseline": baseline, "failures": failures,
+                       "previous": [x for x in failures if comparison is not None and x in comparison],
+                       "regressions": [x for x in failures if comparison is not None and x not in comparison],
+                       "unclassified": failures if comparison is None else []})
+    return result
+
+
+def coverage_lines(rows):
+    lines = []
+    for row in rows:
+        result = {"skipped": "Sin ejecutar", "unknown": "Sin datos"}.get(row["status"],
+                  f"{row['passed']}/{row['total']}")
+        parts = [row["suite"], result, row["environment"], row["source"], row["evidence"]]
+        for key, label in (("previous", "Fallos previos"), ("regressions", "Regresiones"),
+                           ("unclassified", "Sin comparación con la base")):
+            if row[key]:
+                parts.append(label + " — " + ", ".join(row[key]))
+        if row["baseline"]:
+            parts.extend([row["baseline"]["revision"], row["baseline"]["evidence"]])
+        lines.append("- " + " · ".join(" ".join(part.split()) for part in parts))
+    return lines
+
+
 def render_report(role, outcome, data):
     """validation.md / visual-review.md from the structured handoff: the markdown is a view, not the source."""
     lines = [f"# {'Validation' if role == 'validator' else 'Visual review'}", "", f"- Verdict: {outcome}", ""]
@@ -1306,6 +1360,8 @@ def render_report(role, outcome, data):
                               ("findings", "Finding", "evidence")):
         for item in data.get(key) or []:
             lines.append(f"- {label}: {item['id']} | {' '.join(str(item[value]).split())}")
+    if role == "validator" and data.get("coverage"):
+        lines.extend(["", "## Cobertura por suite", "", *coverage_lines(data["coverage"])])
     body = VERDICT.sub("", re.sub(r"(?m)^- (?:Criterion|Verified|Finding): .*$\n?", "", data.get("report") or "")).strip()
     return "\n".join(lines).rstrip() + ("\n\n" + body if body else "") + "\n"
 
@@ -1351,6 +1407,10 @@ def handoff_submit(args):
             if not findings:
                 problems.append(f"{outcome} needs findings: a list of {{id, evidence}}")
             handoff["findings"] = findings
+        if args.role == "validator" and "coverage" in data:
+            handoff["coverage"] = data["coverage"] = coverage_rows(data["coverage"])
+            if outcome == "accept" and any(row["regressions"] for row in data["coverage"]):
+                problems.append("coverage reports new failures on the candidate")
         report = REPORT.get(args.role)
         if report and outcome in ("accept", "revise", "polish"):
             atomic_write(safe_path(folder / report), render_report(args.role, outcome, data).encode())

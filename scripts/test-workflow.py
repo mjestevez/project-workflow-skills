@@ -1442,6 +1442,31 @@ CASES
     def ledger(self):
         return json.loads((self.folder / "handoff-ledger.json").read_text(encoding="utf-8"))
 
+    def test_supplemental_coverage_is_sealed_even_without_gate_failures(self):
+        self.handoff_ready()
+        self.run_cli("verify-handoff", "example", "--actor", "validator")
+        unit = dict(suite="unit", environment="local", source="reused", evidence="test log",
+                    passed=456, total=458, failures=["guards", "buttons"],
+                    baseline=dict(revision="abc123", evidence="base log", failures=["guards", "buttons"]))
+        external = dict(suite="external delivery", environment="device", source="skipped", evidence="no provider")
+        data = {"criteria": [{"id": "EX-001-run", "result": "ok"}], "coverage": [unit, external]}
+        delivery = self.submit("validator", "accept", data)
+        row = self.ledger()["handoffs"][-1]
+        self.assertEqual(row["coverage"][0]["previous"], unit["failures"])
+        self.assertEqual(row["coverage"][1]["status"], "skipped")
+        self.assertTrue(self.run_cli("handoff", "verify", "example", "--handoff", delivery["handoff_id"])["valid"])
+        report = (self.folder / "validation.md").read_text(encoding="utf-8")
+        self.assertIn("456/458", report)
+        self.assertIn("external delivery", report)
+        unit["baseline"]["failures"] = ["guards"]
+        self.submit("validator", "revise", dict(coverage=[unit], findings=[dict(id="bug", evidence="buttons")]))
+        self.assertEqual(self.ledger()["handoffs"][-1]["coverage"][0]["regressions"], ["buttons"])
+        del unit["baseline"]
+        self.submit("validator", "accept", data)
+        unknown = self.ledger()["handoffs"][-1]["coverage"][0]
+        self.assertEqual(unknown["unclassified"], unit["failures"])
+        self.assertFalse(unknown["previous"] or unknown["regressions"])
+
     def test_verification_fails_on_the_static_gate_before_running_the_suites(self):
         self.handoff_ready()
         marker = self.root / "suite-ran"
