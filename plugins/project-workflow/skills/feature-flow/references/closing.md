@@ -12,6 +12,8 @@ Only when marking defects as fixed, pass `--input FILE` to both calls with a JSO
 
 Deferred items (`handoff defer`, with the user's approval) are no longer open: `close` appends each one to `docs/PENDING.md` in the same transactional close, so stage that file with the closure changes. Include them, the manual scenarios and the `known_failures` that `check-evidence` reports in the final handoff.
 
+The CLI journals the archive summary in `feature.md` together with any retired review links in the proposal and plan. The summary distinguishes automated successes from manual scenarios and links to the retained records. Leave the original reports and decision log intact.
+
 Closing deletes the review-only artifacts (`prototype/` and `screenshots/`) before archiving, so they never reach the principal branch; `visual-review.md` is archived with `validation.md`.
 
 Run `close <id> --apply`. It resolves and checks the inputs again. If `closed` is null, resolve the returned problems and repeat the check. Never switch to explicit arguments to bypass a discrepancy. Verify `closed` matches the feature before committing. If selection reports `resume_close`, verify the recorded acceptance and visual approval still cover the implementation, then run `close --resume` to continue the journaled plan.

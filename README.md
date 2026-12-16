@@ -180,6 +180,22 @@ En sesión, tras la aprobación final, `close <id> --check` lee `validation.md` 
 
 El parser usa los encabezados estructurales en inglés de las plantillas, como `Delta`, `Added`, `Requirements` y `History`. La prosa conserva el idioma del proyecto. Si un repositorio existente tradujo esos encabezados, normalízalos antes de automatizar el cierre.
 
+### Histórico de features
+
+Abre `docs/features/archive/<id>/feature.md` para consultar la fecha, los veredictos, los escenarios verificados por el validador, las comprobaciones manuales, los hallazgos, los aplazamientos y las decisiones. El cierre genera el resumen y enlaza los documentos disponibles. Si falta un registro histórico, el resumen indica «Sin información registrada». Las limitaciones descritas en texto libre siguen en el informe original.
+
+Para normalizar cierres anteriores, pide a [workflow-migrate](plugins/project-workflow/skills/workflow-migrate/SKILL.md) que migre el histórico. También puedes hacerlo desde la raíz del proyecto con el archivo y el índice limpios en Git y sin cierres interrumpidos.
+
+```bash
+python3 /ruta/al/workflow.py migrate --archive
+python3 /ruta/al/workflow.py migrate --archive --apply
+python3 /ruta/al/workflow.py migrate --archive
+```
+
+La primera consulta calcula los archivos que se retirarán y el ahorro neto en bytes (`saved_bytes`, negativo si el resumen añade más de lo que se retira). La segunda orden aplica el cambio a las features con estado `done` en el índice. Retira `prototype/` y `screenshots/`, conserva las etiquetas de sus enlaces locales en la propuesta y el plan y mantiene intactas las evidencias. La última consulta debe devolver `changed: 0`. Revisa el diff antes del commit. El ahorro corresponde al directorio de trabajo. Los commits anteriores conservan los originales.
+
+La migración del histórico es independiente de las actualizaciones de versión. `migrate --apply` por sí solo conserva las features cerradas.
+
 ### Tablero de features
 
 Con [Feature Board](https://github.com/mjestevez/project-workflow-board) instalado, usa `feature-flow` y elige el modo interactivo. El tablero ejecuta el flujo que declara [el manifiesto de la skill](plugins/project-workflow/skills/feature-flow/references/workflow-manifest.md).

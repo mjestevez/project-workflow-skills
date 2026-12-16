@@ -1,6 +1,6 @@
 ---
 name: workflow-migrate
-description: Adapt a project and its open features to the installed Project Workflow version after an upgrade.
+description: Adapt a project and its open features to the installed Project Workflow version after an upgrade, or normalize closed feature archives on request.
 ---
 
 # Workflow Migrate
@@ -25,7 +25,15 @@ Use this skill after upgrading Project Workflow, or when `select flow` returns `
 
 All paths are relative to the repository root.
 
-## Hard Rules
+## Closed features
+
+For a request to normalize historical closures or reclaim space, use the installed [workflow.py](../feature-flow/scripts/workflow.py) in the main checkout. This independent operation works even with no pending version migration.
+
+1. Run `migrate --archive` and report affected IDs, review files, gross bytes removed and net savings (negative means growth). For an estimate alone, stop here.
+2. When cleanup is requested, run `migrate --archive --apply` on a clean archive after any interrupted close is finished. Only this mode updates closed features. It adds the same summary as a new close, retires local review links in `feature.md` and `plan.md`, and removes the archived `prototype/` and `screenshots/` directories. Leave evidence, ledgers and version records untouched. Preserve local changes if the command reports a conflict.
+3. Repeat the preview and verify zero changes. Inspect the diff and deliver under the project Git rules or return it to the orchestrator when delegated. Do not rewrite Git history.
+
+## Hard Rules for version upgrades
 
 - Apply only the steps of the pending migrations. Do not redesign features, refresh plans beyond what a step asks, or touch closed features in `docs/features/archive/`.
 - Never edit `docs/specs/` or a feature's `feature.md`. A step that would change a delta, acceptance criteria or an approved prototype goes back to the planner (`feature-delta`) for that feature: report it and leave the feature as it is.

@@ -2219,6 +2219,163 @@ def discard_review_artifacts(folder):
             path.unlink()
 
 
+ARCHIVE_MARKER = "<!-- project-workflow:archive-v1 -->"
+REVIEW_LINK = re.compile(r"!?\[([^\]\n]+)\]\((?:\./)?(?:prototype|screenshots)/[^)\n]*\)")
+
+
+def archive_header(folder, entry, feature, validation):
+    """Report only recorded facts. Old archives may predate any of the structured records."""
+    unknown = "Sin información registrada"
+
+    def record(name):
+        data = json.loads(read_bytes(safe_path(folder / name)) or b"{}")
+        require(isinstance(data, dict), f"Invalid archive record: {folder / name}")
+        return data
+
+    def verdict(text):
+        values = VERDICT.findall(single_verdict(text))
+        labels = {"accept": "Aprobada", "revise": "Revisión solicitada", "polish": "Ajustes solicitados",
+                  "block": "Bloqueada"}
+        return labels.get(values[0], unknown) if len(values) == 1 else unknown
+
+    def literal(value):
+        return "`" + " ".join(str(value).replace("`", "'").split()) + "`"
+
+    visual = read_text(safe_path(folder / "visual-review.md"))
+    visual_result = verdict(visual or "") if visual is not None or entry.get("visual") is not False else "No aplica"
+    decision_log = read_text(safe_path(folder / "decisions.jsonl"))
+    decisions = sum(bool(line.strip()) for line in decision_log.splitlines()) if decision_log is not None else unknown
+    findings = record("handoff-ledger.json").get("findings")
+    opened = deferred = unknown
+    limits = []
+    if isinstance(findings, dict):
+        require(all(isinstance(row, dict) for row in findings.values()), f"Invalid findings: {folder}")
+        opened = sum(row.get("state") == "open" for row in findings.values())
+        pending = [key for key, row in findings.items() if row.get("state") == "deferred"]
+        deferred = len(pending)
+        if pending:
+            limits.append("Aplazados — " + ", ".join(map(literal, pending)))
+    validator = record("verification-validator.json")
+    scenarios = record("verification-plan.json").get("scenarios")
+    coverage = manual = unknown
+    if isinstance(scenarios, list) and scenarios:
+        require(all(isinstance(row, dict) and isinstance(row.get("id"), str) for row in scenarios),
+                f"Invalid scenarios: {folder}")
+        manual_ids = [row["id"] for row in scenarios if row.get("mode") == "manual"]
+        manual = len(manual_ids)
+        if manual_ids:
+            limits.append("Comprobación manual — " + ", ".join(map(literal, manual_ids)))
+        results = validator.get("results")
+        if isinstance(results, dict):
+            passed = sum(row.get("mode") != "manual" and results.get(row["id"]) == 0 for row in scenarios)
+            coverage = f"{passed} de {len(scenarios)}"
+    known = set()
+    for evidence in (validator, record("verification-implementer.json")):
+        failures = evidence.get("known_failures", [])
+        require(isinstance(failures, list), f"Invalid known failures: {folder}")
+        known.update(map(literal, failures))
+    if known:
+        limits.append("Fallos conocidos — " + ", ".join(sorted(known)))
+
+    links = []
+    for title, _, _, _ in sections(feature, 2):
+        if title.lower() in ("alcance acordado", "alcance confirmado", "agreed scope", "alcance", "scope"):
+            links.append(f"[Alcance](#{title.lower().replace(' ', '-')})")
+            break
+    for name, label in (("plan.md", "Plan"), ("decisions.jsonl", "Decisiones"), ("validation.md", "Validación"),
+                        ("visual-review.md", "Revisión visual"), ("verification-plan.json", "Escenarios"),
+                        ("verification-validator.json", "Resultados"), ("handoff-ledger.json", "Hallazgos"),
+                        ("progress.md", "Progreso")):
+        if (name == "validation.md" and validation) or safe_path(folder / name).is_file():
+            links.append(f"[{label}]({name})")
+    lines = [ARCHIVE_MARKER, "## Resumen del cierre", "", f"**Cerrada** · {entry.get('closed') or unknown}", "",
+             f"- Validación funcional — {verdict(validation)}", f"- Revisión visual — {visual_result}",
+             f"- Escenarios con éxito automático sobre el total — {coverage}", f"- Escenarios manuales — {manual}",
+             f"- Hallazgos abiertos — {opened}", f"- Aplazados — {deferred}", f"- Decisiones — {decisions}",
+             "", " · ".join(links), "", "### Limitaciones", ""]
+    lines.extend("- " + item for item in limits)
+    if validation:
+        notes = next((title.lower() for title, *_ in sections(validation, 2)
+                      if title.lower() in ("notes", "notas", "limitaciones")), "")
+        target = "validation.md" + ("#" + notes if notes else "")
+        lines.append(f"- [Consultar informe de validación]({target})")
+    elif not limits:
+        lines.append(unknown)
+    return "\n".join(lines) + "\n\n"
+
+
+def archive_updates(folder, entry, validation):
+    updates = {}
+    for name in ("feature.md", "plan.md"):
+        path = safe_path(folder / name)
+        original = read_bytes(path)
+        require(original is not None or name != "feature.md", f"Missing {path}")
+        if original is None:
+            continue
+        text = original.decode("utf-8")
+        revised = REVIEW_LINK.sub(r"\1 (artefacto de revisión retirado)", text)
+        if name == "feature.md" and ARCHIVE_MARKER not in revised.splitlines():
+            header = archive_header(folder, entry, revised, validation)
+            headings = sections(revised, 2)
+            pos = headings[0][1] if headings else len(revised)
+            lead = revised[:pos]
+            separator = "" if not lead or lead.endswith("\n\n") else "\n" if lead.endswith("\n") else "\n\n"
+            revised = lead + separator + (header + revised[pos:] if headings else header.rstrip() + "\n")
+        if revised != text:
+            updates[name] = revised
+    return updates
+
+
+def migrate_archive(apply):
+    require(not journal_path().exists(), "Finish the interrupted close before migrating archives")
+    archive = safe_path(FEATURES / "archive")
+    index = load_index(safe_path(INDEX))
+    closed = {key: entry for key, entry in index.items() if entry["status"] == "done"}
+    plans = []
+    removed = growth = 0
+    for ident, entry in closed.items():
+        folder = feature_path(ident, True)
+        validation = read_text(safe_path(folder / "validation.md")) or ""
+        updates = archive_updates(folder, entry, validation)
+        artifacts = []
+        for name in sorted(REVIEW_ONLY):
+            root = safe_path(folder / name)
+            if root.exists():
+                require(root.is_dir(), f"Expected a review directory: {root}")
+                for path in root.rglob("*"):
+                    safe_path(path)
+                    require(path.is_file() or path.is_dir(), f"Unsupported artifact: {path}")
+                    if path.is_file():
+                        artifacts.append(path)
+        if updates or artifacts or any((folder / name).exists() for name in REVIEW_ONLY):
+            plans.append((folder, updates, artifacts))
+            growth += sum(len(value.encode()) - (folder / name).stat().st_size for name, value in updates.items())
+            removed += sum(path.stat().st_size for path in artifacts)
+    if apply and plans:
+        require(not git("status", "--porcelain", "--untracked-files=all", "--ignored", "--", str(archive), str(INDEX)),
+                "Commit or move local, untracked and ignored archive changes before migration")
+        tracked = set(git("ls-files", "-z", "--", str(archive)).split("\0"))
+        for folder, _, artifacts in plans:
+            require(all(path.as_posix() in tracked for path in artifacts), f"Untracked review files: {folder}")
+        for folder, updates, artifacts in plans:
+            for name, value in updates.items():
+                atomic_write(safe_path(folder / name), value.encode())
+            # Never recursively delete files added after the inventory was taken.
+            for path in artifacts:
+                safe_path(path).unlink()
+            for name in REVIEW_ONLY:
+                root = safe_path(folder / name)
+                if root.is_dir():
+                    for path in sorted(root.rglob("*"), reverse=True):
+                        if path.is_dir():
+                            safe_path(path).rmdir()
+                    root.rmdir()
+    return {"applied": apply, "closed": len(closed), "changed": len(plans),
+            "features": [folder.name for folder, _, _ in plans],
+            "removed_files": sum(len(files) for _, _, files in plans),
+            "removed_bytes": removed, "saved_bytes": removed - growth}
+
+
 def journal_path():
     require(Path(git("rev-parse", "--show-toplevel")).resolve() == Path.cwd(), "Use the repository root")
     return Path(git("rev-parse", "--git-path", "project-workflow/closing.json"))
@@ -2297,14 +2454,21 @@ def prepare_close(args):
         lines = [f"- [ ] {today} `{args.id}` {key}: {item['deferred']['reason'] or 'no reason given'} "
                  f"(approved: {item['deferred']['approval'] or 'no approval recorded'})" for key, item in deferred]
         merged[PENDING.as_posix()] = [path_hash(pending), text.rstrip("\n") + "\n" + "\n".join(lines) + "\n"]
-    require(inventory(source) == files, "Feature files changed during close preparation")
     entry.update({"status": "done", "closed": today, "path": destination.as_posix()})
+    updates = archive_updates(source, entry, record)
+    require(inventory(source) == files, "Feature files changed during close preparation")
     return {
         "ready": explicit or not problems,
         "id": args.id, "head": git("rev-parse", "HEAD"), "revision": fingerprint, "problems": problems,
-        "specs": merged, "files": files, "validation": record, "details": details,
+        "specs": merged, "files": files, "archive_updates": updates, "validation": record, "details": details,
         "index": [original_index, encoded(list(index.values())).decode()],
     }
+
+
+def close_documents(plan):
+    updates = plan.get("archive_updates", {})  # Journals from earlier releases only wrote validation.
+    require(set(updates) <= {"feature.md", "plan.md"}, "Invalid archive updates")
+    return {"validation.md": plan["validation"], **updates}
 
 
 def inspect_close(plan):
@@ -2314,10 +2478,12 @@ def inspect_close(plan):
     moved = destination.exists()
     folder = destination if moved else source
     expected = dict(plan["files"])
-    expected["validation.md"] = digest(plan["validation"].encode())
     actual = inventory(folder)
-    require(actual == expected or (not moved and actual == plan["files"]),
-            f"Feature files changed during close: {folder}")
+    for name, text in close_documents(plan).items():
+        updated = digest(text.encode())
+        if moved or actual.get(name) == updated:
+            expected[name] = updated
+    require(actual == expected, f"Feature files changed during close: {folder}")
     pending = {}
     for name, (old, value) in [*plan["specs"].items(), (INDEX.as_posix(), plan["index"])]:
         path = safe_path(name)
@@ -2333,10 +2499,11 @@ def apply_close(plan):
     folder, moved, pending = inspect_close(plan)
     require(git("rev-parse", "HEAD") == plan["head"] or (moved and not pending),
             "HEAD changed during a partial close")
-    validation = safe_path(folder / "validation.md")
-    if path_hash(validation) != digest(plan["validation"].encode()):
-        require(path_hash(validation) == plan["files"].get("validation.md"), "Validation record changed during close")
-        atomic_write(validation, plan["validation"].encode())
+    for name, text in close_documents(plan).items():
+        path = safe_path(folder / name)
+        if path_hash(path) != digest(text.encode()):
+            require(path_hash(path) == plan["files"].get(name), f"{name} changed during close")
+            atomic_write(path, text.encode())
     for path, (old, value) in pending.items():
         if path == INDEX:
             continue
@@ -4305,6 +4472,9 @@ AUTOMATIC = {
 
 
 def migrate(args):
+    if args.archive:
+        require(not args.record and args.start is None, "Use migrate --archive with optional --apply only")
+        return migrate_archive(args.apply)
     installed, recorded, pending = pending_migrations(args.start)
     if args.record:
         environment_text = read_text(safe_path(ENVIRONMENT)) or ""
@@ -4355,6 +4525,7 @@ def cli():
     command.set_defaults(run=select_flow)
 
     command = commands.add_parser("migrate")
+    command.add_argument("--archive", action="store_true", help="preview closed feature cleanup, or run with --apply")
     mode = command.add_mutually_exclusive_group()
     mode.add_argument("--apply", action="store_true", help="run the automatic steps of the pending migrations")
     mode.add_argument("--record", action="store_true", help="record the installed skills version as migrated")

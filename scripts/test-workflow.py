@@ -1016,6 +1016,63 @@ class WorkflowTest(unittest.TestCase):
         self.index(items)
         self.assertEqual(self.run_cli("captures", "example"), {"visual": False})
 
+    def archived_example(self):
+        folder = self.folder.parent / "archive/example"
+        folder.parent.mkdir()
+        self.folder.rename(folder)
+        entry = self.index()[0]
+        entry.update(status="done", closed="2026-03-01", path="docs/features/archive/example")
+        self.index([entry])
+        (folder / "prototype").mkdir()
+        (folder / "prototype/page.html").write_bytes(b"old")
+        (folder / "screenshots").mkdir()
+        (folder / "screenshots/test.png").write_bytes(b"image")
+        (folder / "plan.md").write_bytes(b"[Original](prototype/page.html)\r\n![UI](./screenshots/test.png)\r\n")
+        (folder / "feature.md").write_bytes(b"# Original\n\n## Agreed Scope\n\nKeep this.\n")
+        (folder / "decisions.jsonl").write_bytes(b'{"seal":"original"}\r\n')
+        self.commit("Old archive")
+        return folder
+
+    def test_archive_preview_cleanup_and_idempotence(self):
+        folder = self.archived_example()
+        def snapshot():
+            return {p.name: p.read_bytes() for p in folder.rglob("*") if p.is_file()}
+        before = snapshot()
+        command = ("migrate", "--archive")
+        preview = self.run_cli(*command)
+        self.assertEqual(preview["removed_bytes"], 8)
+        self.assertEqual(snapshot(), before)
+        self.assertEqual(self.run_cli(*command, "--apply"), dict(preview, applied=True))
+        after = snapshot()
+        self.assertEqual(preview["saved_bytes"], sum(map(len, before.values())) - sum(map(len, after.values())))
+        self.assertEqual(set(before) - set(after), {"page.html", "test.png"})
+        for name in ("decisions.jsonl", "progress.md"):
+            self.assertEqual(after[name], before[name])
+        self.assertNotIn(b"](", after["plan.md"])
+        self.assertIn(b"Original", after["plan.md"])
+        feature = after["feature.md"].decode()
+        self.assertIn("Sin información registrada", feature)
+        self.assertIn("2026-03-01", feature)
+        self.assertIn("](#agreed-scope)", feature)
+        self.assertIn("](decisions.jsonl)", feature)
+        self.assertNotIn("](validation.md)", feature)
+        self.assertIn("Keep this.", feature)
+        self.assertEqual(self.run_cli(*command, "--apply")["changed"], 0)
+        self.assertEqual(snapshot(), after)
+
+    def test_archive_cleanup_rejects_untracked_review_files_and_links(self):
+        folder = self.archived_example()
+        extra = folder / "prototype/local"
+        extra.write_bytes(b"local")
+        command = ("migrate", "--archive", "--apply")
+        self.assertIn("untracked", self.run_cli(*command, fails=True))
+        self.assertEqual(extra.read_bytes(), b"local")
+        if os.name != "nt":
+            extra.unlink()
+            extra.symlink_to(self.root / "docs/specs")
+            self.assertIn("Symlink", self.run_cli(*command, fails=True))
+        self.assertTrue((folder / "screenshots/test.png").exists())
+
     def test_migrate_lists_pending_versions_applies_and_records(self):
         self.plan()
         self.index([{**self.index()[0], "status": "specified"}])
@@ -1661,6 +1718,24 @@ CASES
         self.assertTrue(review["ok"], review)
         self.run_cli("policy", "example", "--approve", review["token"], "--channel", "conversation")
 
+    def test_old_journal_finishes_before_archive_migration(self):
+        self.handoff_ready()
+        self.accept_for_close()
+        original = (self.folder / "feature.md").read_bytes()
+        self.run_cli("close", "example", "--apply")
+        journal = self.root / ".git/project-workflow/closing.json"
+        plan = json.loads(journal.read_bytes())
+        plan.pop("archive_updates")
+        journal.write_text(json.dumps(plan), encoding="utf-8")
+        feature = self.folder.parent / "archive/example/feature.md"
+        feature.write_bytes(original)
+        self.assertEqual(self.run_cli("close", "--resume")["closed"], "example")
+        self.assertEqual(feature.read_bytes(), original)
+        self.commit("Complete historical closure")
+        self.assertEqual(self.run_cli("close", "--finish")["finished"], "example")
+        self.assertEqual(self.run_cli("migrate", "--archive", "--apply")["changed"], 1)
+        self.assertIn(b"](validation.md)", feature.read_bytes())
+
     def test_close_resolves_session_inputs_and_resumes(self):
         self.handoff_ready()
         self.accept_for_close()
@@ -1684,12 +1759,19 @@ CASES
         self.assertEqual(applied["checks"], result["checks"])
         archived = self.folder.parent / "archive/example/validation.md"
         self.assertEqual(archived.read_bytes(), before[self.folder / "validation.md"])
+        header = archived.with_name("feature.md").read_bytes()
+        self.assertIn(b"](validation.md)", header)
+        self.assertIn("Aprobada", header.decode())
+        self.assertIn("interrupted close", self.run_cli("migrate", "--archive", fails=True))
+        archived.with_name("feature.md").write_bytes(header + b"unexpected edit")
+        self.assertIn("changed during close", self.run_cli("close", "--resume", fails=True))
+        archived.with_name("feature.md").write_bytes(before[self.folder / "feature.md"])
         # Simulate interruption after the spec write, before the archive move and index update.
         archived.parent.rename(self.folder)
         index = self.folder.parent / "feature_list.json"
         index.write_bytes(before[index])
         self.assertEqual(self.run_cli("close", "--resume"), applied)
-        self.assertTrue(archived.exists())
+        self.assertEqual(archived.with_name("feature.md").read_bytes(), header)
         self.assertEqual(self.index()[0]["status"], "done")
         self.commit("Close")
         self.assertEqual(self.run_cli("close", "--finish")["finished"], "example")
@@ -1842,6 +1924,10 @@ CASES
         self.assertIsNone(checked["checks"]["final_approval_current"])
         applied = self.run_cli(*close, "--apply", "--board-approved")
         self.assertEqual((applied["specs"], applied["pending"]), (["docs/specs/example.md"], True))
+        summary = (self.folder.parent / "archive/example/feature.md").read_text(encoding="utf-8")
+        self.assertIn("manual:EX-001-deploy", summary)
+        self.assertIn("functional:EX-VAL-01", summary)
+        self.assertIn("1 de 2", summary)
         pending = (self.root / "docs/PENDING.md").read_text(encoding="utf-8")
         self.assertIn("`example` functional:EX-VAL-01: copy review with marketing (approved: user on the board, "
                       "2026-12-09)", pending)
