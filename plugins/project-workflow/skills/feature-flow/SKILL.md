@@ -7,7 +7,20 @@ description: Run, resume or close features through planning, implementation and 
 
 ## Shared standards
 
-Use `work-standards` when applicable. Respect project exceptions and the selected document and communication languages. In delegated work, the orchestrator owns Git delivery.
+Use `work-standards` when applicable. Respect project exceptions and the selected document and communication languages.
+
+## Responsibilities
+
+| Operation | In session | On the board |
+|---|---|---|
+| Select work | Orchestrator | Board assigns the item |
+| Choose depth, coordinate roles and resolve blockers | Orchestrator | Orchestrator for the assigned item |
+| Write the delta and plan, prototype, implement, run phase checks | Assigned role | Assigned role |
+| Request and record approvals | Orchestrator | Board on orchestrator request |
+| Run required baseline `## Setup` or explicitly approved installs | Orchestrator | Orchestrator within board permissions |
+| Prepare and retire shared services | Orchestrator for session-owned services | Board for managed services |
+| Clean up temporary test processes | Role that started them | Role that started them |
+| Apply close, commit, integrate and publish under project policy | Orchestrator | Board |
 
 ## User decisions
 
@@ -25,7 +38,7 @@ Use this skill to let the main agent coordinate the roles of one feature:
 - `validator` runs `feature-validator`.
 - `visual validator` runs `feature-visual-validator` (screens of a visual feature against the prototype), beside the validator.
 
-The main agent is the orchestrator. It chooses the next role, launches the right subagent, reviews the result, keeps the same feature moving until an explicit stop condition and, after all applicable approvals, **closes** the feature: the only moment when `docs/specs/` changes.
+The main agent is the orchestrator. It chooses the next role, launches the right subagent, reviews the result, keeps the same feature moving until an explicit stop condition and, after all applicable approvals, applies the close in session or requests it from the board. Closure is the only moment when `docs/specs/` changes.
 
 All paths are relative to the repository root. Questions, role summaries and handoffs addressed to the user are in Spanish; project documents follow the repository's docs language.
 
@@ -45,8 +58,8 @@ The autonomy modes come from the manifest and are fixed per feature at launch. T
 - `implemented` is not accepted: it means the implementation is ready for independent validation. A close usually rests on validator `accept`, for a visual feature a visual review, and explicit user approval of the reviewed implementation; the CLI reports what is missing and the call is yours with the user.
 - `revise` or `polish` → send the repair brief back to `implementer`, then validate again: the validator, and for a visual feature the visual validator after its accept.
 - `block` or `blocked` → classify the blocker and recover or ask the user, as [orchestrator.md](references/orchestrator.md) describes; record the decision.
-- Subagents never commit, never close features and never edit `docs/specs/`. The orchestrator owns closing, verified local commit checkpoints and final publication.
-- Follow the applicable Git delivery policy after acceptance and closing. With `work-standards`, push automatically only after final checks; without a configured push policy, push only when the user asks.
+- Subagents never commit, never close features and never edit `docs/specs/`. Follow [Responsibilities](#responsibilities) for environment preparation and delivery.
+- In session, follow project branch and checkpoint rules from the start. Publish only after acceptance and closing. With `work-standards`, push automatically only after final checks; without a configured push policy, push only when the user asks.
 
 ## Inputs To Read First
 
@@ -59,7 +72,9 @@ The autonomy modes come from the manifest and are fixed per feature at launch. T
 
 Run `python3` with the installed [workflow.py](scripts/workflow.py) from the target root. Commands below refer to this CLI and return compact JSON. Its commands and arguments are in [cli.md](references/cli.md): do not run `--help`. The CLI is a toolbox: it states facts and `problems` with exit 0 and never refuses or chooses a step; you decide with them.
 
-Run `select flow [id]`. If it returns `resume_close`, an interrupted close is pending: usually finish it with [closing.md](references/closing.md) before starting another feature. If it returns `migration`, the project is behind the installed skills: run `workflow-migrate` before starting a role. Use `--all` to report ready IDs. Report blocked features and missing dependencies when relevant. If the backlog is exhausted, suggest `feature-propose`.
+On the board use the assigned item and its brief. Leave selection and recovery to the board.
+
+In session run `select flow [id]`. If it returns `resume_close`, an interrupted close is pending: usually finish it with [closing.md](references/closing.md) before starting another feature. If it returns `migration`, the project is behind the installed skills: run `workflow-migrate` before starting a role. Use `--all` to report ready IDs. Report blocked features and missing dependencies when relevant. If the backlog is exhausted, suggest `feature-propose`.
 
 ## Role Selection
 
@@ -78,7 +93,7 @@ Launch the subagents configured for the active runtime for each role. If none ar
 
 For every launch apply the model selection rules in [orchestrator.md](references/orchestrator.md), including recurring repairs and focused reviews. Use fresh validators independent from the implementation agent. Launch one role at a time: planner for the delta, prototyper (visual feature), planner for the plan in a new subagent (its own context, and the strong profile only for complex implementation plans), and after implementation the validator and then the visual validator. Resolve the packaged role skill path before delegation. If the runtime cannot launch independent subagents, stop and explain the requirement; the individual skills remain usable directly.
 
-Send only dynamic handoff context: repository path, feature id, role, the feature folder path, the validator's repair brief when applicable, the task baseline revision, any verified local task commit, expected existing task changes, applicable project exceptions and the expected output summary. Do not duplicate the role instructions here.
+Before launch follow [Environment ownership](references/orchestrator.md#environment-ownership). Send only dynamic handoff context including prepared services and any limitations, repository path, feature id, role, the feature folder path, the validator's repair brief when applicable, the task baseline revision, any verified local task commit, expected existing task changes, applicable project exceptions and the expected output summary. Do not duplicate the role instructions here.
 
 ## Orchestration Loop
 
@@ -87,17 +102,17 @@ Separate invalid submissions, retries and repeated reports from repairs after a 
 Follow [orchestrator.md](references/orchestrator.md): the normal flow, the checks after each role, the unexpected situations and how to recover from them, the autonomy limits, the decision log and the budgets.
 
 - **One-step**: run only the next required role when the user asks for a single step, dry run, preview or next-role-only execution.
-- **Next feature**: after closing, select the next feature and report its next role; do not start it unless asked.
+- **Next feature in session**: after closing, select the next feature and report its next role; do not start it unless asked.
 
 Do not redo a subagent's work unless it clearly failed or the user asks.
 
 ## Closing After Approval
 
-Use [closing.md](references/closing.md) with the validator's accepted revision and any required visual approval. The CLI prepares the changes, archives the feature and handles recovery. The orchestrator checks the closure artifacts and owns Git delivery.
+On the board return `wait: close` after implementation approval. The board applies and recovers the close and owns all delivery. In session use [closing.md](references/closing.md) with the validator's accepted revision and any required visual approval. The CLI prepares the changes, archives the feature and handles recovery. The orchestrator checks the closure artifacts and owns Git delivery.
 
 ## Final User Handoff
 
-After closing and committing, give a concise handoff. Its headings are in Spanish:
+In session, after closing and committing, give a concise handoff. Its headings are in Spanish:
 
 - `Qué cambia en la app`: the validator's client summary, in plain words, including differences from the summary confirmed before implementation.
 - `Specs actualizadas`: one line per spec (e.g. `scoring.md: +SCO-003, ~SCO-001`).

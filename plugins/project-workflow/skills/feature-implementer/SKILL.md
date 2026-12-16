@@ -7,7 +7,11 @@ description: Implement one specified feature from its existing delta and plan, a
 
 ## Shared standards
 
-Use `work-standards` when applicable. Respect project exceptions and the selected document and communication languages. In delegated work, the orchestrator owns Git delivery.
+Use `work-standards` when applicable. Respect project exceptions and the selected document and communication languages.
+
+## Responsibilities
+
+When delegated, return changes, evidence and questions to the orchestrator. Delegates must not write to Git, close a feature, install or download software, run `## Setup`, or manage shared services. Route preparation requests to the orchestrator. Run your phase checks using the prepared environment and clean up only your own temporary processes. Never improvise a missing tool. When delegated, report missing prerequisites as a blocker, including the affected checks, observed failure, required remedy if known and condition for resuming. Even on retry, delegates must leave `gate --preflight`, `integration-ensure` and `integration-stop` to the environment owner. When invoked directly outside the board, you may run required project-local `## Setup` commands already authorized at the task baseline. For other installs or downloads, report the exact command and obtain explicit permission first. Respect project and host permissions. Leave pre-existing services running. Standalone work never authorizes early publication.
 
 ## User decisions
 
@@ -35,8 +39,8 @@ You are the implementer, not the spec writer and not the validator.
 - Do not broaden the scope beyond the delta and its non-goals.
 - Do not edit `docs/specs/`. The delta is applied to the specs only when the feature is closed after validation.
 - Do not silently redesign the feature. If the delta is wrong or blocked, follow "When The Delta Is Wrong" instead of improvising.
-- Ask the user only what the delta, the plan and this skill leave open, or what only the user can provide: a tool to install, credentials or access, a choice between behaviors, an unrelated repair. Never stop to ask whether to continue, to confirm a step these rules already settle, or to finish unverified work: do it.
-- Never set a feature to `done` and never archive it; closing belongs to the orchestrator after validator `accept`.
+- Follow User decisions for unresolved choices or missing prerequisites such as a tool to install, credentials or access, a choice between behaviors, an unrelated repair. Never stop to ask whether to continue, to confirm a step these rules already settle, or to finish unverified work: do it.
+- Never set a feature to `done` and never archive it. Return your handoff for independent validation.
 
 ## Inputs To Read First
 
@@ -51,7 +55,7 @@ You are the implementer, not the spec writer and not the validator.
 
 Run the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root using the Python command supplied by the board or an available Python 3 interpreter. On Windows, verify the interpreter with `--version` rather than using a Microsoft Store alias. Commands below refer to this CLI and return compact JSON; its commands and arguments are in [cli.md](../feature-flow/references/cli.md), but the context already lists this role's commands: open cli.md only for an argument the context does not show, and do not run `--help`. Run `select implementer [id]`.
 
-- If the selected feature is `draft` or has no `plan.md`, stop and ask the user to run `feature-delta` first.
+- If the selected feature is `draft` or has no `plan.md`, report that `feature-delta` must run first.
 - If another feature is already `in_progress` in this checkout, stop and report it: at most one feature is in progress per checkout. On the feature board each feature has its own worktree and branch, so features in other worktrees never block this one.
 - If the plan looks stale (the code it describes changed significantly), say so and recommend refreshing it with `feature-delta` before implementing.
 
@@ -65,7 +69,7 @@ When resuming, start from the "Next step" of the last `progress.md` entry. For a
 
 If the contract is too vague to implement, stop with a concise blocker and recommend revising it with `feature-delta`.
 
-Take the environment as ready: use the tools and fixes in `ENVIRONMENT.md` and the paths the context reports for this host instead of searching for them. Run the commands listed under `ENVIRONMENT.md`'s `## Setup` at the task baseline (project-local installs such as dependencies or a test runner's browsers) when the checks need them. Do not install or download anything else: no system packages, global or user installs, package managers, `curl`, `wget` or other fetches from the network, and no packages unpacked into a temporary folder. If a required tool is missing or too old, or the feature needs a new one, stop with outcome `blocked`, naming the tool, why you need it and the exact command that would provide it; the orchestrator asks the user, and only with their permission is the command run or added to `## Setup`. Never work around a missing tool. An optional tool that is missing turns its checks into `not run (missing <tool>)`. Services listed under `## Services` in `ENVIRONMENT.md` are already running: the preflight checks and starts them before your session. A service the checks need that is not listed there goes into that section with its check and start commands (`` `docker` — check: `docker info` — start: `open -a Docker` ``); until then it is yours to start. Bring up the project's own containers, database or API as `ENVIRONMENT.md` or the repository says, and stop what you started when you finish. Block only when starting it fails or needs something only the user can give, such as credentials or access. When you find and solve a new environment problem (line endings, a path, a flag), record the problem and its fix under Known Issues in `ENVIRONMENT.md`, not in `progress.md`, and prefer fixing it in the repository (for example `.gitattributes`) over working around it.
+Use the tools, fixes and paths from `ENVIRONMENT.md` and the host context. Report missing optional checks as `not run (missing <tool>)`. For required tools or services follow [Responsibilities](#responsibilities). When you find and solve a new environment problem (line endings, a path, a flag), record the problem and its fix under Known Issues in `ENVIRONMENT.md`, not in `progress.md`, and prefer fixing it in the repository (for example `.gitattributes`) over working around it.
 
 ### 2. Set Feature State
 
@@ -79,7 +83,6 @@ Work through the plan's implementation phases in order. When the task asks for o
 
 - Follow existing repository patterns and the plan.
 - Do not implement adjacent features from the list.
-- Never stop, restart or tear down the worktree's integration backend (`stop:` of `## Integration`, `docker compose down`, `integration-stop`): the board or the orchestrator owns it, starts it before the roles run and keeps it up for the next one. If it does not answer, report it as a blocker.
 - Keep existing requirements of the affected specs working, except those the delta modifies or removes.
 - Add regression, unit, integration or smoke tests where they fit. Every test you add or rename starts its name with the requirement ID it verifies, then the scenario (`SCO-003 rejects a photo without a scoreboard`; in an identifier, `testSCO_003RejectsPhotoWithoutScoreboard`). A test that verifies no requirement (schema, startup, protocol) starts with `TECH` instead. Before you hand off, run `check-tests <id>` and clear its `problems`: every test you added names an ID or `TECH`, and every requirement the delta adds or modifies has a test that names it. One you leave (a requirement only a manual scenario can prove) goes in `progress.md` with the reason.
 - Before adding a test, look for one that already names the same requirement and scenario (`check-tests --list`): extend it instead of repeating it in another layer. Prove a rule in the lowest layer that can; an E2E test covers the user's flow, not every case of the rule.

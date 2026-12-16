@@ -1,3 +1,4 @@
+import { phaseSkills } from './workflow-responsibilities.mjs';
 import { normalizeSkill } from './workflow-metadata.mjs';
 import { updateOpenCodeCatalog } from './opencode-catalogs.mjs';
 import fs from 'node:fs';
@@ -71,6 +72,16 @@ for (const name of expected) {
   console.log(`OK ${name}`);
 }
 if (entry.name === 'project-workflow') {
+  const workflow = readJson(path.join(skillsRoot, 'feature-flow/assets/workflow.json'));
+  assert.deepEqual([...new Set(Object.values(workflow.roles).map(role => role.skill))].sort(),
+    [...phaseSkills].sort(), 'Every workflow role needs delegated and standalone instructions');
+  for (const role of phaseSkills) {
+    const skill = fs.readFileSync(path.join(skillsRoot, role, 'SKILL.md'), 'utf8');
+    assert.doesNotMatch(skill, /The only exception is a command listed under `## Setup`|Run the commands listed under .*?`## Setup`|until then it is yours to start/i,
+      role + ': conflicting delegated setup instructions');
+  }
+  const guide = fs.readFileSync(path.join(skillsRoot, 'feature-flow/references/orchestrator.md'), 'utf8');
+  assert.doesNotMatch(guide, /^Never: commit, push/m, 'Scope Git restrictions to the board');
   const migrations = fs.readFileSync(path.join(skillsRoot, 'workflow-migrate/references/migrations.md'), 'utf8');
   assert.equal(migrations.match(/^## (\S+)$/m)?.[1], manifest.version, 'migrations.md: add an entry for the new version');
 }

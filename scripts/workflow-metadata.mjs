@@ -1,3 +1,8 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { responsibilities } from './workflow-responsibilities.mjs';
+
 export const descriptions = {
   'build-brief': 'Guide discovery for a new software project or a substantial product change and capture the agreed scope in a build brief.',
   'feature-delta': 'Specify and plan one draft feature against the living specs. Use when the user wants a feature delta, acceptance criteria or an implementation plan.',
@@ -13,9 +18,13 @@ export const descriptions = {
   'test-prune': 'Review a project\'s tests by requirement ID, find the ones that repeat a case another test already proves, and delete or merge them with the user\'s approval, one functional area at a time.',
 };
 
-const shared = `## Shared standards
+const shared = name => `## Shared standards
 
-Use \`work-standards\` when applicable. Respect project exceptions and the selected document and communication languages. In delegated work, the orchestrator owns Git delivery.
+Use \`work-standards\` when applicable. Respect project exceptions and the selected document and communication languages.
+
+## Responsibilities
+
+${responsibilities(name)}
 
 ## User decisions
 
@@ -37,10 +46,19 @@ export function normalizeSkill(name, content) {
   const body = lines.slice(title + 1).join('\n');
   // The generated sections are adjacent to the title and precede the role's introductory prose.
   const paragraphs = body.trimStart().split('\n\n');
-  while (['## Shared standards', '## User decisions', '## Path resolution'].includes(paragraphs[0])) {
+  while (['## Shared standards', '## Responsibilities', '## User decisions', '## Path resolution'].includes(paragraphs[0])) {
     paragraphs.shift();
     paragraphs.shift();
     if (paragraphs[0]?.startsWith('When delegated by an orchestrator,')) paragraphs.shift();
   }
-  return `${lines.slice(0, title + 1).join('\n')}\n\n${shared}\n\n${paragraphs.join('\n\n')}`;
+  return `${lines.slice(0, title + 1).join('\n')}\n\n${shared(name)}\n\n${paragraphs.join('\n\n')}`;
+}
+
+if (process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  for (const name of Object.keys(descriptions)) {
+    const file = new URL(`../plugins/project-workflow/skills/${name}/SKILL.md`, import.meta.url);
+    const original = fs.readFileSync(file, 'utf8');
+    const normalized = normalizeSkill(name, original);
+    if (original !== normalized) fs.writeFileSync(file, normalized);
+  }
 }

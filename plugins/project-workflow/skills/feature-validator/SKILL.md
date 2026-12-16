@@ -7,7 +7,11 @@ description: Independently review an implemented feature against its delta and e
 
 ## Shared standards
 
-Use `work-standards` when applicable. Respect project exceptions and the selected document and communication languages. In delegated work, the orchestrator owns Git delivery.
+Use `work-standards` when applicable. Respect project exceptions and the selected document and communication languages.
+
+## Responsibilities
+
+When delegated, return changes, evidence and questions to the orchestrator. Delegates must not write to Git, close a feature, install or download software, run `## Setup`, or manage shared services. Route preparation requests to the orchestrator. Run your phase checks using the prepared environment and clean up only your own temporary processes. Never improvise a missing tool. When delegated, report missing prerequisites as a blocker, including the affected checks, observed failure, required remedy if known and condition for resuming. Even on retry, delegates must leave `gate --preflight`, `integration-ensure` and `integration-stop` to the environment owner. When invoked directly outside the board, you may run required project-local `## Setup` commands already authorized at the task baseline. For other installs or downloads, report the exact command and obtain explicit permission first. Respect project and host permissions. Leave pre-existing services running. Standalone work never authorizes early publication.
 
 ## User decisions
 
@@ -27,8 +31,6 @@ All paths are relative to the repository root.
 
 ## Role Boundary
 
-- Do not install or download anything: no system packages, global or user installs, package managers (`pip`, `npm`, `brew`, `apt`), `curl`, `wget` or any other fetch from the network, and no packages unpacked into a temporary folder. The only exception is a command listed under `## Setup` of `ENVIRONMENT.md` at the task baseline, when the checks need it. If a tool is missing, stop with outcome `blocked`: name the tool, why you need it and the exact command that would provide it, and the orchestrator asks the user. Never work around a missing tool.
-- Never stop, restart or tear down the worktree's integration backend (`stop:` of `## Integration`, `docker compose down`, `integration-stop`): the board or the orchestrator owns it, starts it before the roles run and keeps it up for the next one. If it does not answer, report it as a blocker.
 - Judge the delta, acceptance criteria, evidence and diff; return `accept`, `revise` or `block` with a repair brief for every finding that prevents acceptance.
 - Do not implement fixes unless the user explicitly asks, and do not accept on the implementer's confidence or summary.
 - Do not close the feature, edit `docs/specs/` or change statuses. Return the verdict; the orchestrator persists it (see `feature-flow`). Write `docs/features/<id>/validation.md` only if the user explicitly asks when running you directly; otherwise every round returns the whole record, which the orchestrator saves.

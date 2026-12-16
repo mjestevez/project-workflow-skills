@@ -7,7 +7,11 @@ description: Review a project's tests by requirement ID, find the ones that repe
 
 ## Shared standards
 
-Use `work-standards` when applicable. Respect project exceptions and the selected document and communication languages. In delegated work, the orchestrator owns Git delivery.
+Use `work-standards` when applicable. Respect project exceptions and the selected document and communication languages.
+
+## Responsibilities
+
+When delegated, return changes, evidence and questions to the orchestrator. Delegates must not write to Git, close a feature, install or download software, run `## Setup`, or manage shared services. Route preparation requests to the orchestrator.
 
 ## User decisions
 
@@ -54,7 +58,7 @@ Follow [User decisions](#user-decisions) and present the area's proposal a few r
 
 Compare the old and retained cases by inputs, assertions and environments, including negative paths. Check open verification plans for references to renamed or removed tests. Keep a test if its removal loses a variant or breaks a plan, even when another test shares its requirement ID.
 
-Delete or merge only what was approved, keeping the requirement ID first in every name. Remove fixtures, helpers and mocks left without users. Run the commands of every layer touched and `check-tests`: no requirement the area had covered may appear in `untested`. Commit the area as one task (`test(<area>): drop tests that repeat a requirement already covered`), following the applicable Git delivery policy, and go back to step 1 for the next area while the user wants to continue.
+Delete or merge only what was approved, keeping the requirement ID first in every name. Remove fixtures, helpers and mocks left without users. Run the commands of every layer touched and `check-tests`: no requirement the area had covered may appear in `untested`. When delegated, return the changes and results. When standalone, commit the area as one task (`test(<area>): drop tests that repeat a requirement already covered`), following the applicable Git delivery policy, and go back to step 1 for the next area while the user wants to continue.
 
 ## Output Summary
 

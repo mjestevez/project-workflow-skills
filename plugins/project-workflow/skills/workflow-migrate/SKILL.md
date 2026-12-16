@@ -7,7 +7,11 @@ description: Adapt a project and its open features to the installed Project Work
 
 ## Shared standards
 
-Use `work-standards` when applicable. Respect project exceptions and the selected document and communication languages. In delegated work, the orchestrator owns Git delivery.
+Use `work-standards` when applicable. Respect project exceptions and the selected document and communication languages.
+
+## Responsibilities
+
+When delegated, return changes, evidence and questions to the orchestrator. Delegates must not write to Git, close a feature, install or download software, run `## Setup`, or manage shared services. Route preparation requests to the orchestrator.
 
 ## User decisions
 
@@ -53,7 +57,7 @@ For each open feature, apply the steps for its status in the worktree the CLI re
 
 ### 5. Record And Deliver
 
-Run `migrate --record`; its `problems` list the `ENVIRONMENT.md` entries that are still invalid: fix them now, or tell the user which remain. Check the main checkout with `gate --preflight` when a migration touched the environment. Commit the main checkout following the applicable Git delivery policy, as one task (`chore: migrate to project-workflow <version>`). Leave the changes in board worktrees uncommitted: the board takes them into the feature's next commit.
+Run `migrate --record`; its `problems` list the `ENVIRONMENT.md` entries that are still invalid: fix them now, or tell the user which remain. When a migration touched the environment, have the session environment owner check the main checkout with `gate --preflight` after verifying the declared starts are authorized. When delegated, return the changes for delivery. When standalone, commit the main checkout following the applicable Git delivery policy, as one task (`chore: migrate to project-workflow <version>`). Leave the changes in board worktrees uncommitted: the board takes them into the feature's next commit.
 
 ## Output Summary
 

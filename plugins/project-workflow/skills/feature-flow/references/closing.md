@@ -1,4 +1,6 @@
-# Close and deliver
+# Close and deliver in session
+
+On the board return `wait: close` after approval. Leave the entire procedure, including recovery, to the board.
 
 Run `policy <id> --review` to obtain the candidate and approval token. Its `problems` list what the final review usually rests on and is missing: independent acceptance, current evidence for the implementation and, for visual features, for the visual review, and open findings. Resolve them with the roles, or show them to the user as they are. In manual and review modes follow [Human approvals in session](orchestrator.md#human-approvals-in-session) and run `policy <id> --approve TOKEN --channel CHANNEL` with the presented token and the answer channel. In automatic mode record the automatic decision and run `policy <id> --approve TOKEN`. If the candidate, base or evidence changed, `--approve` records the token the user saw and says it is not the current one: repeat the affected validation and obtain approval of the new token.
 

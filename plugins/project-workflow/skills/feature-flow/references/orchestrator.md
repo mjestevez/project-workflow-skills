@@ -1,6 +1,6 @@
 # Orchestrator
 
-One orchestrator drives one feature, in session and on the feature board alike. It launches each role as a subagent, checks what the role left with the CLI, recovers from what it can, records why, and asks the user only what is theirs to decide. The CLI is its toolbox, not its guard: it computes, runs and records, and states what it finds as `problems` and `warnings`; it never refuses a step or chooses one. Every decision below is yours, and the roles', with those facts. It never does a role's work: it does not read application code, edit code or documents, run builds or tests beyond the CLI commands below, commit, or touch `docs/specs/`.
+One orchestrator drives one feature, in session and on the feature board alike. It launches each role as a subagent, checks what the role left with the CLI, recovers from what it can, records why, and asks the user only what is theirs to decide. The CLI is its toolbox, not its guard: it computes, runs and records, and states what it finds as `problems` and `warnings`; it never refuses a step or chooses one. Every decision below is yours, and the roles', with those facts. Leave application code, documents, builds and phase checks to the roles. Use the CLI for coordination checks and for applying specs at session close. Follow the [responsibility matrix](../SKILL.md#responsibilities).
 
 ## Ports
 
@@ -41,6 +41,19 @@ Apply these substitutions to the normal flow, including on resume. On the board 
 - Implementation and first repairs use `implementer`. Before each repair read `handoff brief <id> --role implementer`. Use `recurring-implementer` if the repair includes a key in `recurring_findings` (same category and finding ID on distinct deliveries). Keep IDs stable. Different findings in one category do not qualify. Respect the escalation and budget rules below before launching.
 - Initial or full reviews use `validator` and `visual`. Only when evidence reuse allows review limited to previous findings and the affected files, launch a fresh `focused-validator` or `focused-visual` respectively. A first review of either kind always gets the full profile.
 
+## Environment ownership
+
+Before launching a role that needs tools or services, check its prerequisites against `ENVIRONMENT.md` and the task baseline. Prefer a compatible declared alternative. Skip unused setup. On both hosts only the orchestrator runs required project-local installs from the baseline `setup` in `brief`, within host permissions.
+
+In session pass the original task commit as `PROJECT_WORKFLOW_BASE` for `brief`, `gate --preflight` and `decide --kind install`, including on resume. Without a distinct base the CLI can read the working copy. Verify the exact command against the original baseline before treating it as authorized. A command in `setup_added`, a modified command or any other install or download needs explicit permission for that command. Use `ask_user` with its source and affected checks. Never improvise a substitute. Record each install with `decide --kind install`, the exact command in the choice and `--approval` for user authorization. Verify readiness before relaunching the role. The role runs its own checks.
+
+- **Session** — Check existing services first. `gate <id> --preflight` can start all applicable Services and Integration entries. Use it only when those starts are authorized and needed. Otherwise use scoped declared commands. Record services actually started (`environment.services_started` or direct observations), identity, health check and stop policy with `decide --kind environment`. Reuse healthy compatible services. On retry or resume verify ownership again. Keep services available for subsequent roles. At cleanup stop only confirmed session-owned instances with the project's scoped stop command when policy calls for it. Never tear down pre-existing, shared or uncertain instances. Avoid bulk `integration-stop` and never impersonate the board.
+- **Board** — The board starts, probes, parks and stops its managed backend. On an `environment` event inspect the cause, resolve authorized prerequisites within the worktree and let the board retry. Report remaining impediments with the affected checks and resume condition. Use `wait: user` for a user decision or `wait: blocked` for an external impediment. Never run `gate --preflight`, `integration-ensure` or `integration-stop` for a board-managed backend.
+
+## Git ownership
+
+In session verify the target branch, task baseline, worktree and project exceptions before work. Follow the repository's verified checkpoint policy, amend only this task's unpublished commit and publish only after required approvals, independent acceptance and close under the authorized push policy. On the board stay in the assigned worktree and branch. The board alone commits, integrates and publishes. If instructions conflict after applying project exceptions, identify the conflicting operation and rules before acting.
+
 ## Normal flow
 
 Run `select flow <id>` (or read `brief`): its `state` says what the feature has; which role runs next is yours to decide, with the rules below. Before the first role run `policy <id> --mode <mode>` in session (the board fixes the mode at launch). Each role's handoff is checked before moving on (see Checks).
@@ -73,7 +86,7 @@ Run `select flow <id>` (or read `brief`): its `state` says what the feature has;
 **Static gate.** Before a validator, run `gate <id> --static`. When it fails, send its details to a new `implementer` to fix without changing the agreed behavior; after two such fixes, ask the user.
 
 **Base moved** (event `base_moved`). The board updated the branch with the principal one and states what the update brought: the `conflicts` the merge left, the files it changed (`brought`), those the item changed too (`shared`) and the static gate on the updated branch. It judges nothing: you decide what the update can affect, with the Evidence reuse rule.
-- Conflicts: an `implementer` resolves the listed files keeping both sides' intent and stages them, then a `validator` checks the criteria those files affect.
+- Conflicts: an `implementer` edits only the listed files keeping both sides' intent. If the board explicitly requests staging, the orchestrator stages only those resolutions in the assigned worktree. The board commits. A `validator` checks the affected criteria.
 - Shared files: a `validator` rechecks only the criteria whose code or tests are in them.
 - A failing static gate: an `implementer` fixes it without changing the agreed behavior, then a `validator` checks the criteria it reaches.
 - Nothing shared and the static gate passes: read `evidence <id>`. When what the base brought cannot reach the item's criteria (other features, docs), keep the acceptances with `reuse <id> --actor validator` (and `--actor visual`) and the reason. A `gate` file in `brought` (a dependency manifest, `init.sh`) reaches every criterion: a `validator` runs `verify-handoff`.
@@ -95,16 +108,14 @@ Classify before reacting. Record every recovery with `decide`.
 
 | Situation | Response |
 |---|---|
-| A required tool or browser is missing, and `ENVIRONMENT.md` listed a `## Setup` command for it at the task baseline | Run that Setup command, record `decide --kind install`, relaunch the role that stopped. Any other install or download, a Setup line a role added during the feature included, needs the user's permission first: ask with the exact command, then record it with `decide --kind install --approval "<their answer>"` |
-| A tool or service is missing and no Setup command provides it | `ask_user` with the exact system command (`command`) and its source; run it only after the user approves that literal command |
-| A declared service or the integration backend is down (on the board, event `environment` with the blocker and the tail of start.log) | `integration-ensure` (it starts and probes it); if it fails, read the cause and `log_tail`, retry once with the cause fixed, otherwise ask the user with what you saw |
+| A tool, browser or service is unavailable | Follow Environment ownership. For session startup failures inspect the cause and log tail, correct the cause and retry once. On the board report unresolved failures to the board. |
 | A command or role failed on something transient (network, a lock, a timeout) | Retry once; a `timeout` outcome reruns with a longer `--timeout`; the same failure twice is not transient |
 | The standard gate fails | `gate <id> --baseline`: when it passes as `baseline`, the failures predate the feature: continue and show `known_failures` in the final review. New failures are the feature's: repair |
 | A manual scenario or a finding cannot be checked now (deployed environment, real device, third-party access) | `ask_user` whether to defer it; on approval `handoff defer <id> --item … --approval "<the user's answer, date>" --reason …`. Always ask, also in the automatic mode |
 | Untracked folders or files unrelated to the feature (caches, reports, tool output) | Leave them out of the commit: `stage-plan <id>` lists them; record `decide --kind exclude`. Ask when the plan mentions them |
 | A role needs a judgment its brief left open (does this warning satisfy the scenario?) | Give the role the concrete question and the evidence to decide, instead of asking the user |
 | A role returns `blocked` | Read the blocker: resolve what this table covers and relaunch it; ask the user what only they can give (a choice the delta leaves open, credentials, access) |
-| A Git conflict while the board updated the branch | Launch an `implementer` to resolve the conflicted files keeping both sides' intent and stage them; when both sides change the same behavior in ways only the user can choose between, ask |
+| A Git conflict while the board updated the branch | Follow Base moved for resolution and staging; when both sides change the same behavior in ways only the user can choose between, ask |
 | Three repair rounds in one category (`repair_counts`) or a budget spent (the board's `Budget` line says which) | Ask the user: another round or more budget, replan, or leave the feature pending |
 | `brief` lists `unexplained_failures` (failed attempts after the last decision) | Read each `cause` and its `steps`; record what you did about it with `decide` before relaunching anything |
 | `attempts` marks tests as `unstable` | They fail in some runs of the same tree: do not let the baseline explain them; send them to an `implementer` to make them deterministic, or ask the user to defer them |
@@ -112,11 +123,11 @@ Classify before reacting. Record every recovery with `decide`.
 
 ## Autonomy
 
-Decide alone, recording the decision: retries, the Setup commands listed at the task baseline, baseline-explained failures, starting declared services, excluding unrelated untracked files, delta amendments that keep the behavior, sending repairs, the depth of the flow, and reusing evidence the Evidence reuse rule allows.
+Decide alone, recording the decision: retries, the Setup commands listed at the task baseline, baseline-explained failures, starting authorized session services, excluding unrelated untracked files, delta amendments that keep the behavior, sending repairs, the depth of the flow, and reusing evidence the Evidence reuse rule allows.
 
 Always ask: any other install or download (`sudo`, package managers, global or user installs, `curl`/`wget`, packages unpacked into a temporary folder, a Setup line added during the feature), a delta change that alters the behavior, another round past a limit or budget, deferring a verification, deleting files or branches, anything irreversible. The approval gates follow the autonomy mode fixed at launch: manual asks both, review only the final one, automatic none; deferring still asks in every mode.
 
-Never: commit, push, rebase, merge, switch branches, edit `docs/specs/`, edit code or documents yourself, stop the integration backend, run a role's checks for it.
+Never edit application code, documents or specs by hand, run a role's checks for it, or stop another owner's service. On the board never commit, push, rebase, merge, switch branches or apply the close.
 
 ## Decisions
 

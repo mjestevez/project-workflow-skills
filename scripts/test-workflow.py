@@ -178,6 +178,9 @@ class WorkflowTest(unittest.TestCase):
         # A stopped service with a start command is started by the preflight, which waits for its check.
         self.assertEqual(host["services_started"], ["queue"])
         self.assertTrue((self.root / "queue.up").is_file())
+        retry = self.run_cli("gate", "example", "--preflight", env=env)
+        self.assertFalse(retry["environment"].get("services_started"))
+        self.assertTrue((self.root / "queue.up").is_file())
         self.plan()
         context = subprocess.run([sys.executable, str(CLI), "--root", str(self.root), "context", "example",
                                   "--role", "implementer"], capture_output=True, encoding="utf-8", check=True, env=env).stdout
@@ -1571,6 +1574,28 @@ CASES
         self.assertEqual((early["finished"], early["problems"]), (None, ["The close has not been committed"]))
         self.commit("Close")
         self.assertEqual(self.run_cli("close", "--finish")["finished"], "example")
+
+    def test_setup_uses_the_same_task_baseline_in_session_and_on_board(self):
+        path = self.root / "ENVIRONMENT.md"
+        baseline = "# Environment\n\n## Setup\n\n- Dependencies — `npm ci`\n"
+        path.write_text(baseline, encoding="utf-8")
+        self.commit("Baseline")
+        base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=self.root, text=True).strip()
+        principal = subprocess.check_output(["git", "branch", "--show-current"], cwd=self.root, text=True).strip()
+        for host, reference in [("session", base), ("board", principal)]:
+            with self.subTest(host=host):
+                if host == "board":
+                    subprocess.run(["git", "checkout", "-qb", "feature/example"], cwd=self.root, check=True)
+                path.write_text(baseline + "- Browser — `npx playwright install chromium`\n", encoding="utf-8")
+                env = dict(os.environ, PROJECT_WORKFLOW_BASE=reference)
+                brief = self.run_cli("brief", "example", env=env)
+                self.assertEqual(brief["setup"], ["npm ci"])
+                self.assertEqual(brief["setup_added"], ["npx playwright install chromium"])
+                install = ("decide", "example", "--kind", "install", "--trigger", "Missing prerequisite", "--choice")
+                self.assertEqual(self.run_cli(*install, "npm ci", env=env)["authorized"], "setup")
+                added = self.run_cli(*install, "npx playwright install chromium", env=env)
+                self.assertIsNone(added["authorized"])
+                self.assertTrue(added["problems"])
 
     def test_decisions_are_chained_and_brief_resumes_the_feature(self):
         (self.root / "ENVIRONMENT.md").write_text(

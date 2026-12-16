@@ -7,7 +7,11 @@ description: Build a small interactive HTML prototype of only the screens and st
 
 ## Shared standards
 
-Use `work-standards` when applicable. Respect project exceptions and the selected document and communication languages. In delegated work, the orchestrator owns Git delivery.
+Use `work-standards` when applicable. Respect project exceptions and the selected document and communication languages.
+
+## Responsibilities
+
+When delegated, return changes, evidence and questions to the orchestrator. Delegates must not write to Git, close a feature, install or download software, run `## Setup`, or manage shared services. Route preparation requests to the orchestrator. Run your phase checks using the prepared environment and clean up only your own temporary processes. Never improvise a missing tool. When delegated, report missing prerequisites as a blocker, including the affected checks, observed failure, required remedy if known and condition for resuming. Even on retry, delegates must leave `gate --preflight`, `integration-ensure` and `integration-stop` to the environment owner. When invoked directly outside the board, you may run required project-local `## Setup` commands already authorized at the task baseline. For other installs or downloads, report the exact command and obtain explicit permission first. Respect project and host permissions. Leave pre-existing services running. Standalone work never authorizes early publication.
 
 ## User decisions
 
@@ -25,11 +29,10 @@ All paths are relative to the repository root.
 
 ## Role Boundary
 
-- Do not install or download anything: no system packages, global or user installs, package managers (`pip`, `npm`, `brew`, `apt`), `curl`, `wget` or any other fetch from the network, and no packages unpacked into a temporary folder. The only exception is a command listed under `## Setup` of `ENVIRONMENT.md` at the task baseline, when the checks need it. If a tool is missing, stop with `blocked`: name the tool, why you need it and the exact command that would provide it, and the orchestrator asks the user. Never work around a missing tool.
 - Write only `docs/features/<id>/prototype/`. Do not edit application code, `docs/specs/`, `feature.md`, `plan.md`, `progress.md` or `feature_list.json`.
 - Show the agreed scope; do not add behavior. If the scope leaves a visible decision open that changes what the user approves (which screen, what happens on error), return `blocked` with the question in Spanish.
 - Follow the [visual inventory](../feature-flow/references/visual-inventory.md) in `DESIGN.md`. Name the reused components and variants in the prototype notes. Mark gaps as proposals and explain why existing options fall short. Leave the inventory unchanged. If it is missing or does not cover what the feature needs, say so in the summary and follow the closest existing screens.
-- Do not render, capture or open images of the prototype, and do not run the app: work from the code. Leave every process you start stopped when you finish.
+- Do not render, capture or open images of the prototype, and do not run the app: work from the code. Clean up your temporary processes when you finish.
 
 ## Inputs To Read First
 

@@ -7,7 +7,11 @@ description: Specify and plan one draft feature against the living specs. Use wh
 
 ## Shared standards
 
-Use `work-standards` when applicable. Respect project exceptions and the selected document and communication languages. In delegated work, the orchestrator owns Git delivery.
+Use `work-standards` when applicable. Respect project exceptions and the selected document and communication languages.
+
+## Responsibilities
+
+When delegated, return changes, evidence and questions to the orchestrator. Delegates must not write to Git, close a feature, install or download software, run `## Setup`, or manage shared services. Route preparation requests to the orchestrator. Run your phase checks using the prepared environment and clean up only your own temporary processes. Never improvise a missing tool. When delegated, report missing prerequisites as a blocker, including the affected checks, observed failure, required remedy if known and condition for resuming. Even on retry, delegates must leave `gate --preflight`, `integration-ensure` and `integration-stop` to the environment owner. When invoked directly outside the board, you may run required project-local `## Setup` commands already authorized at the task baseline. For other installs or downloads, report the exact command and obtain explicit permission first. Respect project and host permissions. Leave pre-existing services running. Standalone work never authorizes early publication.
 
 ## User decisions
 
@@ -32,7 +36,6 @@ All paths are relative to the repository root.
 
 ## Hard Rules
 
-- Do not install or download anything: no system packages, global or user installs, package managers (`pip`, `npm`, `brew`, `apt`), `curl`, `wget` or any other fetch from the network, and no packages unpacked into a temporary folder. The only exception is a command listed under `## Setup` of `ENVIRONMENT.md` at the task baseline, when the checks need it. If a tool is missing, stop with outcome `blocked`: name the tool, why you need it and the exact command that would provide it, and the orchestrator asks the user. Never work around a missing tool.
 - Specify exactly one feature per run.
 - Do not implement code or modify application source files.
 - Do not build, run tests, `./init.sh` or the app: research reads the code. The validators run the planned checks.
@@ -89,7 +92,7 @@ To split, run `feature-propose` in split mode (`../feature-propose/SKILL.md`): i
 
 ### 3. Resolve Functional Doubts
 
-Compare the feature's summary and motivation with the current specs and discovery docs. If the expected behavior is ambiguous in a way that changes the delta (rules, permissions, edge cases, what happens on error), ask the user **one question at a time**, giving your recommended answer. Do not ask about things the docs already settle or that are purely technical.
+Compare the feature's summary and motivation with the current specs and discovery docs. If the expected behavior is ambiguous in a way that changes the delta (rules, permissions, edge cases, what happens on error), follow User decisions **one question at a time**, giving your recommended answer. Do not ask about things the docs already settle or that are purely technical.
 
 Non-blocking unknowns go to the "Open Questions" section instead of a question.
 

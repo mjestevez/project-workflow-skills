@@ -127,7 +127,11 @@ flowchart TD
 
 En el tablero, las decisiones se toman en la web. En sesión, el agente prefiere el diálogo del cliente. Si no está disponible o prefieres responder por chat, puedes hacerlo sin cambiar de modo. Responde con el número de la opción o con tus propias palabras. Si pides cambios, el agente vuelve a presentar la propuesta. Cada aprobación solo vale para la feature, la fase y la versión que has revisado.
 
-`feature-flow` requiere subagentes independientes. Cada rol entrega sus cambios y evidencias al orquestador, que comprueba el cierre y se encarga del commit y del push según la política Git del proyecto. También puedes invocar la skill de cada rol por separado.
+`feature-flow` requiere subagentes independientes. Cada rol ejecuta las comprobaciones de su fase y entrega los cambios y las evidencias al orquestador. Consulta el [reparto de responsabilidades](plugins/project-workflow/skills/feature-flow/SKILL.md#responsibilities).
+
+**Preparación del entorno.** En un flujo delegado, solo el orquestador ejecuta las instalaciones necesarias de `## Setup` que ya estaban autorizadas en `ENVIRONMENT.md` al iniciar la tarea. Para cualquier instalación adicional solicita permiso con el comando exacto. Si falta una herramienta, el rol indica qué pruebas quedan afectadas. El orquestador busca una alternativa declarada y reanuda el rol cuando el entorno está listo. Si invocas una skill de fase directamente, puede ejecutar la preparación ya autorizada que necesite.
+
+**Servicios y entrega.** En sesión, el orquestador reutiliza los servicios disponibles y solo detiene los que inició y puede identificar, según las reglas del proyecto. También aplica el cierre y gestiona Git en la rama autorizada. En el tablero, Workflow Board administra sus servicios, aplica el cierre y se encarga del commit, la integración y la publicación según la política Git. En ambos entornos cada rol limpia sus propios procesos temporales.
 
 ### Dónde queda el trabajo
 
@@ -167,7 +171,7 @@ python3 /ruta/al/workflow.py --root /ruta/al/proyecto check-index --folders
 python3 /ruta/al/workflow.py --root /ruta/al/proyecto check-delta --next-id EXP
 ```
 
-El cierre usa la revisión devuelta por `check-delta`, el registro de aceptación del validador y la aprobación visual cuando corresponde. Las operaciones de Git quedan a cargo del orquestador. [Procedimiento de cierre](plugins/project-workflow/skills/feature-flow/references/closing.md)
+El cierre usa la revisión devuelta por `check-delta`, el registro de aceptación del validador y la aprobación visual cuando corresponde. El orquestador gestiona Git en sesión y Workflow Board lo hace en el tablero. [Procedimiento de cierre](plugins/project-workflow/skills/feature-flow/references/closing.md)
 
 El parser usa los encabezados estructurales en inglés de las plantillas, como `Delta`, `Added`, `Requirements` y `History`. La prosa conserva el idioma del proyecto. Si un repositorio existente tradujo esos encabezados, normalízalos antes de automatizar el cierre.
 
@@ -178,6 +182,8 @@ Con [Feature Board](https://github.com/mjestevez/project-workflow-board) instala
 ## Desarrollo y comprobación
 
 El catálogo de Codex vive en `.agents/plugins/marketplace.json` y el de Claude Code en `.claude-plugin/marketplace.json`. Ambos apuntan a las mismas carpetas de `plugins/`. Mantén la misma versión en los dos manifiestos de cada plugin. Las skills partieron de una importación de devexpert-project basada en el commit `0d8fc8b`.
+
+La [matriz de responsabilidades](scripts/workflow-responsibilities.mjs) y las reglas comunes se incorporan a cada skill con `node scripts/workflow-metadata.mjs`. Si las cambias, ejecuta ese comando antes de regenerar los catálogos.
 
 Los catálogos de OpenCode viven en `plugins/*/skills/index.json`. Cada versión de una skill se calcula a partir de sus archivos para que OpenCode refresque su caché cuando cambian. Si editas una skill directamente, ejecuta `node scripts/opencode-catalogs.mjs` antes de `node scripts/validate.mjs`. El importador actualiza el índice de Project Workflow al aplicar la revisión.
 
