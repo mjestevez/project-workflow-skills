@@ -69,6 +69,45 @@ class WorkflowTest(unittest.TestCase):
         self.assertFalse(result["passed"], result)
         return result["cause"]
 
+    def test_session_approval_channels_and_resume(self):
+        (self.folder / "feature.md").write_text(DELTA, encoding="utf-8")
+        design = ("revision", "example")
+        revision = self.run_cli(*design)["revision"]
+        confirm = (*design, "--confirm", revision, "--channel")
+        self.assertTrue(self.run_cli(*confirm, "conversation")["confirmed"])
+        self.assertTrue(self.run_cli(*design)["confirmed"])
+        self.run_cli(*confirm, "dialog")
+        log = (self.folder / "progress.md").read_text(encoding="utf-8")
+        self.assertEqual(log.count("Client summary approved"), 1)
+        self.assertIn("approved [conversation]", log)
+        policy = ("policy", "example")
+        review = self.run_cli(*policy, "--review")
+        self.assertNotIn("approved", review)
+        approve = (*policy, "--approve", review["token"], "--channel")
+        result = self.run_cli(*approve, "dialog")
+        self.assertEqual(result["approved"], review["candidate"])
+        self.assertEqual(result["final_approval"]["channel"], "dialog")
+        self.assertRegex(result["final_approval"]["date"], r"^\d{4}-\d{2}-\d{2}$")
+        self.assertEqual(self.run_cli(*approve, "conversation"), result)
+        (self.folder / "feature.md").write_text(DELTA.replace("runs", "starts"), encoding="utf-8")
+        self.assertFalse(self.run_cli(*design)["confirmed"])
+        self.assertIn("earlier revision", self.problems(*confirm, "conversation"))
+        current = self.run_cli(*policy, "--review")
+        self.assertNotEqual(current["approved"], current["candidate"])
+        self.assertIn("candidate changed", self.problems(*approve, "dialog"))
+        legacy = self.run_cli(*policy, "--approve", current["token"])
+        self.assertNotIn("final_approval", legacy)
+
+    def test_automatic_design_has_no_human_channel(self):
+        design = ("revision", "example")
+        confirm = (*design, "--confirm", self.run_cli(*design)["revision"])
+        env = dict(os.environ, PROJECT_WORKFLOW_AUTO_CONFIRM="review")
+        self.assertIn("manual", self.run_cli(*confirm, "--channel", "dialog", env=env, fails=True))
+        self.assertTrue(self.run_cli(*confirm, env=env)["confirmed"])
+        self.assertFalse(self.run_cli(*design)["confirmed"])
+        self.assertTrue(self.run_cli(*confirm, "--channel", "dialog")["confirmed"])
+        self.assertTrue(self.run_cli(*design)["confirmed"])
+
     def test_specs_brought_by_a_merge_of_the_principal_branch_are_not_an_edit(self):
         def git(*args):
             subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)

@@ -1962,7 +1962,10 @@ def revision(args):
     log = read_text(progress) or ""
     mode = os.environ.get("PROJECT_WORKFLOW_AUTO_CONFIRM")
     automatic = f"{AUTO_APPROVED} [{mode}]" if mode else ""
-    approval = f"(?:{APPROVED}|{re.escape(automatic)})" if mode else APPROVED
+    channel = getattr(args, "channel", None)
+    require(not channel or (args.confirm and not mode), "--channel requires a manual --confirm")
+    manual = rf"{APPROVED}(?: \[(?:dialog|conversation)\])?"
+    approval = f"(?:{manual}|{re.escape(automatic)})" if mode else manual
     approved = re.findall(rf"^\s*- {approval} {STAMP}[ \t]*$", log, re.M)
     matches = re.findall(rf"^\s*- (?:{approval}|{AMENDED}) {STAMP}(?:[ \t]+—.*)?[ \t]*$", log, re.M)
     confirmed = bool(matches and matches[-1] == current)
@@ -1973,7 +1976,8 @@ def revision(args):
         require(re.fullmatch(r"[a-f0-9]{64}", args.confirm), "--confirm takes the revision digest that was presented")
         if not (approved and approved[-1] == args.confirm and matches[-1] == args.confirm):
             with progress.open("a", encoding="utf-8") as output:
-                output.write(f"\n- {automatic or APPROVED} ({date.today()}): `{args.confirm}`\n")
+                label = f"{APPROVED} [{channel}]" if channel else automatic or APPROVED
+                output.write(f"\n- {label} ({date.today()}): `{args.confirm}`\n")
         confirmed = args.confirm == current
         if not confirmed:
             problems.append("The contract changed since it was presented: the approval is for an earlier revision")
@@ -3825,6 +3829,7 @@ def check_evidence(args):
 
 
 def policy(args):
+    require(not args.channel or args.approve, "--channel requires --approve")
     manifest = json.loads(WORKFLOW_MANIFEST.read_bytes())
     autonomy = manifest["autonomy"]
     entry = load_index().get(args.id)
@@ -3851,8 +3856,13 @@ def policy(args):
         if args.approve:
             # The approval is recorded for the token the user approved; when that is not the current candidate's,
             # the record says so and the close reports it.
-            record["approved"] = candidate if args.approve == token else {"token": args.approve}
-            atomic_write(path, encoded(record))
+            approved = candidate if args.approve == token else {"token": args.approve}
+            if record.get("approved") != approved:
+                record["approved"] = approved
+                record.pop("final_approval", None)
+                if args.channel:
+                    record["final_approval"] = {"channel": args.channel, "date": date.today().isoformat()}
+                atomic_write(path, encoded(record))
             if args.approve != token:
                 problems.append("The approved token is not the current candidate's: the candidate changed since "
                                 "the final review")
@@ -4193,6 +4203,7 @@ def cli():
     command.add_argument("--mode", choices=("manual", "review", "automatic"))
     command.add_argument("--review", action="store_true")
     command.add_argument("--approve", metavar="TOKEN")
+    command.add_argument("--channel", choices=("dialog", "conversation"))
     command.set_defaults(run=policy)
 
     command = commands.add_parser("log")
@@ -4212,6 +4223,7 @@ def cli():
     approval = command.add_mutually_exclusive_group()
     approval.add_argument("--confirm", metavar="DIGEST")
     approval.add_argument("--amend", metavar="REASON")
+    command.add_argument("--channel", choices=("dialog", "conversation"))
     command.set_defaults(run=revision)
 
     command = commands.add_parser("scaffold")

@@ -10,8 +10,8 @@ The same flow runs on two hosts; only these operations differ.
 |---|---|---|
 | `launch_role` | the host's subagent (Codex, Claude Code or OpenCode), one at a time, waiting for it | the role's native subagent the board defined (`planner`, `prototyper`, `implementer`, `validator`, `visual` or the variant below), one at a time, in the foreground: never in the background |
 | `place_step` | nothing | before each `launch_role` and whenever the work moves to another step, run the `activity … --step` command the board gives with the node of that step (the planner's `delta` or `plan`, the validator's, a repair's return to implementation): the board shows the item there, and a launch keeps it there |
-| `ask_user` | the host's question dialog (see the skill's User decisions) | end the turn with `wait: user` |
-| `request_approval` | present the proposal or the final review and ask with the dialog; for the final review of a visual feature, run `captures <id>` first and give the page's path | end the turn with `wait: approval` and the `gate`; the board runs the gate's checks first |
+| `ask_user` | follow the skill's User decisions | end the turn with `wait: user` |
+| `request_approval` | present the proposal or the final review and ask using User decisions; for the final review of a visual feature, run `captures <id>` first and give the page's path | end the turn with `wait: approval` and the `gate`; the board runs the gate's checks first |
 | `record_decision` | `workflow.py decide` | the same |
 | `close` | follow [closing.md](closing.md), then the Git delivery | end the turn with `wait: close` after the implementation approval; the board closes, commits and integrates |
 
@@ -26,6 +26,12 @@ On the board every turn starts with an event (`start`, `answer`, `approval`, `re
 - `details`: what the user needs to know.
 
 A new session gets `workflow.py brief <id>` in its first message: resume from it, not from memory. Pass the feature ID, the absolute repository and skill paths and only the dynamic context to each role: its skill and the board rules reach it already.
+
+## Human approvals in session
+
+Only the orchestrator asks and records during delegated work. Name the feature, phase, scope and what approval allows. Keep the presented design digest or final review token with the pending question through follow-ups. A clear “dale” can approve a single pending proposal. Clarify a bare “yes” with multiple decisions open. Treat requested changes as feedback, update the affected work and present it again. Product approval grants no system permissions or publishing rights.
+
+Before recording and on resume, check the feature and phase. Compare the presented design with `revision <id>` and the plan and prototype shown, or the final token with `policy <id> --review`. If anything changed, explain the difference, repeat affected checks and request a fresh decision. If the presented version is unknown, present it again. Reuse an existing approval only for the same phase and unchanged work (`confirmed` for design, `approved` equal to `candidate` for final review). Never use a design answer for closure. Record each explicit approval once with `--channel dialog` or `--channel conversation` according to the answer, without copying the conversation. Omit the flag for automatic decisions. Check returned problems for changes during recording.
 
 ## Model selection for each launch
 
@@ -42,7 +48,7 @@ Run `select flow <id>` (or read `brief`): its `state` says what the feature has;
 1. **Delta** — `planner`: write only the delta part of `feature.md` (delta, client summary, acceptance criteria; `## Visual states` for a visual feature), no `plan.md` yet.
 2. **Prototype** (visual feature) — `prototyper`: the interactive prototype of only the screens and states the delta adds or changes, in `prototype/`.
 3. **Plan** — a new `planner` subagent: `plan.md` from the delta and the prototype, status `specified`, `verification-plan.json` with the runnable risk scenarios (`mode: gate` only for exact case names and environments emitted by a reporting runner, and `mode: manual` rows for what only a person can check).
-4. **Proposal approval** — `request_approval` with gate `design`: the client summary, the plan decisions and the prototype. Feedback goes back through steps 1-3, each updating only what it changes. In session record the approval with `revision --confirm` before implementing.
+4. **Proposal approval** — `request_approval` with gate `design`: the client summary, the plan decisions and the prototype. Feedback goes back through steps 1-3, each updating only what it changes. In session record human approval with `revision <id> --confirm DIGEST --channel CHANNEL` before implementing.
 5. **Implementation** — `implementer`, one phase of `plan.md` per launch: it returns `phase` while phases remain and `implemented` after the last. Pass it the `handoff brief` output. A `replan` goes to the planner (see Delta changes). In an interim phase the implementer runs the focal tests of what it touched; on the candidate it delivers it runs `verify-handoff --actor implementer` once, and that run is the evidence the validators judge. Ask for the whole suite in a phase only when a phase changes something every later phase rests on. Pass the implementer’s geometry fingerprint and measured sizes to the visual validator when available.
 6. **Validation** — a fresh `validator`; for a visual feature, after its accept, a fresh `visual` validator. Pass each the `handoff brief` output and the task baseline commit. The validator's `verify-handoff` reuses the implementer's gate for the same tree; it runs the suites again (`--fresh`) only with a concrete doubt about that result, and says which.
 7. **Repair** — `revise` or `polish`: a new `implementer` with the repair brief, then the validators the repair concerns, each told the findings of its last round and the files the repair changed, so it rechecks only those. Which validators: read `evidence <id>` (see Evidence reuse). A `polish` whose changes stay in presentation keeps the functional acceptance and goes back only to the `visual` validator; an implementer that reports `logic`, or a diff with `code`, `tests` or `gate` files, revalidates functionally first.

@@ -1,6 +1,6 @@
 # Question Patterns
 
-Ask one question at a time. Include a recommended answer when helpful. Prefer scenario questions that force concrete answers. Use the synchronous dialog specified in the skill for decisions. Offer 2-3 plausible options and allow free-text answers.
+Ask one question at a time. Include a recommended answer when helpful. Prefer scenario questions that force concrete answers. Follow the skill’s User decisions section. Offer 2-3 plausible options and allow free-text answers.
 
 ## Product Frame
 

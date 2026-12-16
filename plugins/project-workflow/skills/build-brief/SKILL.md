@@ -11,7 +11,7 @@ Use `work-standards` when applicable. Respect project exceptions and the selecte
 
 ## User decisions
 
-Use a synchronous dialog for workflow questions that need a user decision: `request_user_input` in Codex, `AskUserQuestion` in Claude Code, or `question` in OpenCode. If Codex does not expose the dialog in the current mode, ask the user to switch to Plan mode. In OpenCode, use a client that supports the interactive form and permits `question`. Offer two to four concrete answers with your recommended one first and marked as recommended; the user can still write another. Wait until the dialog is available before posing the decision. After receiving the answer, resume in a mode that allows the next workflow step.
+On the board use its decision and approval mechanisms exclusively. When delegated, return questions to the orchestrator. In session prefer the native dialog for clarifications, choices, blockers and approvals (Codex `request_user_input`, Claude Code `AskUserQuestion`, OpenCode `question`). If unavailable, including an availability error, or the user prefers chat, ask the same question in conversation with the same scope and options. Keep the current mode. For bounded choices offer two to four options, recommendation first and marked, and accept free text. Wait for an unambiguous answer by number or in words. Silence, cancellation and errors leave the decision pending.
 
 ## Path resolution
 
@@ -58,7 +58,7 @@ Read `references/output-documents.md` before writing or updating these files.
 Run a decision interview as the default discovery workflow, even when the opening request sounds detailed. Inspect the project's evidence first and reuse decisions already made. Look for consequential gaps and contradictions in the proposal, including choices that a plausible alternative would change.
 
 1. Start with the unresolved decision whose answer most affects the others. Ask one concrete question and wait. Use a realistic scenario when an abstract answer could hide two different behaviors.
-2. Explain the consequence of the choice and recommend an answer when the evidence supports one. Use the synchronous dialog for bounded decisions with 2-3 options, the recommendation first and free-text available. Use an open question when you still need to learn how the user's work happens.
+2. Explain the consequence of the choice and recommend an answer when the evidence supports one. Follow [User decisions](#user-decisions) for bounded decisions with 2-3 options, the recommendation first and free-text available. Use an open question when you still need to learn how the user's work happens.
 3. Use each reply to decide what to ask next. Follow up on answers that leave the behavior ambiguous or conflict with an earlier decision. Reuse answers and facts established by the conversation, docs or code where they apply.
 4. Treat an unaccepted recommendation as open. If the user is unsure, agree whether to investigate it or defer it and record what the pending answer blocks. A decision explicitly delegated by the user can be made and recorded with its rationale.
 

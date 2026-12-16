@@ -51,7 +51,7 @@ En Windows puedes usar rutas como `C:/repos/project-workflow-skills/plugins/proj
 
 Si dispones de un servidor HTTPS accesible desde OpenCode, puedes servir cada carpeta `skills/` completa y usar su URL en el mismo campo. Los catálogos incluyen un `index.json` y mantienen juntos los scripts, las referencias y las skills que comparten rutas relativas. El acceso anónimo al contenido de este repositorio en GitHub no está disponible. [Documentación de skills de OpenCode](https://opencode.ai/docs/skills/)
 
-Para usar las confirmaciones del workflow, abre un cliente que admita el diálogo `question`. Para ejecutar `feature-flow` necesitas subagentes habilitados.
+Para ejecutar `feature-flow` necesitas subagentes habilitados.
 
 ## Por dónde empezar
 
@@ -125,7 +125,7 @@ flowchart TD
 
 **Aprobaciones.** El [modo de autonomía](plugins/project-workflow/skills/feature-flow/assets/workflow.json) se fija al iniciar cada feature. **Solo revisión final** omite la aprobación de la propuesta y **Cierre automático** omite ambas aprobaciones. Las validaciones se mantienen en los tres modos.
 
-En el tablero, las decisiones se toman en la web. En una sesión, el agente las solicita mediante un diálogo. Si el diálogo no está disponible en Codex, la skill pide cambiar a modo Plan y espera. En OpenCode usa `question` en un cliente interactivo.
+En el tablero, las decisiones se toman en la web. En sesión, el agente prefiere el diálogo del cliente. Si no está disponible o prefieres responder por chat, puedes hacerlo sin cambiar de modo. Responde con el número de la opción o con tus propias palabras. Si pides cambios, el agente vuelve a presentar la propuesta. Cada aprobación solo vale para la feature, la fase y la versión que has revisado.
 
 `feature-flow` requiere subagentes independientes. Cada rol entrega sus cambios y evidencias al orquestador, que comprueba el cierre y se encarga del commit y del push según la política Git del proyecto. También puedes invocar la skill de cada rol por separado.
 

@@ -11,7 +11,7 @@ Use `work-standards` when applicable. Respect project exceptions and the selecte
 
 ## User decisions
 
-Use a synchronous dialog for workflow questions that need a user decision: `request_user_input` in Codex, `AskUserQuestion` in Claude Code, or `question` in OpenCode. If Codex does not expose the dialog in the current mode, ask the user to switch to Plan mode. In OpenCode, use a client that supports the interactive form and permits `question`. Offer two to four concrete answers with your recommended one first and marked as recommended; the user can still write another. Wait until the dialog is available before posing the decision. After receiving the answer, resume in a mode that allows the next workflow step.
+On the board use its decision and approval mechanisms exclusively. When delegated, return questions to the orchestrator. In session prefer the native dialog for clarifications, choices, blockers and approvals (Codex `request_user_input`, Claude Code `AskUserQuestion`, OpenCode `question`). If unavailable, including an availability error, or the user prefers chat, ask the same question in conversation with the same scope and options. Keep the current mode. For bounded choices offer two to four options, recommendation first and marked, and accept free text. Wait for an unambiguous answer by number or in words. Silence, cancellation and errors leave the decision pending.
 
 ## Path resolution
 
@@ -31,7 +31,7 @@ All paths are relative to the repository root. Questions, role summaries and han
 
 ## Board or session
 
-The feature board is an optional interface in its own plugin, Feature Board. When the `feature-board` skill is available, ask the user with the dialog whether to run the features on the board (interactive web approvals) or in this session, unless they already said which. Without that skill, or when the host has no agent CLI the board can run, orchestrate in this session.
+The feature board is an optional interface in its own plugin, Feature Board. When the `feature-board` skill is available, follow [User decisions](#user-decisions) to ask whether to run the features on the board (interactive web approvals) or in this session, unless they already said which. Without that skill, or when the host has no agent CLI the board can run, orchestrate in this session.
 
 Both run the same orchestrator, described in [orchestrator.md](references/orchestrator.md): on the board it is an agent session per feature that the board starts with this skill's folder, its manifest `assets/workflow.json` ([workflow-manifest.md](references/workflow-manifest.md)) and the roles defined as native subagents; in this session it is you. Only the ports differ (launching roles, asking, approvals, closing). On the board, use the `feature-board` skill and pass it the absolute path of this skill's folder; do not run roles in this session while the board drives a feature. Keep the manifest and the guide in step when roles, outcomes or checks change.
 
