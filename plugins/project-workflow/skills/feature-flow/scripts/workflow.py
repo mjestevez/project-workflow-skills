@@ -1551,13 +1551,13 @@ def log(args):
 # gets only those sections of it; `specs: False` leaves out the touched specs.
 CONTEXT_SKIPPED = {
     "implementer": {
-        "feature.md": {"motivation", "motivación", "agreed scope", "alcance acordado", "client summary",
+        "feature.md": {"motivation", "motivación", "client summary",
                        "resumen para el cliente", "job story"},
         "plan.md": {"repository research", "investigación del repositorio", "validator checklist",
                     "checklist del validador"},
     },
     "validator": {
-        "feature.md": {"motivation", "motivación", "agreed scope", "alcance acordado", "job story"},
+        "feature.md": {"motivation", "motivación", "job story"},
         "plan.md": {"repository research", "investigación del repositorio", "technical approach", "enfoque técnico",
                     "implementation steps", "pasos de implementación", "tasks", "tareas", "implementation phases",
                     "fases de implementación"},
@@ -1632,17 +1632,59 @@ def spec_context(text, changed):
     return "\n\n".join(part for part in (head, "\n".join(body).strip(), tail) if part)
 
 
-def environment_context():
-    """ENVIRONMENT.md and what this host has of it, so roles do not rediscover the toolchain."""
-    host = environment()
+def context_tools(folder, role):
+    """Only narrow optional probes for a complete automated plan. Visual dumps have separate needs."""
+    if role not in MAP_ROLES:
+        return None
+    try:
+        scenarios = verification_plan(folder, None)["scenarios"]
+    except (OSError, ValueError):
+        return None
+    if not scenarios or any("requires" not in row for row in scenarios):
+        return None
+    return {name for row in scenarios for name in row["requires"].get("tools", [])}
+
+
+def environment_excerpt(text, role, tools):
+    """Keep local policies and free text. Strip only operational fields owned by the orchestrator."""
+    parts = sections(text, 2)
+    result = text[:parts[0][1]] if parts else text
+    for title, start, body, end in parts:
+        key = title.casefold()
+        content = text[body:end]
+        if key in SETUP_SECTIONS:
+            # Keep restrictions alongside commands, even in a section normally used just for installation.
+            content = re.sub(r"(?m)^([-*] +(?:[^\n`]*? — )?)`[^`\n]+`[ \t]*$", r"\1[setup]", content)
+        elif key in ENVIRONMENT_SECTIONS["services"] | ENVIRONMENT_SECTIONS["integration"]:
+            content = re.sub(r" — (?:start|stop|logs): *`[^`\n]+`(?= — |$)", "", content, flags=re.M)
+        elif key in ENVIRONMENT_SECTIONS["optional"] and (role == "prototyper" or tools is not None):
+            # An annotated item can contain a project exception. Only omit bare declarations.
+            content = re.sub(r"(?m)^[-*] +`([\w.+-]+)`[ \t]*$",
+                             lambda match: match[0] if match[1] in (tools or ()) else "", content)
+        result += text[start:body] + content
+    return result.strip()
+
+
+def environment_context(folder, role):
+    text = read_text(safe_path(ENVIRONMENT)) or "ENVIRONMENT.md: missing"
+    tools = context_tools(folder, role)
+    excerpt = environment_excerpt(text, role, tools)
+    lines = [excerpt]
+    if excerpt != text.strip() or tools is not None:
+        lines.append("Full commands and optional tools: ENVIRONMENT.md")
+    if role == "prototyper":
+        return "\n".join(lines)
+    host = environment(optional_tools=tools)
     describe = lambda item: f"{item['tool']} {item.get('version') or ''} ({item['path']})".replace("  ", " ")
-    lines = [read_text(safe_path(ENVIRONMENT)) or "ENVIRONMENT.md: missing", "", "## This host",
-             f"- Present: {', '.join(map(describe, host['present'])) or 'none'}",
-             f"- Required but missing or old: {', '.join([*host['missing'], *(describe(item) for item in host['outdated'])]) or 'none'}",
-             f"- Optional missing: {', '.join(host['optional_missing']) or 'none'}",
-             f"- Services down: {', '.join(item['service'] for item in host['services_down']) or 'none'}",
-             *[f"- Invalid entry: {entry}" for entry in host["invalid"]]]
-    return "\n".join(lines).strip()
+    groups = [("Present", list(map(describe, host["present"]))),
+              ("Required but missing or old", host["missing"] + list(map(describe, host["outdated"]))),
+              ("Optional missing", host["optional_missing"]),
+              ("Services down", [item["service"] for item in host["services_down"]]),
+              ("Invalid entry", host["invalid"])]
+    summary = [f"- {label}: {', '.join(values)}" for label, values in groups if values]
+    if summary:
+        lines.extend(["", "## This host", *summary])
+    return "\n".join(lines)
 
 
 # The code map: the files a feature changed or its phase anchors, with their declarations and line ranges, so a
@@ -1939,7 +1981,7 @@ def context(args):
                 touched = {ident for ident, (operation, _) in changes.items() if operation != "added"}
                 blocks.append((Path(name), spec_context(spec, touched)))
                 notes.append(f"{name}: unchanged requirements as headings only")
-    blocks.append((ENVIRONMENT, environment_context()))
+    blocks.append((ENVIRONMENT, environment_context(folder, args.role)))
     outline = prototype_digest(folder) if args.role in ("implementer", "visual") else None
     if outline:
         blocks.append((folder / "prototype/prototype.html (outline)", outline))
@@ -1951,8 +1993,7 @@ def context(args):
     header = [f"# Context — {args.id} ({args.role})", "",
               f"Workflow CLI for this role (no need to read cli.md): {ROLE_COMMANDS[args.role]}", ""]
     if notes:
-        header += [f"This is the feature's documentation for your role: do not read {documents} again. It is "
-                   "reduced; read only an omitted section, and only when you need it:",
+        header += [f"Use this context; do not read {documents} again unless an omitted section or discrepancy needs checking:",
                    *[f"- {note}" for note in notes], ""]
     return "\n".join(header + [f'<file path="{path.as_posix()}">\n{text}\n</file>\n' for path, text in blocks])
 
@@ -2706,7 +2747,7 @@ def integration_stop(args):
     return result
 
 
-def environment(start=False, live=True):
+def environment(start=False, live=True, optional_tools=None):
     """This host against ENVIRONMENT.md: what is present, what is missing and what is required but missing or old."""
     text = read_text(safe_path(ENVIRONMENT))
     if text is None:
@@ -2720,6 +2761,8 @@ def environment(start=False, live=True):
     host["invalid"] = [item["error"] for items in tools.values() for item in items if item.get("error")]
     tools = {kind: [item for item in items if not item.get("error") and applicable(item)]
              for kind, items in tools.items()}
+    if optional_tools is not None:
+        tools["optional"] = [item for item in tools["optional"] if item["tool"] in optional_tools]
     # The integration backend of `## Integration` is checked and started like a service: its health check must pass.
     services, integration = tools.pop("services", []), tools.pop("integration", [])
     host["services"] = [item["tool"] for item in (*services, *integration)]

@@ -905,6 +905,41 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("omitted Technical Approach, Implementation Phases", validator)
         self.assertIn("## Verification Plan", validator)
 
+    def test_role_context_keeps_limits_and_filters_only_known_operational_fields(self):
+        self.plan()
+        (self.folder / "feature.md").write_text(DELTA.replace(
+            "## Delta", "## Agreed Scope\n\nOnly own orders.\n\n## Delta"), encoding="utf-8")
+        env = self.root / "ENVIRONMENT.md"
+        source = ("# Environment\n\n## Setup\n\n- Browser — `install-browser`\n- Never use `production`.\n\n"
+                  "## Optional\n\n- `runner-needed`\n- `runner-other`\n- `legacy` — only on isolated accounts\n\n"
+                  "## Services\n\n- `api` — check: `false` — start: `boot-api` — stop: `stop-api`\n\n"
+                  "## Security\n\nNo external writes.\n\n## Known Issues\n\nCheck the tenant.\n")
+        env.write_text(source, encoding="utf-8")
+        self.write_scenarios({"requires": {"tools": ["runner-needed"]}})
+
+        def context(role):
+            return subprocess.check_output([sys.executable, CLI, "context", "example", "--role", role],
+                                           cwd=self.root, encoding="utf-8")
+
+        for role in ("implementer", "validator", "visual", "prototyper"):
+            output = context(role)
+            for marker in ("Only own orders.", "Never use `production`.", "only on isolated accounts",
+                           "No external writes.", "Check the tenant.", "ENVIRONMENT.md"):
+                self.assertIn(marker, output)
+            for command in ("install-browser", "boot-api", "stop-api"):
+                self.assertNotIn(command, output)
+            if role in ("implementer", "validator"):
+                self.assertIn("Optional missing: runner-needed", output)
+                self.assertIn("Services down: api", output)
+                self.assertNotIn("runner-other", output)
+            elif role == "prototyper":
+                self.assertNotIn("## This host", output)
+            else:
+                self.assertIn("runner-other", output)
+        self.write_scenarios({"requires": {}}, {})
+        self.assertIn("runner-other", context("validator"))
+        self.assertEqual(env.read_text(encoding="utf-8"), source)
+
     def test_context_gives_each_role_only_its_part(self):
         self.plan()
         (self.folder / "feature.md").write_text(
