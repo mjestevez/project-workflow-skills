@@ -1057,6 +1057,9 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("](decisions.jsonl)", feature)
         self.assertNotIn("](validation.md)", feature)
         self.assertIn("Keep this.", feature)
+        historical = self.run_cli("metrics", "example")
+        self.assertEqual(historical["status"], "done")
+        self.assertIsNone(historical["coverage"]["suites"])
         self.assertEqual(self.run_cli(*command, "--apply")["changed"], 0)
         self.assertEqual(snapshot(), after)
 
@@ -1442,6 +1445,28 @@ CASES
     def ledger(self):
         return json.loads((self.folder / "handoff-ledger.json").read_text(encoding="utf-8"))
 
+    def test_metrics_distinguish_retries_deliveries_and_recurring_findings(self):
+        import hashlib
+        self.assertIsNone(self.run_cli("metrics", "example")["attempts"])
+        rows = []
+        for candidate in ("first", "first", "second"):
+            for role, outcome in (("implementer", "implemented"), ("validator", "revise"), ("visual", "polish")):
+                row = dict(candidate=candidate, role=role, outcome=outcome, findings=[{"id": "same"}])
+                row["seal"] = hashlib.sha256((json.dumps(row, ensure_ascii=False, indent=2) + "\n").encode()).hexdigest()
+                rows.append(row)
+        (self.folder / "handoff-ledger.json").write_text(json.dumps({"handoffs": rows}), encoding="utf-8")
+        events = [dict(attempt=str(i), actor="validator", event="finished", outcome=value, tree=tree,
+                       started=i*10, ended=i*10+2, failure_kind="environment" if i == 0 else None)
+                  for i, (tree, value) in enumerate([("a", "failed"), ("a", "passed"), ("b", "passed")])]
+        (self.folder / "verification-attempts.jsonl").write_text(
+            "".join(json.dumps(event) + "\n" for event in events), encoding="utf-8")
+        data = self.run_cli("metrics", "example")
+        self.assertEqual(data["implementation"], {"deliveries": 2, "repairs": {"functional": 1, "visual": 1},
+                         "recurring": {"functional:same": 2, "visual:same": 2}})
+        self.assertEqual(data["attempts"]["verification_seconds"], {"validator": 6})
+        self.assertEqual(data["attempts"]["environment_retries"], 1)
+        self.assertEqual(data["attempts"]["same_candidate_retries"], 1)
+
     def test_supplemental_coverage_is_sealed_even_without_gate_failures(self):
         self.handoff_ready()
         self.run_cli("verify-handoff", "example", "--actor", "validator")
@@ -1454,6 +1479,7 @@ CASES
         row = self.ledger()["handoffs"][-1]
         self.assertEqual(row["coverage"][0]["previous"], unit["failures"])
         self.assertEqual(row["coverage"][1]["status"], "skipped")
+        self.assertEqual(self.run_cli("metrics", "example")["coverage"]["suites"], row["coverage"])
         self.assertTrue(self.run_cli("handoff", "verify", "example", "--handoff", delivery["handoff_id"])["valid"])
         report = (self.folder / "validation.md").read_text(encoding="utf-8")
         self.assertIn("456/458", report)

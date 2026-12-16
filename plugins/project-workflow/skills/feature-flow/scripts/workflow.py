@@ -3733,7 +3733,10 @@ def append_attempt(folder, event):
 
 def attempts(ident, since=None):
     """Normalized verification attempts: every entry has an explicit outcome."""
-    folder = feature_path(ident)
+    return attempts_in(feature_path(ident), since)
+
+
+def attempts_in(folder, since=None):
     events = []
     legacy = safe_path(folder / LEGACY_ATTEMPTS)
     if legacy.exists():
@@ -3756,7 +3759,7 @@ def attempts(ident, since=None):
             outcome = item.get("outcome")
             row.update(outcome=outcome if outcome in OUTCOMES else "interrupted",
                        ended=item.get("ended"), error=item.get("error"))
-            for key in ("cause", "steps"):
+            for key in ("cause", "steps", "failure_kind"):
                 if item.get(key):
                     row[key] = item[key]
     rows = sorted(merged.values(), key=lambda row: row.get("started") or 0)
@@ -3776,6 +3779,113 @@ def attempts(ident, since=None):
     return [row for row in rows if since is None or (row.get("started") or 0) >= since]
 
 
+def delivery_metrics(handoffs):
+    """Count a repair only when a new implementation follows the request on a different candidate."""
+    if not handoffs:
+        return None
+    deliveries, requests, findings = [], {}, {}
+    repairs = {"functional": 0, "visual": 0}
+    for row in handoffs:
+        if row.get("problems") or row.get("duplicate_of") or not row.get("candidate"):
+            continue
+        tree = row["candidate"]
+        if row.get("role") == "implementer" and row.get("outcome") in ("implemented", "logic"):
+            if not deliveries or tree != deliveries[-1]:
+                deliveries.append(tree)
+            for category, previous in list(requests.items()):
+                if tree != previous:
+                    repairs[category] += 1
+                    del requests[category]
+        category = CATEGORY.get(row.get("role"))
+        if category and row.get("outcome") in ("revise", "polish"):
+            requests[category] = tree
+            for item in row.get("findings", []):
+                key = f"{category}:{item['id']}"
+                findings.setdefault(key, set()).add(tree)
+        elif category and row.get("outcome") == "accept":
+            requests.pop(category, None)
+    return {"deliveries": len(deliveries), "repairs": repairs,
+            "recurring": {key: len(trees) for key, trees in findings.items() if len(trees) > 1}}
+
+
+def attempt_metrics(rows):
+    if not rows:
+        return None
+    outcomes, duration, previous = {}, {}, {}
+    retries = infrastructure = 0
+    for row in rows:
+        outcome = row["outcome"]
+        outcomes[outcome] = outcomes.get(outcome, 0) + 1
+        actor = row.get("actor")
+        start, end = row.get("started"), row.get("ended")
+        if actor and start is not None and end is not None and end >= start:
+            duration[actor] = duration.get(actor, 0) + end - start
+        steps = row.get("steps") or {}
+        tree = row.get("tree") or next((s["tree"] for s in steps.values() if isinstance(s, dict) and s.get("tree")), None)
+        key = (actor, bool(row.get("partial")))
+        last = previous.get(key)
+        if actor and tree and last and last[0] == tree and last[1] == "failed":
+            retries += 1
+            if last[2] == "environment":
+                infrastructure += 1
+        previous[key] = (tree, outcome, row.get("failure_kind"))
+    return {"count": len(rows), "outcomes": outcomes, "verification_seconds": duration or None,
+            "same_candidate_retries": retries, "environment_retries": infrastructure if any(
+                row.get("failure_kind") for row in rows) else None}
+
+
+def feature_metrics(folder):
+    def record(name):
+        return json.loads(read_bytes(safe_path(folder / name)) or b"{}")
+
+    ledger = record(LEDGER)
+    raw = ledger.get("handoffs", [])
+    valid = [h for h in raw if h.get("seal") == handoff_seal(h)]
+    latest = next((h for h in reversed(raw) if h.get("role") == "validator"), None)
+    validator = record("verification-validator.json")
+    implementer = record("verification-implementer.json")
+    visual = record("verification-visual.json")
+    suites = None
+    if latest and latest in valid and latest.get("outcome") in ("accept", "revise"):
+        if latest["outcome"] == "revise" or not acceptance_problem(latest, validator):
+            suites = latest.get("coverage")
+    scenarios = record("verification-plan.json").get("scenarios")
+    results = validator.get("results")
+    summary = None
+    if scenarios:
+        manual = [s["id"] for s in scenarios if s.get("mode") == "manual"]
+        passed = sum(s.get("mode") != "manual" and results.get(s["id"]) == 0
+                     for s in scenarios) if isinstance(results, dict) else None
+        summary = {"total": len(scenarios), "passed": passed, "manual": manual}
+    records = [r for r in (implementer, validator, visual) if r]
+    known = sorted({x for r in records for x in r.get("known_failures", [])})
+    report = read_text(safe_path(folder / "validation.md"))
+    historical = {}
+    if report and not suites:
+        for title, _, start, end in sections(report, 2):
+            if title.lower() in ("notes", "notas", "limitaciones", "client summary", "resumen para el cliente"):
+                historical[title] = report[start:end].strip()
+    decisions = {}
+    for item in decisions_in(folder):
+        kind = item.get("kind", "other")
+        decisions[kind] = decisions.get(kind, 0) + 1
+    return {"coverage": {"scenarios": summary, "suites": suites,
+                         "candidate": latest.get("candidate") if latest and latest in valid else None,
+                         "known_failures": known if any("known_failures" in r for r in records) else None,
+                         "report": "validation.md" if report else None, "reported_notes": historical or None},
+            "implementation": delivery_metrics(valid), "invalid_seals": len(raw) - len(valid) if raw else None,
+            "attempts": attempt_metrics(attempts_in(folder)), "decisions": decisions or None,
+            "evidence_reuses": sum(len(r.get("reused_for", [])) for r in records) if records else None}
+
+
+def metrics(args):
+    entry = load_index().get(args.id)
+    require(entry, f"Unknown feature: {args.id}")
+    folder = feature_path(args.id, entry["status"] == "done")
+    require(folder.is_dir(), f"Missing feature folder: {folder}")
+    return {"id": args.id, "status": entry["status"], **feature_metrics(folder)}
+
+
 def attempts_command(args):
     return attempts(args.id, args.since)
 
@@ -3787,8 +3897,12 @@ DECISION_KINDS = ("retry", "environment", "install", "baseline", "defer", "exclu
 
 
 def read_decisions(ident):
+    return decisions_in(feature_path(ident))
+
+
+def decisions_in(folder):
     rows = []
-    for line in (read_text(safe_path(feature_path(ident) / DECISIONS)) or "").splitlines():
+    for line in (read_text(safe_path(folder / DECISIONS)) or "").splitlines():
         try:
             item = json.loads(line)
         except ValueError:
@@ -4689,6 +4803,10 @@ def cli():
     command.add_argument("id")
     command.add_argument("--actor", choices=("implementer", "validator", "visual"))
     command.set_defaults(run=evidence)
+
+    command = commands.add_parser("metrics", help="summarize recorded workflow evidence and effort")
+    command.add_argument("id")
+    command.set_defaults(run=metrics)
 
     command = commands.add_parser("attempts", help="normalized verify-handoff attempts")
     command.add_argument("id")

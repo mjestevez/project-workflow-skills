@@ -24,7 +24,7 @@
     },
     {
       "name": "feature-flow",
-      "version": "70be18ef0c327c7124b7542c787b93c3903248e558deaf09a7df48cdd0e903ed",
+      "version": "d130228bf46a88a849f2ece98364b1a735eb31c45b446f6ffb45ad8030c9b51e",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
