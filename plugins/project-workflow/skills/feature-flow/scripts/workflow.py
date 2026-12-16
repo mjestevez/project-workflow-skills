@@ -1237,12 +1237,16 @@ def handoff_brief(args):
     require(args.role in HANDOFF_ROLES, f"Unknown handoff role {args.role}")
     ledger = read_ledger(args.id)
     category = CATEGORY.get(args.role)
+    criteria = scenario_ids(args.id) if args.role == "validator" else []
+    findings = [{"id": item["id"], "evidence": item.get("evidence", ""),
+                 **({"category": kind} if not category else {})}
+                for kind in ([category] if category else CATEGORY.values())
+                for item in open_findings(ledger, kind)]
     formats = {"block": {"blocker": {field: "…" for field in BLOCKER_FIELDS}},
                "blocked": {"blocker": {field: "…" for field in BLOCKER_FIELDS}}}
     if category:
-        formats["accept"] = {"verified": [{"id": item["id"], "evidence": "…"} for item in open_findings(ledger, category)],
-                             "criteria": [{"id": ident, "result": "…"} for ident in
-                                          (scenario_ids(args.id) if args.role == "validator" else [])],
+        formats["accept"] = {"verified": [{"id": item["id"], "evidence": "…"} for item in findings],
+                             "criteria": [{"id": ident, "result": "…"} for ident in criteria],
                              "report": "Markdown record"}
         formats["revise" if args.role == "validator" else "polish"] = {
             "findings": [{"id": "ID", "evidence": "…"}], "report": "Markdown record and repair brief"}
@@ -1254,9 +1258,7 @@ def handoff_brief(args):
         candidate = None
     return {"id": args.id, "role": args.role, "category": category, "candidate": candidate,
             "recurring_findings": recurring_findings(ledger),
-            "open_findings": [{"id": item["id"], "evidence": item.get("evidence", "")}
-                              for item in open_findings(ledger, category)] if category else [],
-            "criteria": scenario_ids(args.id) if args.role == "validator" else [],
+            "open_findings": findings, "criteria": criteria,
             "outcomes": HANDOFF_ROLES[args.role], "formats": formats,
             "submit": f"handoff submit {args.id} --role {args.role} --outcome <outcome> --input <file.json>"}
 

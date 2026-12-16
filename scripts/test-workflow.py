@@ -1363,6 +1363,25 @@ CASES
         self.assertFalse(marker.exists())
         self.assertEqual(self.run_cli("attempts", "example")[-1]["outcome"], "failed")
 
+    def test_repair_brief_includes_both_categories_without_crossing_validator_scopes(self):
+        self.plan()
+        for role, outcome in (("validator", "revise"), ("visual", "polish")):
+            self.submit(role, outcome, {"findings": [{"id": "EX-1", "evidence": role}]})
+
+        def findings(role):
+            return self.run_cli("handoff", "brief", "example", "--role", role)["open_findings"]
+
+        functional = {"id": "EX-1", "evidence": "validator"}
+        visual = {"id": "EX-1", "evidence": "visual"}
+        self.assertEqual(findings("validator"), [functional])
+        self.assertEqual(findings("visual"), [visual])
+        self.assertEqual(findings("implementer"), [dict(functional, category="functional"),
+                                                   dict(visual, category="visual")])
+        self.run_cli("handoff", "defer", "example", "--item", "visual:EX-1",
+                     "--reason", "device unavailable", "--approval", "user")
+        self.submit("validator", "accept", {"verified": [{"id": "EX-1", "evidence": "fixed"}]})
+        self.assertEqual(findings("implementer"), [])
+
     def test_repeated_returns_count_once_until_the_next_delivery(self):
         self.handoff_ready()
         data = {"findings": [{"id": "EXP-VAL-01", "evidence": "CSV vacío"}], "report": "Repair"}

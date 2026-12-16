@@ -88,7 +88,7 @@ Return:
 
 This section is the only rule for what you hand off; the workflow CLI checks it inside your session.
 
-1. Run `handoff brief <id> --role visual` (the orchestrator also passes it in the task): it lists the open visual findings and the JSON format for each outcome.
+1. Use the supplied `handoff brief` for this feature, role and candidate. Run `handoff brief <id> --role visual` only if absent, uncertain or outdated (including a changed findings ledger). Independently check the evidence.
 2. The verification is the `verify-handoff <id> --actor visual` you ran after this round's dump (Measure): do not run it again unless the dumps changed since.
 3. Run `handoff submit <id> --role visual --outcome <accept|polish|block> --input <file>` with JSON: on `accept`, `verified` with one `{id, evidence}` for every open finding of the brief; on `polish`, `findings` with one `{id, evidence}` per blocking finding; on `block`, `blocker {impediment, owner, resume_when}`; on `accept` and `polish`, `report` with the record described in `details` above.
 4. It records the handoff and prints its `problems` (an open finding without a `verified` entry stays open, stale evidence). Fix what is yours and submit again in the same turn; explain in the report any problem you leave on purpose.

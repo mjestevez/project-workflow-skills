@@ -116,7 +116,7 @@ Report the verdict, feature id, scenarios checked by requirement ID, regressions
 
 This section is the only rule for what you hand off; the workflow CLI checks it inside your session.
 
-1. Run `handoff brief <id> --role validator` (the orchestrator also passes it in the task). It lists the open functional findings, the criteria to report and the JSON format for each outcome.
+1. Use the supplied `handoff brief` for this feature, role and candidate. Run `handoff brief <id> --role validator` only if absent, uncertain or outdated (including a changed findings ledger). Independently check the evidence.
 2. Before `accept`, run `verify-handoff <id> --actor validator` in your own session, once and in the foreground. It reuses the gate recorded for this tree; add `--fresh` only for the doubt you named. Do not start another `verify-handoff`, `gate`, build or test run while it runs, nor because it seems slow: the CLI makes a second one wait for the first, on this checkout and on the shared devices of `ENVIRONMENT.md`.
 3. Write the handoff as JSON and run `handoff submit <id> --role validator --outcome <accept|revise|block> --input <file>`:
    - `accept`: `verified` with one `{id, evidence}` for **every** open finding of the brief, no more and no less; `criteria` with one `{id, result}` per scenario; `report` with the Markdown record (checks, regressions, mergeability, security, `## Earlier Rounds`).
