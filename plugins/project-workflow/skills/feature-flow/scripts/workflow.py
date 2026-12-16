@@ -2418,9 +2418,12 @@ def environment_tools(text):
     return tools
 
 
+def host_platform():
+    return {"win32": "windows", "darwin": "macos"}.get(sys.platform, sys.platform)
+
+
 def applicable(item):
-    platform = {"win32": "windows", "darwin": "macos"}.get(sys.platform, sys.platform)
-    return item.get("platform") in (None, platform)
+    return item.get("platform") in (None, host_platform())
 
 
 def command_arguments(check):
@@ -3056,10 +3059,155 @@ def gate_cases(path):
         return []
 
 
+REQUIREMENT_KINDS = {"tools": ("required", "optional"), "services": ("services",), "integration": ("integration",)}
+CAPABILITY_NAME = r"[\w.+-]+"
+READINESS = ("available", "unknown", "start_required", "incompatible", "missing")
+
+
+def declared_capabilities(text):
+    """Group platform variants by their public identifiers. Commands stay private to the project."""
+    parsed = environment_tools(text or "")
+    if text is None:
+        for name in os.environ.get("PROJECT_WORKFLOW_REQUIRED_TOOLS", "").split():
+            parsed["required"].append({"tool": name, "minimum": None, "check": f"{name} --version"})
+    groups = {}
+    invalid = 0
+    for kind, section_names in REQUIREMENT_KINDS.items():
+        for section in section_names:
+            for item in parsed[section]:
+                if item.get("error") or not re.fullmatch(CAPABILITY_NAME, item["tool"]):
+                    invalid += 1
+                    continue
+                groups.setdefault((kind, item["tool"]), []).append(item)
+    return groups, invalid
+
+
+def diagnostic_version(name, path):
+    """Use a fixed version query only for known host binaries, never a project command or PATH shim."""
+    try:
+        binary = Path(path).resolve()
+        if binary.samefile(sys.executable):
+            return ".".join(map(str, sys.version_info[:3]))
+        if (os.name != "posix" or binary.is_relative_to(Path.cwd()) or binary.name != name
+                or name not in ("bash", "git", "node", "python3", "flock", "docker")):
+            return None
+        system = binary.parent in (Path("/usr/bin"), Path("/bin")) and binary.stat().st_uid == 0
+        if sys.platform == "darwin":
+            # Avoid /usr/bin developer-tool shims that can prompt to install software.
+            system = (system and name == "bash") or bool(re.fullmatch(
+                rf"/(?:opt/homebrew|usr/local)/Cellar/{name}(?:@[\d.]+)?/[\w.+-]+/bin/{name}", str(binary)))
+            system = system or binary == Path("/Applications/Docker.app/Contents/Resources/bin/docker")
+        if not system:
+            return None
+        result = subprocess.run([str(binary), "--version"], cwd="/", env={"PATH": "/usr/bin:/bin", "LC_ALL": "C"},
+                                stdin=subprocess.DEVNULL, capture_output=True, timeout=3)
+        version = re.search(rb"\d+(?:\.\d+)+", result.stdout)
+        return version[0].decode() if not result.returncode and version else None
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+
+
+def diagnose_tool(item, host):
+    name = item["tool"]
+    if host is None:
+        path = resolved_tool(name)
+        if not path:
+            return {"status": "missing", "reason": "executable_missing"}
+        if item["check"] != f"{name} --version":
+            return {"status": "unknown", "reason": "custom_check"}
+        version = diagnostic_version(name, path)
+    else:
+        found = next((row for row in host["present"] + host["outdated"] if row["tool"] == name), None)
+        if not found:
+            return {"status": "missing", "reason": "executable_missing"}
+        version = found["version"]
+    if not version or not re.fullmatch(r"\d+(?:\.\d+)*", version):
+        if item["minimum"] or item["check"] != f"{name} --version":
+            return {"status": "unknown", "reason": "version_unchecked"}
+        return {"status": "available", "reason": "executable_present"}
+    if item["minimum"] and tuple(map(int, version.split("."))) < tuple(map(int, item["minimum"].split("."))):
+        return {"status": "incompatible", "reason": "version_too_old", "version": version}
+    return {"status": "available", "reason": "version_checked", "version": version}
+
+
+def diagnose_service(item, host):
+    """Reuse preflight results or interpret a local marker without executing health scripts."""
+    if host is not None:
+        healthy = not any(row["service"] == item["tool"] for row in host["services_down"])
+    else:
+        # Never evaluate shell syntax, contact endpoints, create integration state or lease a port.
+        marker = re.fullmatch(r"test -f ([\w./-]+)", item["check"])
+        if not marker:
+            return {"status": "unknown", "reason": "health_unchecked"}
+        try:
+            healthy = safe_path(marker[1]).is_file()
+        except (ValueError, OSError):
+            return {"status": "unknown", "reason": "health_unchecked"}
+    if healthy:
+        return {"status": "available", "reason": "health_passed"}
+    return {"status": "start_required" if item["start"] else "missing", "reason": "health_failed"}
+
+
+def diagnose_environment(ident, host=None):
+    text = read_text(safe_path(ENVIRONMENT))
+    groups, invalid = declared_capabilities(text)
+    plan = None
+    if ident:
+        folder = feature_path(ident)
+        if safe_path(folder / "verification-plan.json").is_file():
+            plan = verification_plan(folder, None)
+    capabilities = {}
+    for (kind, name), variants in groups.items():
+        matches = [item for item in variants if applicable(item)]
+        capability = {"kind": kind, "name": name, "scenarios": []}
+        if not matches:
+            capability.update(status="incompatible", reason="other_platform",
+                              platforms=sorted({item["platform"] for item in variants}))
+        elif len(matches) > 1:
+            capability.update(status="unknown", reason="ambiguous_declaration")
+        else:
+            item = matches[0]
+            if kind == "tools":
+                capability.update(diagnose_tool(item, host))
+                if item["minimum"]:
+                    capability["minimum"] = item["minimum"]
+            else:
+                capability.update(diagnose_service(item, host), start_declared=bool(item["start"]))
+        capabilities[kind, name] = capability
+
+    problems, warnings, scenarios = [], [], []
+    if invalid:
+        warnings.append(f"{invalid} invalid environment declarations")
+    for row in (plan or {}).get("scenarios", []):
+        manual = row.get("mode") == "manual"
+        required = row.get("requires")
+        statuses = []
+        for kind, names in (required or {}).items():
+            for name in names:
+                capability = capabilities.setdefault((kind, name), {
+                    "kind": kind, "name": name, "status": "unknown", "reason": "undeclared", "scenarios": []})
+                capability["scenarios"].append(row["id"])
+                statuses.append(capability["status"])
+        status = "unknown" if manual or required is None else max(statuses, key=READINESS.index, default="available")
+        impact = "info"
+        if not manual and status != "available":
+            impact = "warning" if status == "unknown" else "blocking"
+            (warnings if impact == "warning" else problems).append(f"{row['id']}: {status}")
+        scenarios.append({"id": row["id"], "status": status, "impact": impact, "manual": manual})
+    return {"platform": host_platform(), "plan_present": plan is not None,
+            "capabilities": list(capabilities.values()), "scenarios": scenarios,
+            "problems": problems, "warnings": warnings, "passed": not problems,
+            "ready": all(row["manual"] or row["status"] == "available" for row in scenarios) if plan else None}
+
+
 def gate(args):
     """Run ./init.sh once per code tree and host; later calls on the same tree reuse the recorded result.
 
     --static runs ENVIRONMENT.md's `## Static checks` instead, the cheap gate the board runs before a validator."""
+    if getattr(args, "diagnose", False):
+        require(args.preflight and not (args.status or args.fresh or args.static or args.baseline is not None),
+                "--diagnose requires --preflight without execution flags")
+        return diagnose_environment(args.id)
     script = Path("init.sh")
     if args.preflight:
         host = environment(start=True)
@@ -3080,9 +3228,11 @@ def gate(args):
             "ENVIRONMENT.md: entradas no válidas en Required (una herramienta con su versión, no una orden): "
             + ", ".join(invalid) if invalid else "",
             "Bash no ejecuta lo que necesita el gate: " + "; ".join(probe) if probe else "") if part)
-        return {"passed": not missing and not down and not invalid and not probe, "environment": host,
-                "details": details, "probe": probe, "setup": setup_commands(),
-                "setup_added": setup_added()}
+        diagnosis = diagnose_environment(args.id, host)
+        return {"passed": not missing and not down and not invalid and not probe and diagnosis["passed"],
+                "environment": host, "diagnosis": diagnosis,
+                "details": "; ".join(filter(None, [details, *diagnosis["problems"]])), "probe": probe,
+                "setup": setup_commands(), "setup_added": setup_added()}
     tree = code_tree()
     checks = static_checks() if args.static else None
     if args.static and not checks:
@@ -3186,6 +3336,13 @@ def verification_plan(folder, entry):
                 for key in ("id", "entry", "data", "expected", "environment", *(("command",) if mode == "command" else ()))),
                 f"{source}: each scenario needs id, entry, data, expected, environment and a command, "
                 "unless its mode is manual or gate")
+        if "requires" in row:
+            required = row["requires"]
+            require(isinstance(required, dict) and all(
+                kind in REQUIREMENT_KINDS and isinstance(names, list)
+                and all(isinstance(name, str) and re.fullmatch(CAPABILITY_NAME, name) for name in names)
+                and len(set(names)) == len(names) for kind, names in required.items()),
+                f"{source}: requires must map tools, services or integration to lists of unique identifiers")
         if mode == "gate":
             tests = row.get("tests")
             require(isinstance(tests, list) and tests and all(isinstance(test, str) and test.strip() for test in tests)
@@ -3201,7 +3358,12 @@ def plan_problems(folder, plan):
     scenarios naming tests that no test file declares."""
     source = folder / "verification-plan.json"
     problems, declared = [], None
+    capabilities, _ = declared_capabilities(read_text(safe_path(ENVIRONMENT)))
     for row in plan["scenarios"]:
+        for kind, names in row.get("requires", {}).items():
+            for name in names:
+                if (kind, name) not in capabilities:
+                    problems.append(f"{source}: {row['id']} requires undeclared {kind} identifier {name}")
         if row.get("mode") == "gate":
             declared = {title for _, _, title in project_tests()} if declared is None else declared
             unknown = [test for test in row["tests"] if test not in declared]
@@ -4192,6 +4354,7 @@ def cli():
     command.add_argument("--fresh", action="store_true", help="run again even if this tree has a result")
     command.add_argument("--status", action="store_true", help="report the recorded result without running")
     command.add_argument("--timeout", type=int, default=1800)
+    command.add_argument("--diagnose", action="store_true", help="inspect declared scenario requirements without starting services")
     command.add_argument("--preflight", action="store_true", help="verify tools required to run the gate")
     command.add_argument("--static", action="store_true", help="run only ENVIRONMENT.md's static checks")
     command.add_argument("--baseline", nargs="?", const="", metavar="COMMIT",

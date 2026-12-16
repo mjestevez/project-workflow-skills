@@ -131,6 +131,10 @@ En el tablero, las decisiones se toman en la web. En sesión, el agente prefiere
 
 **Preparación del entorno.** En un flujo delegado, solo el orquestador ejecuta las instalaciones necesarias de `## Setup` que ya estaban autorizadas en `ENVIRONMENT.md` al iniciar la tarea. Para cualquier instalación adicional solicita permiso con el comando exacto. Si falta una herramienta, el rol indica qué pruebas quedan afectadas. El orquestador busca una alternativa declarada y reanuda el rol cuando el entorno está listo. Si invocas una skill de fase directamente, puede ejecutar la preparación ya autorizada que necesite.
 
+**Diagnóstico antes de implementar.** El orquestador ejecuta `gate <id> --preflight --diagnose` al seleccionar la feature y al terminar el plan. El diagnóstico identifica qué escenarios necesitan herramientas o servicios ausentes, incompatibles o pendientes de arranque. No instala dependencias, ejecuta scripts del proyecto ni arranca servicios. Las comprobaciones que no puede hacer de forma segura quedan como `unknown`.
+
+En `verification-plan.json`, cada escenario automatizado nuevo indica qué necesita mediante los nombres de `ENVIRONMENT.md`. Por ejemplo, `"requires": {"tools": ["node"], "services": ["docker"], "integration": ["backend"]}`. Usa `"requires": {}` si no necesita dependencias específicas. Los planes anteriores siguen siendo válidos. [Estados y comportamiento del diagnóstico](plugins/project-workflow/skills/feature-flow/references/cli.md)
+
 **Servicios y entrega.** En sesión, el orquestador reutiliza los servicios disponibles y solo detiene los que inició y puede identificar, según las reglas del proyecto. También aplica el cierre y gestiona Git en la rama autorizada. En el tablero, Workflow Board administra sus servicios, aplica el cierre y se encarga del commit, la integración y la publicación según la política Git. En ambos entornos cada rol limpia sus propios procesos temporales.
 
 ### Dónde queda el trabajo
@@ -161,6 +165,7 @@ Las skills llaman a [`workflow.py`](plugins/project-workflow/skills/feature-flow
 | `revision <id>` | Calcula el digest de `feature.md` y comprueba si hay una confirmación vigente. Tras la aprobación explícita del cliente, `--confirm <digest>` registra la confirmación en `progress.md`. |
 | `scaffold feature <id> --input <archivo.json>` | Crea `feature.md` (resumen, motivación, alcance acordado e impacto en las specs) y `progress.md` con los datos confirmados. La skill registra la entrada en el índice. |
 | `scaffold harness` | Completa los archivos iniciales del repositorio. Admite un resumen en español o inglés, o documentos preparados con `--agents` y `--init`. |
+| `gate [id] --preflight --diagnose` | Consulta la plataforma y las dependencias de cada escenario. Sin `--diagnose`, el preflight puede arrancar todos los servicios aplicables del proyecto. |
 | `close` | Comprueba el cierre con `--check`, aplica el delta y archiva con `--apply`, reanuda con `--resume` y limpia el registro de recuperación con `--finish` tras el commit. |
 
 Normalmente basta con invocar la skill correspondiente. Para inspeccionar un proyecto desde una terminal, usa la ruta absoluta al script instalado y apunta al proyecto que quieras consultar:

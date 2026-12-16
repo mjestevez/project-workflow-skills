@@ -76,6 +76,8 @@ On the board use the assigned item and its brief. Leave selection and recovery t
 
 In session run `select flow [id]`. If it returns `resume_close`, an interrupted close is pending: usually finish it with [closing.md](references/closing.md) before starting another feature. If it returns `migration`, the project is behind the installed skills: run `workflow-migrate` before starting a role. Use `--all` to report ready IDs. Report blocked features and missing dependencies when relevant. If the backlog is exhausted, suggest `feature-propose`.
 
+At selection or resume and after planning, run `gate <id> --preflight --diagnose`. Pass relevant constraints to the planner. Before implementation resolve affected scenarios under [Environment ownership](references/orchestrator.md#environment-ownership). Only the session environment owner can run the separate preparation command without `--diagnose`.
+
 ## Role Selection
 
 `select flow [id]` returns the feature's `state` as facts: `status`, `visual`, whether the `delta` (with its client summary), the `prototype` (visual features) and `plan.md` exist, whether the user `approved` the current revision, the recorded `verdicts`, the `last_handoff`, `repair_counts`, `recurring_findings` and `open_findings`. It does not choose the role: you do, from these facts, the latest `progress.md` entry and [orchestrator.md](references/orchestrator.md). The usual reading:

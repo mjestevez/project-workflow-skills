@@ -134,6 +134,102 @@ class WorkflowTest(unittest.TestCase):
         self.assertIn("outside the close", self.problems("check-role", "example", "--role", "planner", "--outcome",
                                                          "block"))
 
+    def write_scenarios(self, *rows):
+        scenarios = [{"id": f"EX-{n}", "entry": "entry", "expected": "ok", "data": "secret-123",
+                      "environment": "test", **({"command": "touch scenario.ran"} if "mode" not in row else {}),
+                      **row} for n, row in enumerate(rows, 1)]
+        (self.folder / "verification-plan.json").write_text(json.dumps({"scenarios": scenarios}), encoding="utf-8")
+
+    def test_diagnose_platform_specific_prerequisites(self):
+        loader = importlib.util.spec_from_file_location("workflow", CLI)
+        workflow = importlib.util.module_from_spec(loader)
+        loader.loader.exec_module(workflow)
+        self.addCleanup(os.chdir, Path.cwd())
+        os.chdir(self.root)
+        (self.root / "ENVIRONMENT.md").write_text(
+            "## Required\n- `flock`\n- `python` — platform: windows\n"
+            "## Integration\n- `backend` — platform: linux — health: `test -f up`\n"
+            "- `backend` — platform: macos — health: `test -f up`\n", encoding="utf-8")
+        (self.root / "up").touch()
+        self.write_scenarios({"requires": {"tools": ["flock"], "integration": ["backend"]}})
+        for platform, available in [("linux", {"flock"}), ("macos", set()), ("windows", set())]:
+            with self.subTest(platform=platform):
+                workflow.host_platform = lambda: platform
+                workflow.resolved_tool = lambda name: name if name in available else None
+                if platform == "windows":
+                    self.write_scenarios({"requires": {"tools": ["python"]}})
+                result = workflow.diagnose_environment("example")
+                self.assertEqual(result["passed"], platform == "linux")
+                capabilities = {item["name"]: item for item in result["capabilities"]}
+                self.assertEqual(capabilities["backend"]["status"],
+                                 "incompatible" if platform == "windows" else "available")
+                self.assertEqual(capabilities["flock"]["status"], "available" if available else "missing")
+                self.assertEqual(capabilities["python"]["status"], "missing" if platform == "windows"
+                                 else "incompatible")
+
+    def test_diagnose_is_passive_and_does_not_reveal_commands_or_secrets(self):
+        (self.root / "ENVIRONMENT.md").write_text(
+            "## Setup\n- `touch setup.ran`\n## Required\n- `git` — check: `touch version.ran`\n"
+            "- `bad secret-123`\n## Services\n- `docker` — check: `test -f docker.ready` — start: `touch docker.ready`\n"
+            "## Integration\n- `api` — health: `touch health.ran` — start: `touch start.ran` — logs: `echo secret-123`\n",
+            encoding="utf-8")
+        self.write_scenarios({"requires": {"tools": ["git"], "services": ["docker"], "integration": ["api"]}},
+                             {"requires": {}}, {"mode": "manual"}, {})
+        before = set(self.root.rglob("*"))
+        result = self.run_cli("gate", "example", "--preflight", "--diagnose")
+        self.assertEqual(set(self.root.rglob("*")), before)
+        self.assertNotIn("secret-123", json.dumps(result))
+        self.assertNotIn("touch ", json.dumps(result))
+        self.assertEqual([row["status"] for row in result["scenarios"]],
+                         ["start_required", "available", "unknown", "unknown"])
+        self.assertEqual([row["impact"] for row in result["scenarios"]], ["blocking", "info", "info", "warning"])
+        self.assertEqual(result["problems"], ["EX-1: start_required"])
+        self.assertFalse(result["ready"])
+        self.assertFalse(result["passed"])
+        self.assertIn("requires --preflight", self.run_cli("gate", "--diagnose", fails=True))
+
+    def test_diagnose_selection_legacy_plans_documentation_and_preparation(self):
+        (self.root / "ENVIRONMENT.md").write_text(
+            "## Services\n- `docker` — check: `test -f docker.ready` — start: `touch docker.ready`\n", encoding="utf-8")
+        diagnose = ("gate", "example", "--preflight", "--diagnose")
+        result = self.run_cli(*diagnose)
+        self.assertIsNone(result["ready"])
+        self.assertFalse(result["plan_present"])
+        self.assertTrue(result["passed"])
+        self.write_scenarios({})
+        legacy = self.run_cli(*diagnose)
+        self.assertTrue(legacy["passed"])
+        self.assertFalse(legacy["ready"])
+        self.assertEqual(legacy["warnings"], ["EX-1: unknown"])
+        self.write_scenarios({"requires": {}})
+        docs = self.run_cli(*diagnose)
+        self.assertTrue(docs["ready"])
+        self.assertEqual(docs["capabilities"][0]["scenarios"], [])
+        self.assertFalse((self.root / "docker.ready").exists())
+        self.write_scenarios({"mode": "gate", "tests": ["EX-001"], "requires": {"services": ["docker"]}})
+        self.assertFalse(self.run_cli(*diagnose)["passed"])
+        prepared = self.run_cli("gate", "example", "--preflight")
+        self.assertEqual(prepared["environment"]["services_started"], ["docker"])
+        self.assertTrue(prepared["diagnosis"]["ready"])
+        self.assertTrue(self.run_cli(*diagnose)["ready"])
+
+    def test_diagnose_checks_versions_and_validates_references(self):
+        name = Path(sys.executable).name
+        env = dict(os.environ, PATH=str(Path(sys.executable).parent) + os.pathsep + os.environ["PATH"])
+        (self.root / "ENVIRONMENT.md").write_text(f"## Optional\n- `{name}` >= 99\n", encoding="utf-8")
+        diagnose = ("gate", "example", "--preflight", "--diagnose")
+        self.write_scenarios({"requires": {"tools": [name]}})
+        self.assertEqual(self.run_cli(*diagnose, env=env)["scenarios"][0]["status"], "incompatible")
+        for invalid in [[], {"tool": ["git"]}, {"tools": "git"}, {"services": ["git", "git"]},
+                        {"tools": ["git --version"]}, {"integration": [None]}]:
+            self.write_scenarios({"requires": invalid})
+            self.assertIn("requires", self.run_cli(*diagnose, fails=True))
+        self.plan()
+        self.write_scenarios({"requires": {"services": ["undeclared"]}})
+        self.assertEqual(self.run_cli(*diagnose)["capabilities"][-1]["reason"], "undeclared")
+        self.assertIn("undeclared services identifier", self.problems(
+            "check-role", "example", "--role", "planner", "--outcome", "design"))
+
     def test_gate_preflight_reports_missing_project_tools(self):
         env = {**os.environ, "PROJECT_WORKFLOW_REQUIRED_TOOLS": "missing-project-workflow-test-tool"}
         result = self.run_cli("gate", "example", "--preflight", env=env)
