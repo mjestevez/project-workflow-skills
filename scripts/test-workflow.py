@@ -1445,6 +1445,42 @@ CASES
     def ledger(self):
         return json.loads((self.folder / "handoff-ledger.json").read_text(encoding="utf-8"))
 
+    def test_metrics_distinguish_missing_prerequisites_from_repairs(self):
+        self.handoff_ready()
+        cmd = ("verify-handoff", "example", "--actor", "validator")
+        broken = {**os.environ, "PROJECT_WORKFLOW_REQUIRED_TOOLS": "missing-project-workflow-test-tool"}
+        self.assertFalse(self.run_cli(*cmd, env=broken)["passed"])
+        self.assertTrue(self.run_cli(*cmd)["passed"])
+        metrics = self.run_cli("metrics", "example")
+        self.assertEqual(metrics["attempts"]["environment_retries"], 1)
+        self.assertIsNone(metrics["implementation"])
+
+    def test_timing_separates_human_waits_retries_and_observed_usage(self):
+        def measure(*args, **kwargs):
+            return self.run_cli("measure", "example", *args, **kwargs)
+        self.assertIsNone(self.run_cli("metrics", "example")["timing"])
+        measure("--phase", "implementation", "--role", "implementer")
+        measure("--phase", "implementation", "--kind", "service", "--bytes-read", "220", "--repeated-bytes", "30")
+        measure("--phase", "validation", "--kind", "repeat", "--role", "validator")
+        measure("--phase", "validation", "--kind", "approval", "--input-tokens", "90")
+        measure("--phase", "validation", "--kind", "permission")
+        measure("--phase", "close")
+        measure("--phase", "close", "--ready", "no", "--kind", "repeat")
+        measure("--stop", "--ready", "yes")
+        measure("--phase", "close")
+        self.assertIn("Negative usage", measure("--stop", "--bytes-read", "-1", fails=True))
+        measure("--discard")
+        data = self.run_cli("metrics", "example")["timing"]
+        self.assertEqual(data["planned_approvals"], 1)
+        self.assertEqual(data["pauses"], {"permission": 1, "service": 1})
+        self.assertEqual(data["incomplete"], 1)
+        self.assertIs(data["first_close_ready"], False)
+        self.assertGreater(data["phase_seconds"]["validation"]["human"], 0)
+        self.assertGreater(data["phase_seconds"]["validation"]["repeat"], 0)
+        self.assertEqual(data["usage_by_role"]["validator"]["input_tokens"], 90)
+        self.assertIsNone(data["usage_by_role"]["implementer"]["input_tokens"])
+        self.assertEqual(data["usage_by_role"]["implementer"]["repeated_bytes"], 30)
+
     def test_metrics_distinguish_retries_deliveries_and_recurring_findings(self):
         import hashlib
         self.assertIsNone(self.run_cli("metrics", "example")["attempts"])

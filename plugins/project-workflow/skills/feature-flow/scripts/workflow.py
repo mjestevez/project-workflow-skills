@@ -3834,6 +3834,76 @@ def attempt_metrics(rows):
                 row.get("failure_kind") for row in rows) else None}
 
 
+TIMELINE = "workflow-timing.json"
+PHASES = ("proposal", "delta", "prototype", "plan", "implementation", "validation", "visual", "close")
+ACTIVITIES = ("active", "repeat", "service", "approval", "channel", "environment", "product", "permission")
+USAGE = ("input_tokens", "output_tokens", "bytes_read", "repeated_bytes")
+ACTORS = ("flow", "planner", "prototyper", "implementer", "validator", "visual")
+
+
+def measure(args):
+    """One clock per feature. A transition ends the preceding interval before starting the next."""
+    folder = feature_path(args.id)
+    entry = load_index().get(args.id)
+    require(entry and entry["status"] != "done" and folder.is_dir(), "Measure an active feature only")
+    path = safe_path(folder / TIMELINE)
+    usage = {k: getattr(args, k) for k in USAGE if getattr(args, k) is not None}
+    require(all(v >= 0 for v in usage.values()), "Negative usage")
+    require("repeated_bytes" not in usage or usage["repeated_bytes"] <= usage.get("bytes_read", -1),
+            "Repeated bytes need the total bytes read")
+    require(not args.discard or not usage and args.ready is None, "Discarded intervals cannot have results")
+    with ledger_lock(args.id):
+        require(not journal_path().exists(), "Do not change timing during a journaled close")
+        timeline = json.loads(read_bytes(path) or b"[]")
+        current = timeline[-1] if timeline and "end" not in timeline[-1] else None
+        now = time.time()
+        if current:
+            if args.discard:
+                current.update(end=None)
+            else:
+                require(now >= current["start"], "Clock moved backwards, discard the unfinished interval")
+                current.update(end=now, **usage)
+            if args.ready is not None:
+                require(current["phase"] == "close", "Record readiness only for a close check")
+                current["ready"] = args.ready == "yes"
+        else:
+            require(args.phase and not usage and args.ready is None, "No running interval")
+        if args.phase:
+            timeline.append({"phase": args.phase, "kind": args.kind, "role": args.role, "start": now})
+        atomic_write(path, encoded(timeline))
+    return {"running": args.phase, "intervals": len(timeline)}
+
+
+def timing_metrics(folder):
+    timeline = json.loads(read_bytes(safe_path(folder / TIMELINE)) or b"[]")
+    if not timeline:
+        return None
+    phases, pauses, usage = {}, {}, {}
+    approvals = incomplete = 0
+    checks = []
+    for row in timeline:
+        if row.get("end") is None:
+            incomplete += 1
+            continue
+        kind = row["kind"]
+        group = "human" if kind in ("approval", "product", "permission") else kind
+        phase = phases.setdefault(row["phase"], {})
+        phase[group] = phase.get(group, 0) + (row["end"] - row["start"])
+        if kind == "approval":
+            approvals += 1
+        elif kind not in ("active", "repeat"):
+            pauses[kind] = pauses.get(kind, 0) + 1
+        if "ready" in row:
+            checks.append(row["ready"])
+        for key in USAGE:
+            if key in row:
+                totals = usage.setdefault(row["role"], dict.fromkeys(USAGE))
+                totals[key] = (totals[key] or 0) + row[key]
+    return {"phase_seconds": phases or None, "pauses": pauses if phases else None,
+            "planned_approvals": approvals if phases else None, "incomplete": incomplete,
+            "usage_by_role": usage or None, "first_close_ready": checks[0] if checks else None}
+
+
 def feature_metrics(folder):
     def record(name):
         return json.loads(read_bytes(safe_path(folder / name)) or b"{}")
@@ -3869,7 +3939,7 @@ def feature_metrics(folder):
     for item in decisions_in(folder):
         kind = item.get("kind", "other")
         decisions[kind] = decisions.get(kind, 0) + 1
-    return {"coverage": {"scenarios": summary, "suites": suites,
+    return {"timing": timing_metrics(folder), "coverage": {"scenarios": summary, "suites": suites,
                          "candidate": latest.get("candidate") if latest and latest in valid else None,
                          "known_failures": known if any("known_failures" in r for r in records) else None,
                          "report": "validation.md" if report else None, "reported_notes": historical or None},
@@ -4038,6 +4108,10 @@ class StepFailed(ValueError):
     """A verification step that did not pass: a fact of the attempt, not an error of the tool."""
 
 
+class EnvironmentUnavailable(StepFailed):
+    """A missing prerequisite prevented the attempt from reaching its checks."""
+
+
 def verify_handoff(args):
     with exclusive_run(f"verify-handoff {args.id} --actor {args.actor}", getattr(args, "timeout", 1800)) as waited:
         result = verify_attempt(args)
@@ -4059,7 +4133,8 @@ def verify_attempt(args):
     except StepFailed as error:
         # A step that did not pass is the attempt's result: the role reads the cause and decides what to do.
         cause = " ".join(str(error).split())[:500]
-        finished.update(outcome="failed", error=type(error).__name__, cause=cause)
+        finished.update(outcome="failed", error=type(error).__name__, cause=cause,
+                        failure_kind="environment" if isinstance(error, EnvironmentUnavailable) else "check")
         return {"actor": args.actor, "passed": False, "cause": str(error), "steps": steps,
                 "attempt": attempt["attempt"]}
     except (KeyboardInterrupt, SystemExit) as error:
@@ -4096,9 +4171,10 @@ def step(condition, message):
 def run_verification(args, steps=None):
     steps = {} if steps is None else steps
     folder, inputs, executable, commands, dumping, host = verification_input(args.id, args.actor, args.partial)
-    step(executable, "The verification commands need a working Bash. Run gate --preflight.")
-    step(not any(host[key] for key in ("invalid", "missing", "outdated", "services_down")),
-         "The verification environment is unavailable. Run gate --preflight.")
+    if not executable or any(host[key] for key in ("invalid", "missing", "outdated", "services_down")):
+        steps["preflight"] = {"tree": inputs["tree"]}
+        raise EnvironmentUnavailable("The verification environment is unavailable. Run gate --preflight." if executable
+                                     else "The verification commands need a working Bash. Run gate --preflight.")
     evidence = verification_record_path(folder, args.actor)
     previous_dumps = (json.loads(read_text(evidence) or "{}").get("dumps") or {}) if dumping else {}
     evidence.unlink(missing_ok=True)
@@ -4803,6 +4879,19 @@ def cli():
     command.add_argument("id")
     command.add_argument("--actor", choices=("implementer", "validator", "visual"))
     command.set_defaults(run=evidence)
+
+    command = commands.add_parser("measure", help="switch or end a measured workflow interval")
+    command.add_argument("id")
+    action = command.add_mutually_exclusive_group(required=True)
+    action.add_argument("--phase", choices=PHASES)
+    action.add_argument("--stop", action="store_true")
+    action.add_argument("--discard", action="store_true")
+    command.add_argument("--role", choices=ACTORS, default="flow")
+    command.add_argument("--kind", choices=ACTIVITIES, default="active")
+    command.add_argument("--ready", choices=("yes", "no"), help="result of the preceding close check")
+    for key in USAGE:
+        command.add_argument("--" + key.replace("_", "-"), type=int, help="usage of the preceding interval")
+    command.set_defaults(run=measure)
 
     command = commands.add_parser("metrics", help="summarize recorded workflow evidence and effort")
     command.add_argument("id")

@@ -27,6 +27,10 @@ On the board every turn starts with an event (`start`, `answer`, `approval`, `re
 
 A new session gets `workflow.py brief <id>` in its first message: resume from it, not from memory. Pass the feature ID, the absolute repository and skill paths and only the dynamic context to each role: its skill and the board rules reach it already.
 
+## Timing
+
+In session follow [measurement](measurement.md) from the first observed phase. Switch the clock before waiting, on resume and when dispatching a role. Do not collect on behalf of the board or create approval prompts for metrics.
+
 ## Human approvals in session
 
 Only the orchestrator asks and records during delegated work. Name the feature, phase, scope and what approval allows. Keep the presented design digest or final review token with the pending question through follow-ups. A clear “dale” can approve a single pending proposal. Clarify a bare “yes” with multiple decisions open. Treat requested changes as feedback, update the affected work and present it again. Product approval grants no system permissions or publishing rights.

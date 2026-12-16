@@ -24,7 +24,7 @@
     },
     {
       "name": "feature-flow",
-      "version": "d130228bf46a88a849f2ece98364b1a735eb31c45b446f6ffb45ad8030c9b51e",
+      "version": "99e618daefb15ba9ce7733543260c8838727d77af5a7fe4590a415a72c8e0ce7",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
@@ -32,6 +32,7 @@
         "references/base-moved.md",
         "references/cli.md",
         "references/closing.md",
+        "references/measurement.md",
         "references/orchestrator.md",
         "references/recovery.md",
         "references/visual-inventory.md",
