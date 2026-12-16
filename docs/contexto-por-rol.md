@@ -25,3 +25,41 @@ El informe de reparación del implementador no contiene el hallazgo en la línea
 | repair | flow | 37257 | 981 | 0 | 0 | 1 | 38238 |
 | repair | implementer | 21604 | 1977 | 596 | 0 | 1 | 24177 |
 | repair | validator | 19484 | 2115 | 788 | 788 | 1 | 23175 |
+
+## Evolución por caso en bytes
+
+| Caso | Base `6050b38` | Handoff `18d81e3` | Filtro `66966d3` | Referencias bajo demanda | Reducción frente a la base |
+|---|---:|---:|---:|---:|---:|
+| copy | 115615 | 115426 | 115017 | 106539 | 7,85 % |
+| visual | 156985 | 156170 | 155398 | 148270 | 5,55 % |
+| repair | 85590 | 85320 | 84864 | 78087 | 8,77 % |
+| Total | 358190 | 356916 | 355279 | 332896 | 7,06 % |
+
+En conjunto se ahorran 25 294 bytes. Se eliminan 2 735 bytes de consultas repetidas y el implementador recibe el hallazgo abierto en la reparación. El total final incluye dos consultas adicionales a referencias, una del implementador en el caso visual y otra del validador en la reparación.
+
+Para reproducir la línea base desde la raíz con el mismo script que mide el estado actual, ejecuta
+
+```sh
+base=$(mktemp -d)
+git archive 6050b38 plugins/project-workflow/skills | tar -xf - -C "$base"
+python3 scripts/benchmark-context.py --skills "$base/plugins/project-workflow/skills"
+python3 scripts/benchmark-context.py
+```
+
+## Resultado final por rol
+
+| Caso | Rol | Instrucciones | Contexto | Handoff | Repetido | Referencias | Total B |
+|---|---|---:|---:|---:|---:|---:|---:|
+| copy | flow | 33892 | 735 | 0 | 0 | 1 | 34627 |
+| copy | planner | 30367 | 0 | 0 | 0 | 1 | 30367 |
+| copy | implementer | 18612 | 1660 | 596 | 0 | 1 | 20868 |
+| copy | validator | 18593 | 1455 | 629 | 0 | 1 | 20677 |
+| visual | flow | 33892 | 733 | 0 | 0 | 1 | 34625 |
+| visual | planner | 33268 | 0 | 0 | 0 | 2 | 33268 |
+| visual | prototyper | 13183 | 1398 | 0 | 0 | 1 | 14581 |
+| visual | implementer | 23867 | 2328 | 596 | 0 | 3 | 26791 |
+| visual | validator | 21494 | 1689 | 699 | 0 | 2 | 23882 |
+| visual | visual | 12807 | 1697 | 619 | 0 | 0 | 15123 |
+| repair | flow | 33892 | 981 | 0 | 0 | 1 | 34873 |
+| repair | implementer | 18612 | 1841 | 674 | 0 | 1 | 21127 |
+| repair | validator | 19504 | 1795 | 788 | 0 | 2 | 22087 |

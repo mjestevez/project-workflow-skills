@@ -40,7 +40,7 @@ All paths are relative to the repository root.
 Run the installed [workflow.py](../feature-flow/scripts/workflow.py) from the target root using the Python command supplied by the board or an available Python 3 interpreter. It returns compact JSON, and `context` prints Markdown. Its commands and arguments are in [cli.md](../feature-flow/references/cli.md), but the context already lists this role's commands: open cli.md only for an argument the context does not show, and do not run `--help`.
 
 1. `select validator [id]`. Require an explicit request for interim review or revalidation of a done feature.
-2. `context <id> --role validator`: the client summary, delta, acceptance criteria, non-goals, expected files, verification plan, the last `progress.md` entry, the touched specs, `ENVIRONMENT.md` with what this host has of it, and the code map: the files the feature changed, with each declaration's line range. It leaves out the technical approach on purpose: judge the result against the contract. It is the feature's documentation for this session: do not read `feature.md`, `plan.md`, `progress.md` or `feature_list.json` again, and read an omitted section only when you need it.
+2. Run `context <id> --role validator`. Check the scope, client summary, criteria, non-goals, delta, plan, specs and previous evidence against the actual changes. Judge behavior independently of the implementer's approach. Consult original sources for omitted details and any discrepancy.
 3. The complete task diff against the task baseline, local checkpoint commits and uncommitted changes included; a clean worktree or empty `git diff` does not mean there is nothing to review. Start from `git diff --stat <baseline>` (with `git status --short` for untracked files), then read the diff one file at a time (`git diff <baseline> -- <file>`), skipping generated files, binary assets and `docs/features/`; never print the whole diff at once. Read code around a change by range, taking the range from the code map, not whole files, and never twice.
 4. `AGENTS.md`, and `ARCHITECTURE.md`, `CONSTRAINTS.md` or `DESIGN.md` only for the parts the diff touches.
 
@@ -100,13 +100,7 @@ On `accept`, it is part of the validation record.
 
 ## Revalidation After A Repair
 
-When the task says it is a revalidation, with the findings of the last validation and the files that changed, do not review the whole feature again:
-
-- judge the gate as above and rerun the failing focused checks for the earlier findings;
-- check the scenarios whose code the changed files touch, even when no finding named them; when the findings are none, that is the whole check;
-- for user adjustments after the final review, also check that they answer the user's feedback and stay within the delta and its non-goals;
-- widen the review only when the changes touch shared code or the gate fails in an area no finding named;
-- return one record for this round as the Handoff section below describes, with the earlier rounds summarized in its `report` under `## Earlier Rounds`, one plain line each (`Round N — revise: <finding IDs>`).
+For a revalidation, read [revalidation](references/revalidation.md) before choosing checks. Recheck earlier findings and affected criteria independently. Widen review for shared changes or unexpected failures.
 
 ## Output Summary
 

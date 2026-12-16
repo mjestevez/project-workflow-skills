@@ -13,24 +13,27 @@
     },
     {
       "name": "feature-delta",
-      "version": "737190774104779cbc106904bcb8c6093b07450fb973cff25cf6fc811af59439",
+      "version": "3e50d493a883b81a36a76f6a0769d51b71f2ab4f3a42aab2e1c97dbccc2c4a93",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
         "references/confirmation.md",
+        "references/delta-changes.md",
         "references/feature-templates.md"
       ]
     },
     {
       "name": "feature-flow",
-      "version": "254fd530fee9438ab5b93fae6dc7966d897cfc2e0c0c3c4bd99949c9b065942f",
+      "version": "a895400eec194e1f115e38d49f92b5c041f3d3b084a1e631e3bd7fb6bedb1317",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
         "assets/workflow.json",
+        "references/base-moved.md",
         "references/cli.md",
         "references/closing.md",
         "references/orchestrator.md",
+        "references/recovery.md",
         "references/visual-inventory.md",
         "references/visual-review.md",
         "references/workflow-manifest.md",
@@ -39,11 +42,13 @@
     },
     {
       "name": "feature-implementer",
-      "version": "71113f99e7b368dd00d08f01d57da5b80fe7916d13e0ba3074ad932005eb1405",
+      "version": "8803d3edada08aebc9f55e515238335922e5cdee8325f19c138bae3d678b5b0b",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
-        "references/implementation-rules.md"
+        "references/implementation-rules.md",
+        "references/replan.md",
+        "references/visual-implementation.md"
       ]
     },
     {
@@ -65,10 +70,11 @@
     },
     {
       "name": "feature-validator",
-      "version": "c528aac909e92e701255b0e32d82e3187b7b62df1cba8f265b2a5148d523adbf",
+      "version": "38d03a4fd63dcd5538e30844b59cbfd36cb793449cf34e063fc94ee811b04f9a",
       "files": [
         "SKILL.md",
         "agents/openai.yaml",
+        "references/revalidation.md",
         "references/security-android.md",
         "references/security-backend.md",
         "references/security-checklist.md",
@@ -79,10 +85,11 @@
     },
     {
       "name": "feature-visual-validator",
-      "version": "c2e042ad4ed77a28145d56e6f254d2efc489297c2dbb6400343addbe51019e48",
+      "version": "ce4af8050db808313e6df8adc7b62685aca8b9ebba7552f7982854c77d4bdd7d",
       "files": [
         "SKILL.md",
-        "agents/openai.yaml"
+        "agents/openai.yaml",
+        "references/recheck.md"
       ]
     },
     {

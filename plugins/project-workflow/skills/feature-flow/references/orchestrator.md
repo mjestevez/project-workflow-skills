@@ -89,13 +89,7 @@ Run `select flow <id>` (or read `brief`): its `state` says what the feature has;
 
 **Static gate.** Before a validator, run `gate <id> --static`. When it fails, send its details to a new `implementer` to fix without changing the agreed behavior; after two such fixes, ask the user.
 
-**Base moved** (event `base_moved`). The board updated the branch with the principal one and states what the update brought: the `conflicts` the merge left, the files it changed (`brought`), those the item changed too (`shared`) and the static gate on the updated branch. It judges nothing: you decide what the update can affect, with the Evidence reuse rule.
-- Conflicts: an `implementer` edits only the listed files keeping both sides' intent. If the board explicitly requests staging, the orchestrator stages only those resolutions in the assigned worktree. The board commits. A `validator` checks the affected criteria.
-- Shared files: a `validator` rechecks only the criteria whose code or tests are in them.
-- A failing static gate: an `implementer` fixes it without changing the agreed behavior, then a `validator` checks the criteria it reaches.
-- Nothing shared and the static gate passes: read `evidence <id>`. When what the base brought cannot reach the item's criteria (other features, docs), keep the acceptances with `reuse <id> --actor validator` (and `--actor visual`) and the reason. A `gate` file in `brought` (a dependency manifest, `init.sh`) reaches every criterion: a `validator` runs `verify-handoff`.
-
-Repeat the visual review of a visual feature only when the brought files or the repair change a screen it captured. Then request the implementation approval again: the user already gave it, so the board closes the item itself once its checks pass, without the final review.
+**Base moved.** On the board event `base_moved`, follow [base updates](base-moved.md) before resolving conflicts, reusing evidence or requesting approval again. Leave Git delivery to the board.
 
 ## Checks
 
@@ -108,22 +102,7 @@ Both return `problems` with exit 0; read them and decide. A problem the role can
 
 ## Unexpected situations
 
-Classify before reacting. Record every recovery with `decide`.
-
-| Situation | Response |
-|---|---|
-| A tool, browser or service is unavailable | Follow Environment ownership. For session startup failures inspect the cause and log tail, correct the cause and retry once. On the board report unresolved failures to the board. |
-| A command or role failed on something transient (network, a lock, a timeout) | Retry once; a `timeout` outcome reruns with a longer `--timeout`; the same failure twice is not transient |
-| The standard gate fails | `gate <id> --baseline`: when it passes as `baseline`, the failures predate the feature: continue and show `known_failures` in the final review. New failures are the feature's: repair |
-| A manual scenario or a finding cannot be checked now (deployed environment, real device, third-party access) | `ask_user` whether to defer it; on approval `handoff defer <id> --item … --approval "<the user's answer, date>" --reason …`. Always ask, also in the automatic mode |
-| Untracked folders or files unrelated to the feature (caches, reports, tool output) | Leave them out of the commit: `stage-plan <id>` lists them; record `decide --kind exclude`. Ask when the plan mentions them |
-| A role needs a judgment its brief left open (does this warning satisfy the scenario?) | Give the role the concrete question and the evidence to decide, instead of asking the user |
-| A role returns `blocked` | Read the blocker: resolve what this table covers and relaunch it; ask the user what only they can give (a choice the delta leaves open, credentials, access) |
-| A Git conflict while the board updated the branch | Follow Base moved for resolution and staging; when both sides change the same behavior in ways only the user can choose between, ask |
-| Three repair rounds in one category (`repair_counts`) or a budget spent (the board's `Budget` line says which) | Ask the user: another round or more budget, replan, or leave the feature pending |
-| `brief` lists `unexplained_failures` (failed attempts after the last decision) | Read each `cause` and its `steps`; record what you did about it with `decide` before relaunching anything |
-| `attempts` marks tests as `unstable` | They fail in some runs of the same tree: do not let the baseline explain them; send them to an `implementer` to make them deterministic, or ask the user to defer them |
-| A step this guide does not cover | Ask the user with what you saw and your recommendation |
+Read [recovery](recovery.md) before acting on blockers, command or gate failures, unexplained attempts, unstable tests, exclusions, deferrals, conflicts, spent budgets or unresolved decisions. Record each recovery with `decide`. Respect the limits below.
 
 ## Autonomy
 

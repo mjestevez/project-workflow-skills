@@ -186,6 +186,8 @@ Con [Feature Board](https://github.com/mjestevez/project-workflow-board) instala
 
 ## Desarrollo y comprobación
 
+Ejecuta `python3 scripts/benchmark-context.py` para medir los bytes de instrucciones, contexto y entregas de cada rol en tres casos reproducibles. Consulta la [comparativa y sus límites](docs/contexto-por-rol.md).
+
 El catálogo de Codex vive en `.agents/plugins/marketplace.json` y el de Claude Code en `.claude-plugin/marketplace.json`. Ambos apuntan a las mismas carpetas de `plugins/`. Mantén la misma versión en los dos manifiestos de cada plugin. Las skills partieron de una importación de devexpert-project basada en el commit `0d8fc8b`.
 
 La [matriz de responsabilidades](scripts/workflow-responsibilities.mjs) y las reglas comunes se incorporan a cada skill con `node scripts/workflow-metadata.mjs`. Si las cambias, ejecuta ese comando antes de regenerar los catálogos.

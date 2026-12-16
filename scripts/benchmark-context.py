@@ -8,14 +8,20 @@ import subprocess
 import sys
 
 HERE = Path(__file__).resolve().parent
+DEFAULT_SKILLS = HERE.parent / "plugins/project-workflow/skills"
 FIXTURES = runpy.run_path(str(HERE / "test-workflow.py"))
 ROLES = {"flow": "flow", "planner": "delta", "prototyper": "prototyper", "implementer": "implementer",
          "validator": "validator", "visual": "visual-validator"}
 CASES = {"copy": ("flow", "planner", "implementer", "validator"),
          "visual": tuple(ROLES), "repair": ("flow", "implementer", "validator")}
 
+
 # Count the references used by this itinerary, including procedures moved out of SKILL.md.
-def references(case, role):
+def references(case, role, skill):
+    if case == "visual" and role == "implementer" and b"references/visual-implementation.md" in skill:
+        yield "implementer/references/visual-implementation.md"
+    if case == "repair" and role == "validator" and b"references/revalidation.md" in skill:
+        yield "validator/references/revalidation.md"
     if role == "flow":
         yield "flow/references/orchestrator.md"
     if role == "planner":
@@ -77,7 +83,7 @@ def measure(skills, case):
         rows = {}
         for role in CASES[case]:
             skill = read(ROLES[role] + "/SKILL.md")
-            refs = list(references(case, role))
+            refs = list(references(case, role, skill))
             instructions = len(project) + len(skill) + sum(len(read(ref)) for ref in refs)
             context = handoff = repeated = b""
             if role == "flow":
@@ -104,7 +110,10 @@ def measure(skills, case):
                 if case == "repair" and role == "validator" and b"Lost value after retry" not in handoff:
                     raise ValueError("Validator lost the discrepancy")
                 if case == "repair" and role == "implementer":
-                    print("Repair finding in implementer handoff:", b"EX-VAL-01" in handoff, file=sys.stderr)
+                    present = b"EX-VAL-01" in handoff and b"Lost value after retry" in handoff
+                    print("Repair finding in implementer handoff:", present, file=sys.stderr)
+                    if skills == DEFAULT_SKILLS and not present:
+                        raise ValueError("Implementer lost the repair finding")
             rows[role] = [instructions, len(context), len(handoff), len(repeated), len(refs)]
         return rows
     finally:
@@ -113,7 +122,7 @@ def measure(skills, case):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--skills", type=Path, default=HERE.parent / "plugins/project-workflow/skills")
+    parser.add_argument("--skills", type=Path, default=DEFAULT_SKILLS)
     args = parser.parse_args()
     print("| Caso | Rol | Instrucciones | Contexto | Handoff | Repetido | Referencias | Total B |")
     print("|---|---|---:|---:|---:|---:|---:|---:|")
