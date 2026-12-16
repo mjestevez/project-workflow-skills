@@ -1,8 +1,10 @@
 # Project Workflow Skills
 
-**Project Workflow 1.1.0** reúne doce skills para Codex, Claude Code y OpenCode para descubrir un producto, preparar el repositorio y entregar features verificadas. Cada feature se especifica como un delta sobre las specs funcionales. Las specs se actualizan al cerrar la feature, cuando el comportamiento ya se ha implementado y validado. Consulta la versión del plugin en [el manifiesto](plugins/project-workflow/plugin.json).
+**Project Workflow 1.1.1** reúne doce skills para Codex, Claude Code y OpenCode para descubrir un producto, preparar el repositorio y entregar features verificadas. Cada feature se especifica como un delta sobre las specs funcionales. Las specs se actualizan al cerrar la feature, cuando el comportamiento ya se ha implementado y validado. Consulta la versión del plugin en [el manifiesto](plugins/project-workflow/plugin.json).
 
 El tablero web opcional [Workflow Board](https://github.com/mjestevez/project-workflow-board) se instala desde su propio marketplace. En modo servidor, el operador te guía para completar el brief, preparar el repositorio o migrarlo antes de abrir el tablero.
+
+Desde 1.1.0, `workflow-migrate` solo registra la versión 1.1.1. Los prototipos, volcados y aprobaciones existentes siguen siendo válidos.
 
 Al actualizar desde 1.0.0, ejecuta `workflow-migrate` en cada proyecto. La [migración a 1.1.0](plugins/project-workflow/skills/workflow-migrate/references/migrations.md#110) revisa los requisitos de las features abiertas y estima el ahorro de normalizar el histórico. Si hay capturas o prototipos que retirar, se pide una sola confirmación para todo el histórico antes de aplicar cambios.
 
@@ -74,10 +76,20 @@ Para ejecutar `feature-flow` necesitas subagentes habilitados.
 | [`feature-prototyper`](plugins/project-workflow/skills/feature-prototyper/SKILL.md) | En una feature visual, prepara el prototipo a partir del alcance acordado, el inventario y el código existente. Sus notas distinguen los componentes reutilizados de las propuestas nuevas. |
 | [`feature-implementer`](plugins/project-workflow/skills/feature-implementer/SKILL.md) | Pasa la feature a `in_progress`, implementa el plan y registra comprobaciones y desviaciones. Cuando termina su verificación, la deja en `implemented`. |
 | [`feature-validator`](plugins/project-workflow/skills/feature-validator/SKILL.md) | Revisa de forma independiente los cambios, las regresiones y la evidencia frente al delta y las specs. Devuelve `accept`, `revise` con reparaciones concretas o `block` con el motivo. |
-| [`feature-visual-validator`](plugins/project-workflow/skills/feature-visual-validator/SKILL.md) | En una feature visual, tras el `accept` del validador, vuelca el árbol de elementos de las pantallas reales, lo compara con los `data-id` del prototipo, mide solapes, recortes y cobertura, y mira unas pocas capturas solo para el contraste. Devuelve `accept`, `polish` con los arreglos o `block`. |
+| [`feature-visual-validator`](plugins/project-workflow/skills/feature-visual-validator/SKILL.md) | En una feature visual, tras el `accept` del validador, vuelca el árbol de elementos de las pantallas reales, lo compara con los `data-id` del prototipo, mide solapes, recortes y cobertura, y compara una muestra con el diseño aprobado para comprobar fidelidad y contraste. Devuelve `accept`, `polish` con los arreglos o `block`. |
 | [`workflow-migrate`](plugins/project-workflow/skills/workflow-migrate/SKILL.md) | Tras actualizar las skills, adapta el proyecto y las features en curso (también las del tablero, en su worktree) al diseño nuevo, siguiendo las notas de cada versión. Aplica sola lo mecánico, pregunta solo lo que cambia el contrato y registra la versión en `.project-workflow.json`. |
 | [`test-prune`](plugins/project-workflow/skills/test-prune/SKILL.md) | Agrupa los tests por el ID de requisito que nombran y, área por área, propone borrar o fusionar los que repiten un caso que otro test ya prueba (la misma regla en varias capas, o datos distintos con la misma comprobación). Solo aplica lo que apruebas y deja un commit por área. |
 | [`feature-flow`](plugins/project-workflow/skills/feature-flow/SKILL.md) | Lleva las features por planificación, implementación y validación independiente, y las cierra. Si tienes instalado Feature Board, te pregunta si quieres usar el tablero web (modo interactivo) o seguir en la sesión (modo CLI). |
+
+## Fidelidad visual
+
+La aprobación del prototipo incluye la composición, la jerarquía, los grupos, los iconos y las señales de categoría, estado y acción. El plan recoge las decisiones esenciales y las adaptaciones permitidas. Se pueden ajustar tonos y dimensiones al tema, la accesibilidad y el espacio disponible.
+
+Quien implementa compara hasta dos pares de vistas. La revisión independiente mide todos los estados y usa hasta ocho imágenes por ronda, incluidas las referencias. El informe separa resultados técnicos, fidelidad de la muestra, adaptaciones y límites. Perder una decisión aprobada exige corregirla. El usuario decide el acabado final.
+
+Para rasgos medibles, el [volcado de pantalla](plugins/project-workflow/skills/feature-flow/references/visual-review.md#screen-dumps) puede comprobar atributos opcionales como `data-fidelity="accent:feeding"`. La regresión de Bebuna usa datos sintéticos. Se ejecuta con `python3 scripts/test-workflow.py WorkflowTest.test_bebuna_reminder_fidelity`.
+
+Para probar los estilos renderizados, ejecuta `node scripts/test-bebuna.mjs <directorio-con-playwright>` con Chromium instalado. La prueba crea una pantalla temporal y compara las comprobaciones estructurales con las de fidelidad al retirar fondos, intercambiar colores, separar tarjetas y estrechar la acción principal. Repite cada caso con texto al 200 % y en modo nocturno. No necesita acceso a Bebuna.
 
 ## Inventario visual
 

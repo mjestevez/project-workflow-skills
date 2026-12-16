@@ -556,7 +556,7 @@
       "max_read_lines": 250,
       "task_suffix": "Judge it independently: you did not implement it. The task baseline is commit {baseline}.",
       "profile": "intensive",
-      "report": "outcome: accept (no blocking finding), polish or block. summary: Spanish Markdown in a `### Revisión visual` section: the verdict, each check with its result, the blocking findings, the suggestions, the dumps taken and the captures looked at for contrast. subject: empty. details: on accept or polish, the record you submitted (the checks, the blocking findings with their fixes and the suggestions; `handoff submit` writes visual-review.md from it); on block, the reason. handoff_id: the handoff_id that `handoff submit` printed in this turn."
+      "report": "outcome: accept (no blocking finding), polish or block. summary: Spanish Markdown in a `### Revisión visual` section: the verdict, each check with its result, the blocking findings, the suggestions, technical results, sampled fidelity, adaptations and gaps. subject: empty. details: on accept or polish, the record you submitted (the checks, the blocking findings with their fixes and the suggestions; `handoff submit` writes visual-review.md from it); on block, the reason. handoff_id: the handoff_id that `handoff submit` printed in this turn."
     },
     "validator": {
       "skill": "feature-validator",

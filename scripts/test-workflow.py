@@ -663,6 +663,88 @@ class WorkflowTest(unittest.TestCase):
         (self.folder / "prototype").mkdir(exist_ok=True)
         (self.folder / "prototype/prototype.html").write_text(PROTOTYPE, encoding="utf-8")
 
+    def test_bebuna_reminder_fidelity(self):
+        # Synthetic observations from the two surfaces in the Bebuna incident.
+        kinds = "feeding sleep diaper activity medication custom extraction".split()
+        rows = {"saved": [("active.one", "accent:feeding group:joined"),
+                          ("active.two", "accent:sleep group:joined"),
+                          ("review", "accent:warning"), ("create", "width:full icon:plus")],
+                "selector": [(kind, f"accent:{kind} align:start") for kind in kinds]}
+        self.prototype()
+        page = self.folder / "prototype/prototype.html"
+        page.write_text("".join(
+            f'<section data-screen="lista" data-state="{state}">' +
+            "".join(f'<button data-id="{key}" data-fidelity="{traits}"></button>' for key, traits in items)
+            + '</section>' for state, items in rows.items()), encoding="utf-8")
+        design = self.run_cli("check-visual", "example", "--stage", "design")
+        self.assertEqual(design["problems"], [])
+        self.assertEqual(design["inventory"]["lista/saved"][-1]["fidelity"], {"width": "full", "icon": "plus"})
+        shots = self.folder / "screenshots"
+        shots.mkdir()
+        for size, width, height in [("default", 390, 48), ("stress", 320, 96), ("night", 390, 48)]:
+            # Text enlargement changes heights. Night colors resolve to the same semantic roles.
+            for state in rows:
+                observations = ({"active.one": {"accent": "feeding", "group": "joined"},
+                                 "active.two": {"accent": "sleep", "group": "joined"},
+                                 "review": {"accent": "warning"}, "create": {"width": "full", "icon": "plus"}}
+                                if state == "saved" else {kind: {"accent": kind, "align": "start"} for kind in kinds})
+                dump = dict(screen="lista", state=state, size=size, viewport=dict(width=width, height=844),
+                            elements=[dict(id=key, frame=[16, i * height, width - 32, height], fidelity=traits)
+                                      for i, (key, traits) in enumerate(observations.items())])
+                (shots / f"{state}-{size}.json").write_text(json.dumps(dump), encoding="utf-8")
+                (shots / f"{state}-{size}.png").write_bytes(b"png")
+
+        def check(stage):
+            return self.run_cli("check-visual", "example", "--stage", stage)
+
+        self.assertFalse(check("implementation")["findings"])
+        self.assertTrue(check("precheck")["fingerprint"])
+        for state, trait, changes in [
+                ("selector", "accent", ["none"] * 7),
+                ("selector", "accent", ["sleep", "feeding"]),
+                ("saved", "group", ["card", "card"]),
+                ("saved", "width", [None, None, None, "content"]),
+                ("saved", "icon", [None, None, None, "missing"]),
+                ("saved", "accent", [None, None, "ordinary"]),
+                ("selector", "align", ["center"])]:
+            with self.subTest(state=state, trait=trait, changes=changes):
+                path = shots / f"{state}-default.json"
+                original = path.read_bytes()
+                dump = json.loads(original)
+                expected = []
+                for item, value in zip(dump["elements"], changes):
+                    if value:
+                        old = item["fidelity"][trait]
+                        item["fidelity"][trait] = value
+                        expected.append(f"{path.name}: {item['id']} {trait} expected {old}, observed {value}")
+                path.write_text(json.dumps(dump), encoding="utf-8")
+                result = check("precheck")
+                self.assertIsNone(result["fingerprint"])
+                self.assertEqual(result["findings"], expected)
+                self.assertEqual(check("implementation")["findings"], expected)
+                path.write_bytes(original)
+
+        path = shots / "saved-night.json"
+        dump = json.loads(path.read_bytes())
+        del dump["elements"][0]["fidelity"]
+        path.write_text(json.dumps(dump), encoding="utf-8")
+        self.assertIn("observed unmeasured", check("implementation")["findings"][0])
+        page.write_text(page.read_text().replace("accent:feeding", "accent:feeding accent:sleep"))
+        self.assertIn("duplicate data-fidelity", check("design")["problems"][0])
+
+    def test_fidelity_upgrade_keeps_legacy_visual_projects(self):
+        self.prototype()
+        (self.root / ".project-workflow.json").write_text('{"version":"1.1.0"}', encoding="utf-8")
+        self.commit("Existing visual project")
+        result = self.run_cli("migrate", "--apply")
+        self.assertEqual(result["pending"], ["1.1.1"])
+        self.assertEqual(result["applied"], [])
+        self.assertNotIn("archive", result)
+        self.run_cli("migrate", "--record")
+        self.assertEqual(self.run_cli("migrate")["pending"], [])
+        self.assertEqual(subprocess.check_output(["git", "diff", "--name-only"], cwd=self.root).splitlines(),
+                         [b".project-workflow.json"])
+
     def test_context_maps_the_code_the_feature_changed_and_outlines_the_prototype(self):
         def git(*args):
             subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)

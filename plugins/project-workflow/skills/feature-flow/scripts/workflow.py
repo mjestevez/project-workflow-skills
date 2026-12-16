@@ -65,7 +65,7 @@ IMAGES = {".png", ".jpg", ".jpeg", ".webp"}
 # and a page bigger than this costs the implementer and the visual validator too much context to read.
 PROTOTYPE_SCREENS = 6
 PROTOTYPE_BYTES = 60_000
-# The visual validator measures from element dumps and looks at a few captures only for contrast.
+# Count both reference and app images within the visual review budget.
 REVIEW_CAPTURES = 8
 SLUG = r"[a-z0-9]+(?:-[a-z0-9]+)*"
 REQUIREMENT = r"[A-Z][A-Z0-9]*-\d{3,}"
@@ -658,7 +658,7 @@ def check_prototype(folder):
         return {"visual": True, "frames": [], "ids": 0, "inventory": {}, "problems": [f"No prototype: {page}"]}
     text = read_text(page)
     try:
-        frames, copies = prototype_inventory(folder)
+        frames, copies, fidelity = prototype_inventory(folder)
     except ValueError as error:
         return {"visual": True, "frames": [], "ids": 0, "inventory": {}, "problems": [str(error)]}
     ids = {ident for frame in frames.values() for ident in frame}
@@ -684,7 +684,9 @@ def check_prototype(folder):
         problems.append(f"{page}: prototype states differ from feature.md; missing "
                         f"{sorted(set(expected) - frames.keys())}, unexpected {sorted(frames.keys() - set(expected))}")
     result = {"visual": True, "frames": list(frames), "ids": len(ids), "problems": problems,
-              "inventory": {key: [{"id": ident, **({"text": copies[key][ident]} if ident in copies.get(key, {}) else {})}
+              "inventory": {key: [{"id": ident,
+                                   **({"fidelity": fidelity[key][ident]} if ident in fidelity[key] else {}),
+                                   **({"text": copies[key][ident]} if ident in copies.get(key, {}) else {})}
                                   for ident in frame] for key, frame in frames.items()}}
     if warnings:
         result["warnings"] = warnings
@@ -702,7 +704,7 @@ def visual_states(folder):
 class PrototypeInventory(HTMLParser):
     def __init__(self):
         super().__init__()
-        self.frames, self.copies, self.stack = {}, {}, []
+        self.frames, self.copies, self.fidelity, self.stack = {}, {}, {}, []
 
     def handle_starttag(self, tag, attrs):
         values = dict(attrs)
@@ -717,12 +719,21 @@ class PrototypeInventory(HTMLParser):
                     f"prototype.html:{line}: expected explicit data-screen and data-state on a frame")
             frame = f"{screen}/{state}"
             require(frame not in self.frames, f"prototype.html:{line}: duplicate frame {frame}")
-            self.frames[frame], self.copies[frame] = [], {}
-        if not excluded and ("data-id" in values or "data-copy" in values):
+            self.frames[frame], self.copies[frame], self.fidelity[frame] = [], {}, {}
+        if not excluded and ("data-id" in values or "data-copy" in values or "data-fidelity" in values):
             ident = values.get("data-id")
             require(frame and ident and re.fullmatch(r"[\w.:-]+", ident) and ident not in self.frames[frame],
                     f"prototype.html:{line}: missing or duplicate data-id {ident!r} in {frame}")
             self.frames[frame].append(ident)
+            if "data-fidelity" in values:
+                traits = (values["data-fidelity"] or "").split()
+                expected = self.fidelity[frame][ident] = {}
+                for trait in traits:
+                    key, _, value = trait.partition(":")
+                    require(key not in expected and all(re.fullmatch(SLUG, part) for part in (key, value)),
+                            f"prototype.html:{line}: invalid or duplicate data-fidelity trait {trait!r}")
+                    expected[key] = value
+                require(expected, f"prototype.html:{line}: empty data-fidelity for {ident}")
             if "data-copy" in values:
                 copy = self.copies[frame][ident] = [values.get("alt") or values.get("value") or ""]
         if tag not in PrototypeDigest.VOID:
@@ -749,7 +760,7 @@ def prototype_inventory(folder):
     require(parser.frames, f"{page} has no frames: use data-screen and data-state")
     require(all(parser.frames.values()), f"{page} has frames without fixed data-id elements")
     return parser.frames, {frame: {ident: " ".join("".join(parts).split()) for ident, parts in copies.items()}
-                           for frame, copies in parser.copies.items()}
+                           for frame, copies in parser.copies.items()}, parser.fidelity
 
 
 def dump_findings(dump, name):
@@ -781,10 +792,11 @@ def check_dumps(folder, review):
     delta's `## Visual states` (any frame the dumps show when it lists none), with no fixed elements to compare, so
     only the geometry is measured."""
     if (folder / "prototype/prototype.html").is_file():
-        frames, copies, any_frame = *prototype_inventory(folder), False
+        frames, copies, fidelity = prototype_inventory(folder)
+        any_frame = False
     else:
         states = visual_states(folder) or []
-        frames, copies, any_frame = {state: [] for state in states}, {}, not states
+        frames, copies, fidelity, any_frame = {state: [] for state in states}, {}, {}, not states
     dumps, findings = {}, []
     number = lambda value: type(value) in (int, float) and math.isfinite(value)
     for path in sorted(review.glob("*.json")) if review.is_dir() else []:
@@ -832,6 +844,14 @@ def check_dumps(folder, review):
         for ident, copy in copies.get(frame, {}).items():
             if ident in labels and labels[ident] != copy:
                 findings.append(f"{name}: copy of {ident} is «{labels[ident]}», the prototype fixes «{copy}»")
+        for element in dump["elements"]:
+            ident = element.get("id")
+            observed = element.get("fidelity")
+            for trait, expected in fidelity.get(frame, {}).get(ident, {}).items():
+                actual = observed.get(trait) if isinstance(observed, dict) else None
+                if actual != expected:
+                    value = actual if isinstance(actual, str) and re.fullmatch(SLUG, actual) else "unmeasured"
+                    findings.append(f"{name}: {ident} {trait} expected {expected}, observed {value}")
         findings += dump_findings(dump, name)
     return sorted(name for name, _ in dumps.values()), findings
 
@@ -860,7 +880,7 @@ def check_visual(args):
               "findings": findings}
     if len(shots) > REVIEW_CAPTURES:
         result["warnings"] = [f"The visual review has {len(shots)} captures; measure from the screen dumps and "
-                              f"look at captures only for contrast, at most {REVIEW_CAPTURES}"]
+                              f"sample for fidelity and contrast, at most {REVIEW_CAPTURES} images including references"]
     return result
 
 
@@ -1954,7 +1974,8 @@ class PrototypeDigest(HTMLParser):
         line, indent = None, "  " * self.depth()
         if values.get("data-id"):
             line = len(self.lines)
-            self.lines.append(f"{indent}- `{values['data-id']}`")
+            traits = values.get("data-fidelity")
+            self.lines.append(f"{indent}- `{values['data-id']}`" + (f" [{traits}]" if traits else ""))
             indent += "  "
         if tag == "img" and values.get("src"):
             self.lines.append(f"{indent}- img `{values['src']}`" + (f" «{values['alt']}»" if values.get("alt") else ""))
@@ -1993,7 +2014,7 @@ def prototype_digest(folder):
     parser.feed(text)
     parser.close()
     return ("Text outline of prototype/prototype.html: per frame, each data-id nested as in the page with its copy, "
-            "the images it shows, and the notes in full. Styles and drawings are left out: DESIGN.md and the notes "
+            "images, declared traits and notes. Render selected frames for fidelity. Plan and notes "
             "say what is fixed.\n" + "\n".join(parser.lines).strip())
 
 
