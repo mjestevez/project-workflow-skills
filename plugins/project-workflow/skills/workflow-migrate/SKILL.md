@@ -27,16 +27,16 @@ All paths are relative to the repository root.
 
 ## Closed features
 
-For a request to normalize historical closures or reclaim space, use the installed [workflow.py](../feature-flow/scripts/workflow.py) in the main checkout. This independent operation works even with no pending version migration.
+For a standalone request to normalize historical closures or reclaim space outside a version upgrade, use the installed [workflow.py](../feature-flow/scripts/workflow.py) in the main checkout. This independent operation works even with no pending version migration.
 
 1. Run `migrate --archive` and report affected IDs, review files, gross bytes removed and net savings (negative means growth). For an estimate alone, stop here.
-2. When cleanup is requested, run `migrate --archive --apply` on a clean archive after any interrupted close is finished. Only this mode updates closed features. It adds the same summary as a new close, retires local review links in `feature.md` and `plan.md`, and removes the archived `prototype/` and `screenshots/` directories. Leave evidence, ledgers and version records untouched. Preserve local changes if the command reports a conflict.
+2. When cleanup is requested, run `migrate --archive --apply` on a clean archive after any interrupted close is finished. During a version upgrade use the integrated flow below instead. It adds the same summary as a new close, retires local review links in `feature.md` and `plan.md`, and removes the archived `prototype/` and `screenshots/` directories. Leave evidence, ledgers and version records untouched. Preserve local changes if the command reports a conflict.
 3. Repeat the preview and verify zero changes. Inspect the diff and deliver under the project Git rules or return it to the orchestrator when delegated. Do not rewrite Git history.
 
 ## Hard Rules for version upgrades
 
-- Apply only the steps of the pending migrations. Do not redesign features, refresh plans beyond what a step asks, or touch closed features in `docs/features/archive/`.
-- Never edit `docs/specs/` or a feature's `feature.md`. A step that would change a delta, acceptance criteria or an approved prototype goes back to the planner (`feature-delta`) for that feature: report it and leave the feature as it is.
+- Apply only pending steps. Only the CLI archive step may normalize closed features, including archived `feature.md` and `plan.md`. Do not redesign features or refresh plans beyond the requested steps.
+- Never edit `docs/specs/` or an open feature's `feature.md`. A step that would change a delta, acceptance criteria or an approved prototype goes back to the planner (`feature-delta`) for that feature: report it and leave the feature as it is.
 - Change a feature's status only with `status <id> <status> --role <role>`, and only when a step says so.
 - Ask the user only what a migration lists under `Ask`; apply the rest without confirmation.
 - Record the version only when every pending migration has been applied or its open items reported.
@@ -47,11 +47,17 @@ For a request to normalize historical closures or reclaim space, use the install
 
 Run the installed [workflow.py](../feature-flow/scripts/workflow.py) from the main checkout: `migrate`. It returns the `installed` and `recorded` versions, the `pending` versions with their entries, and the open `features` with the worktree that holds each one (a feature on the feature board lives in its own worktree). Without a record (a project set up before 0.10.0), estimate the version it uses: take the date of the latest commit that changed its workflow files (`git log -1 --format=%ad --date=short -- docs/features AGENTS.md init.sh`) and pick the newest entry released before that day (several versions can share a day, so the estimate errs on the old side). Follow [User decisions](#user-decisions) to confirm the estimate, offering that version and "desde el principio" (every entry, which is safe but slower), and pass it as `migrate --from <version>` to every later `migrate` call. Each step says how to tell it is already done, so an estimate that is too old only costs time.
 
-If nothing is pending, say so and stop. Start from a clean worktree in the main checkout. If the feature board is running, ask the user to stop it (`feature-board` `stop`) before migrating features in its worktrees, and to reopen it afterwards.
+If nothing is pending, say so and stop. Start from a clean main checkout. If the board is running outside maintenance, have it stopped before migrating feature worktrees and reopened afterwards. Use an existing maintenance window without another prompt.
+
+### Archive decision before any changes
+
+Read `archive` from the main `migrate` response. Report the total and affected closures, planned summaries and link updates, review files, gross bytes removed and net savings (negative means growth). If `archive.confirmation` is present and non-null, ask **once for all affected features** whether to normalize them and remove the listed features' archived `prototype/` and `screenshots/` in this upgrade. Explain that original evidence and Git history remain. Use User decisions above. In board maintenance return this single question to the operator. On decline or no answer stop before applying, recording or committing. Keep the migration pending.
+
+Use the token from the preview the user approved. Never ask for a token or ask twice for the same approved plan. If the preview changed, stop and present the new impact before any new authorization. With no files to remove, continue without a cleanup prompt.
 
 ### 2. Automatic Steps
 
-Run `migrate --apply` in the main checkout, and `migrate --apply --root <worktree> --from <version>` in each feature worktree the check reported, with the version the main checkout started from. It runs the CLI steps the pending entries name under `Automatic`, oldest first, and leaves files already migrated unchanged; steps on feature files act on the open features of that checkout.
+Run `migrate --apply --confirm-archive TOKEN` in the main checkout for an approved cleanup, otherwise `migrate --apply`. Stop on errors or `ok: false`. Never bypass a pending decision with standalone archive mode. Run `--root <worktree> migrate --apply --from <version>` in each linked feature worktree with the version the main checkout started from. Keep the token in the main checkout only. It runs the CLI steps the pending entries name under `Automatic`, oldest first, and leaves files already migrated unchanged; steps on feature files act on the open features of that checkout.
 
 ### 3. Project Steps
 
@@ -65,8 +71,8 @@ For each open feature, apply the steps for its status in the worktree the CLI re
 
 ### 5. Record And Deliver
 
-Run `migrate --record`; its `problems` list the `ENVIRONMENT.md` entries that are still invalid: fix them now, or tell the user which remain. When a migration touched the environment, have the session environment owner check the main checkout with `gate --preflight` after verifying the declared starts are authorized. When delegated, return the changes for delivery. When standalone, commit the main checkout following the applicable Git delivery policy, as one task (`chore: migrate to project-workflow <version>`). Leave the changes in board worktrees uncommitted: the board takes them into the feature's next commit.
+Repeat `migrate` in the main checkout using the original starting version. If `archive` is present, require `changed: 0`. Inspect the diff, then run `migrate --record` and verify the installed version was recorded. Run `migrate` without `--from` to verify zero pending versions. Fix invalid `ENVIRONMENT.md` entries listed in the record response or report which remain. When a migration touched the environment, have the session environment owner check the main checkout with `gate --preflight` after verifying the declared starts are authorized. When delegated, return the changes for delivery. When standalone, commit the main checkout following the applicable Git delivery policy, as one task (`chore: migrate to project-workflow <version>`). Leave the changes in board worktrees uncommitted: the board takes them into the feature's next commit.
 
 ## Output Summary
 
-Report the versions migrated, the automatic steps run, the project files changed, each open feature with what changed or what was sent back to the planner, what the user must do (tools to install, the board to reopen), and the commit.
+Report the versions migrated, archive changes and net bytes saved, the automatic steps run, the project files changed, each open feature with what changed or what was sent back to the planner, what the user must do (tools to install, the board to reopen), and the commit.

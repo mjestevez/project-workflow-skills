@@ -14,11 +14,11 @@ Fields:
 
 - Released: 2026-12-16
 - Changes: Session approvals support conversation. The orchestrator coordinates setup and closing uses accepted evidence. Role context and preflight use declared scenario prerequisites. New closures summarize coverage, timing and delivery metrics.
-- Automatic: none
+- Automatic: the main checkout normalizes indexed closed features during version application, after any required approval below.
 - Steps:
-  - Project: review tool, service and integration declarations in `ENVIRONMENT.md`. In the main checkout with a feature index, run `migrate --archive` to report affected closures and net bytes saved. Apply archive cleanup separately only when requested. Recording 1.1.0 does not require deleting review artifacts.
+  - Project: review tool, service and integration declarations in `ENVIRONMENT.md`. Follow the integrated archive decision in workflow-migrate. Confirm zero remaining archive changes before recording the version.
   - Open features: for each existing verification plan run `gate <id> --preflight --diagnose` in its checkout. Report missing or undeclared prerequisites to the planner. Add `requires` when planning new or revised scenarios. Existing plans remain readable. Preserve approvals, evidence and sealed handoffs. Record coverage and timing prospectively only.
-- Ask: none
+- Ask: when the preview includes a non-null `archive.confirmation`, request a single cleanup decision covering all affected closures before applying. If declined, leave the version pending.
 
 ## 1.0.0
 

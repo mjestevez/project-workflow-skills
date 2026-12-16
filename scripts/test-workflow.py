@@ -1092,6 +1092,58 @@ class WorkflowTest(unittest.TestCase):
             self.assertIn("Symlink", self.run_cli(*command, fails=True))
         self.assertTrue((folder / "screenshots/test.png").exists())
 
+    def test_version_upgrade_confirms_exact_cleanup_once_before_recording(self):
+        folder = self.archived_example()
+        version = self.root / ".project-workflow.json"
+        version.write_text('{"version":"1.0.0"}', encoding="utf-8")
+        original = (folder / "feature.md").read_bytes()
+        preview = self.run_cli("migrate")["archive"]
+        self.assertEqual(preview["removed_files"], 2)
+        token = preview["confirmation"]
+        self.assertTrue(token)
+        self.assertIn("confirmation", self.problems("migrate", "--apply"))
+        self.assertIn("incomplete", self.problems("migrate", "--record"))
+        self.assertIn("incomplete", self.problems("migrate", "--record", "--from", "1.1.0"))
+        self.assertEqual(json.loads(version.read_bytes())["version"], "1.0.0")
+        self.assertEqual((folder / "feature.md").read_bytes(), original)
+        self.assertTrue((folder / "screenshots/test.png").exists())
+        (folder / "prototype/page.html").write_bytes(b"new")
+        self.commit("Replace preview artifact with another of the same size")
+        self.assertIn("changed", self.problems("migrate", "--apply", "--confirm-archive", token))
+        self.assertEqual((folder / "prototype/page.html").read_bytes(), b"new")
+        fresh = self.run_cli("migrate")["archive"]["confirmation"]
+        applied = self.run_cli("migrate", "--apply", "--confirm-archive", fresh)
+        self.assertEqual(applied["applied"], ["archive"])
+        self.assertFalse((folder / "prototype").exists())
+        self.assertFalse((folder / "screenshots").exists())
+        self.assertIn("### Métricas", (folder / "feature.md").read_text(encoding="utf-8"))
+        self.assertEqual((folder / "decisions.jsonl").read_bytes(), b'{"seal":"original"}\r\n')
+        self.assertEqual(self.run_cli("migrate")["archive"]["changed"], 0)
+        self.assertEqual(self.run_cli("migrate", "--apply")["applied"], [])
+        self.assertEqual(self.run_cli("migrate", "--record")["recorded"], applied["installed"])
+        self.assertEqual(self.run_cli("migrate")["pending"], [])
+
+    def test_archive_upgrade_without_deletions_needs_no_confirmation_and_skips_linked_worktrees(self):
+        folder = self.archived_example()
+        for name in ("prototype", "screenshots"):
+            shutil.rmtree(folder / name)
+        (self.root / ".project-workflow.json").write_text('{"version":"1.0.0"}', encoding="utf-8")
+        self.commit("Old archive without review files")
+        board = self.root.parent / f"{self.root.name}-feature"
+        subprocess.run(["git", "worktree", "add", "-q", "--detach", str(board)], cwd=self.root, check=True)
+        self.addCleanup(shutil.rmtree, board, True)
+        main = self.root
+        try:
+            self.root = board
+            self.assertNotIn("archive", self.run_cli("migrate", "--apply", "--from", "1.0.0"))
+            self.assertEqual((board / folder.relative_to(main) / "feature.md").read_bytes(),
+                             (folder / "feature.md").read_bytes())
+        finally:
+            self.root = main
+        self.assertIsNone(self.run_cli("migrate")["archive"]["confirmation"])
+        self.assertTrue(self.run_cli("migrate", "--apply")["archive"]["applied"])
+        self.assertEqual(self.run_cli("migrate")["archive"]["changed"], 0)
+
     def test_migrate_lists_pending_versions_applies_and_records(self):
         self.plan()
         self.index([{**self.index()[0], "status": "specified"}])

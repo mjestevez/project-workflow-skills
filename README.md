@@ -4,7 +4,7 @@
 
 El tablero web opcional [Workflow Board](https://github.com/mjestevez/project-workflow-board) se instala desde su propio marketplace. En modo servidor, el operador te guía para completar el brief, preparar el repositorio o migrarlo antes de abrir el tablero.
 
-Al actualizar desde 1.0.0, ejecuta `workflow-migrate` en cada proyecto. La [migración a 1.1.0](plugins/project-workflow/skills/workflow-migrate/references/migrations.md#110) revisa los requisitos de las features abiertas y estima el ahorro de normalizar el histórico. La limpieza del archivo se aplica por separado.
+Al actualizar desde 1.0.0, ejecuta `workflow-migrate` en cada proyecto. La [migración a 1.1.0](plugins/project-workflow/skills/workflow-migrate/references/migrations.md#110) revisa los requisitos de las features abiertas y estima el ahorro de normalizar el histórico. Si hay capturas o prototipos que retirar, se pide una sola confirmación para todo el histórico antes de aplicar cambios.
 
 ## Instalación personal en Codex
 
@@ -216,7 +216,9 @@ python3 /ruta/al/workflow.py migrate --archive
 
 La primera consulta calcula los archivos que se retirarán y el ahorro neto en bytes (`saved_bytes`, negativo si el resumen añade más de lo que se retira). La segunda orden aplica el cambio a las features con estado `done` en el índice. Retira `prototype/` y `screenshots/`, conserva las etiquetas de sus enlaces locales en la propuesta y el plan y mantiene intactas las evidencias. La última consulta debe devolver `changed: 0`. Revisa el diff antes del commit. El ahorro corresponde al directorio de trabajo. Los commits anteriores conservan los originales.
 
-La migración del histórico es independiente de las actualizaciones de versión. `migrate --apply` por sí solo conserva las features cerradas.
+Durante la actualización a 1.1.0, `workflow-migrate` integra estos pasos en la migración de versión. En el checkout principal, `migrate` calcula el impacto. Si hay archivos que retirar, la skill pide una única confirmación y usa `migrate --apply --confirm-archive TOKEN` con el identificador de la propuesta aprobada. Si rechazas la limpieza, el proyecto conserva su versión y la migración queda pendiente. Si solo hay que actualizar documentos, `migrate --apply` los normaliza directamente.
+
+La skill verifica que no queden cierres por normalizar antes de ejecutar `migrate --record` y preparar el commit. Los worktrees de features omiten la limpieza. Los proyectos que ya registraron 1.1.0 pueden usar el procedimiento independiente anterior.
 
 ### Tablero de features
 

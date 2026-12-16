@@ -2457,7 +2457,7 @@ def archive_updates(folder, entry, validation):
     return updates
 
 
-def migrate_archive(apply):
+def migrate_archive(apply, *, upgrade=False, confirmation=None):
     require(not journal_path().exists(), "Finish the interrupted close before migrating archives")
     archive = safe_path(FEATURES / "archive")
     index = load_index(safe_path(INDEX))
@@ -2482,6 +2482,21 @@ def migrate_archive(apply):
             plans.append((folder, updates, artifacts))
             growth += sum(len(value.encode()) - (folder / name).stat().st_size for name, value in updates.items())
             removed += sum(path.stat().st_size for path in artifacts)
+    summary = {"applied": False, "closed": len(closed), "changed": len(plans),
+               "features": [folder.name for folder, _, _ in plans],
+               "removed_files": sum(len(files) for _, _, files in plans),
+               "removed_bytes": removed, "saved_bytes": removed - growth}
+    if upgrade:
+        # Bind one decision to the exact cleanup across all closed features, including equal-size replacements.
+        token = None
+        if summary["removed_files"]:
+            manifest = [(path.as_posix(), path_hash(path)) for _, _, files in plans for path in sorted(files)]
+            changes = [(folder.name, name, path_hash(folder / name), digest(value.encode()))
+                       for folder, updates, _ in plans for name, value in updates.items()]
+            token = digest(encoded([path_hash(INDEX), manifest, changes]))
+        summary["confirmation"] = token
+        if apply and confirmation != token:
+            return summary
     if apply and plans:
         require(not git("status", "--porcelain", "--untracked-files=all", "--ignored", "--", str(archive), str(INDEX)),
                 "Commit or move local, untracked and ignored archive changes before migration")
@@ -2501,10 +2516,7 @@ def migrate_archive(apply):
                         if path.is_dir():
                             safe_path(path).rmdir()
                     root.rmdir()
-    return {"applied": apply, "closed": len(closed), "changed": len(plans),
-            "features": [folder.name for folder, _, _ in plans],
-            "removed_files": sum(len(files) for _, _, files in plans),
-            "removed_bytes": removed, "saved_bytes": removed - growth}
+    return {**summary, "applied": apply}
 
 
 def journal_path():
@@ -4812,17 +4824,37 @@ AUTOMATIC = {
 
 
 def migrate(args):
+    require(args.confirm_archive is None or (args.apply and not args.archive),
+            "Use --confirm-archive only with migrate --apply")
     if args.archive:
         require(not args.record and args.start is None, "Use migrate --archive with optional --apply only")
         return migrate_archive(args.apply)
-    installed, recorded, pending = pending_migrations(args.start)
+    # An estimated starting version cannot skip an upgrade when recording over a known version.
+    installed, recorded, pending = pending_migrations(None if args.record and recorded_version() else args.start)
+    result = {"installed": installed, "recorded": recorded, "pending": [entry["version"] for entry in pending]}
+    # Linked feature worktrees may contain older copies of the archive. Normalize the main checkout only.
+    upgrade = "1.1.0" in result["pending"] and INDEX.is_file()
+    if upgrade:
+        upgrade = git("rev-parse", "--absolute-git-dir") == git("rev-parse", "--path-format=absolute", "--git-common-dir")
+    require(upgrade or args.confirm_archive is None, "No archive upgrade pending here")
+    applied = []
+    if upgrade:
+        archive = migrate_archive(args.apply, upgrade=True, confirmation=args.confirm_archive)
+        result["archive"] = archive
+        if args.apply and not archive["applied"]:
+            issue = "Archive confirmation required" if args.confirm_archive is None else "Archive preview changed"
+            return {**result, "ok": False, "applied": [], "problems": [issue + ". Review migrate before applying."]}
+        if args.record and archive["changed"]:
+            return {**result, "ok": False, "problems": ["Archive migration incomplete. Run migrate before recording."]}
+        if args.apply and archive["changed"]:
+            require(not migrate_archive(False)["changed"], "Archive migration incomplete")
+            applied.append("archive")
     if args.record:
         environment_text = read_text(safe_path(ENVIRONMENT)) or ""
         invalid = [item["error"] for rows in environment_tools(environment_text).values()
                    for item in rows if item["error"]]
         record_version(installed)
         return {"recorded": installed, "problems": invalid, "ok": not invalid}
-    applied = []
     if args.apply:
         for entry in pending:
             for step in entry["automatic"]:
@@ -4830,9 +4862,9 @@ def migrate(args):
                 if step not in applied:
                     AUTOMATIC[step]()
                     applied.append(step)
-    result = {"installed": installed, "recorded": recorded, "pending": [entry["version"] for entry in pending]}
     if args.apply:
         result["applied"] = applied
+        result["ok"] = True
         result["environment_diagnostics"] = [item["error"] for rows in
                                              environment_tools(read_text(safe_path(ENVIRONMENT)) or "").values()
                                              for item in rows if item["error"]]
@@ -4865,6 +4897,7 @@ def cli():
     command.set_defaults(run=select_flow)
 
     command = commands.add_parser("migrate")
+    command.add_argument("--confirm-archive", metavar="TOKEN", help="apply the archive cleanup approved for this preview")
     command.add_argument("--archive", action="store_true", help="preview closed feature cleanup, or run with --apply")
     mode = command.add_mutually_exclusive_group()
     mode.add_argument("--apply", action="store_true", help="run the automatic steps of the pending migrations")
