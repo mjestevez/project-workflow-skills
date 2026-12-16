@@ -2191,31 +2191,48 @@ def prepare_close(args):
     require(path_hash(index_path) == original_index, "Feature index changed during preflight")
     entry = index.get(args.id)
     require(entry, f"Unknown feature: {args.id}")
-    # What a close usually rests on and is not there is a fact for the caller, who decided to close.
-    problems = []
-    if entry["status"] != "implemented":
-        problems.append(f"status is {entry['status']}, not implemented")
-    waiting = prerequisites(entry, index)
-    if waiting:
-        problems.append(f"dependencies not done: {', '.join(waiting)}")
+    files = inventory(source)
     reviewed, fingerprint = review_delta(args.id)
-    if args.approved_revision != fingerprint:
-        problems.append("the delta or specs changed since independent acceptance (--approved-revision is "
-                        f"{args.approved_revision or 'missing'}, the current revision is {fingerprint})")
-    open_findings = ledger_open(args.id)
-    if open_findings:
-        problems.append(f"open findings: {', '.join(open_findings)}")
-    policy_path = safe_path(source / "workflow-policy.json")
-    if policy_path.is_file() and not args.board_approved:
-        # The board records the final approval itself and checks the approved candidate before it closes.
-        policy = json.loads(policy_path.read_bytes())
-        if policy.get("approved") != review_candidate(args.id, entry)[0]:
-            problems.append("the final approval is not for the current candidate (none recorded, or the candidate "
-                            "or its evidence changed after it)")
     extra = json.loads(args.input.read_bytes()) if args.input else {}
     require(isinstance(extra, dict), "Expected a JSON object for close")
-    record = extra.get("validation")
-    require(isinstance(record, str) and record.strip(), "Provide accepted validation record in --input JSON")
+    explicit = args.approved_revision is not None and "validation" in extra
+    candidate, problems, details = review_details(args.id, entry, explicit_close=explicit)
+    require(candidate["revision"] == fingerprint, "Delta changed during close preparation")
+    checks = details["checks"]
+    waiting = prerequisites(entry, index)
+    checks["dependencies_done"] = not waiting
+    if waiting:
+        problems.append(f"dependencies not done: {', '.join(waiting)}")
+    accepted = details["revisions"]["accepted_delta"]
+    supplied = accepted if args.approved_revision is None else args.approved_revision
+    checks["delta_matches"] = supplied is not None and supplied == fingerprint
+    if not checks["delta_matches"]:
+        if supplied is None:
+            problems.append("No current independent acceptance of the delta and specs")
+        else:
+            problems.append("the delta or specs changed since independent acceptance (--approved-revision is "
+                            f"{supplied}, the current revision is {fingerprint})")
+    policy_path = safe_path(source / "workflow-policy.json")
+    # The board records and checks its own final approval. Older explicit callers may have no policy.
+    final = None
+    if not explicit or (policy_path.is_file() and not args.board_approved):
+        policy = json.loads(read_text(policy_path) or "{}")
+        final = policy.get("approved") == candidate
+        if not final:
+            problems.append("the final approval is not for the current candidate (none recorded, or the candidate "
+                            "or its evidence changed after it)")
+    checks["final_approval_current"] = final
+    if "validation" in extra:
+        existing = read_text(source / "validation.md")
+        record = extra["validation"]
+        require(isinstance(record, str) and record.strip(), "Provide accepted validation record in --input JSON")
+        record = record.rstrip() + "\n"
+        require(existing in (None, record), "Existing validation.md differs from the accepted record")
+    else:
+        # Archive the exact validation bytes, including CRLF, without a normalization rewrite.
+        record = (read_bytes(source / "validation.md") or b"").decode("utf-8")
+        if not record.strip():
+            problems.append("No validation.md to archive")
     require("tests" not in extra, "The close takes no tests: each test names its requirement ID (check-tests)")
     fixed = extra.get("fixed_defects", {})
     require(isinstance(fixed, dict), "Use an object for fixed_defects")
@@ -2237,13 +2254,12 @@ def prepare_close(args):
         lines = [f"- [ ] {today} `{args.id}` {key}: {item['deferred']['reason'] or 'no reason given'} "
                  f"(approved: {item['deferred']['approval'] or 'no approval recorded'})" for key, item in deferred]
         merged[PENDING.as_posix()] = [path_hash(pending), text.rstrip("\n") + "\n" + "\n".join(lines) + "\n"]
-    files = inventory(source)
-    record = record.rstrip() + "\n"
-    require(read_text(source / "validation.md") in (None, record), "Existing validation.md differs from the accepted record")
+    require(inventory(source) == files, "Feature files changed during close preparation")
     entry.update({"status": "done", "closed": today, "path": destination.as_posix()})
     return {
+        "ready": explicit or not problems,
         "id": args.id, "head": git("rev-parse", "HEAD"), "revision": fingerprint, "problems": problems,
-        "specs": merged, "files": files, "validation": record,
+        "specs": merged, "files": files, "validation": record, "details": details,
         "index": [original_index, encoded(list(index.values())).decode()],
     }
 
@@ -2297,7 +2313,8 @@ def apply_close(plan):
     require(moved and not pending, "Close is incomplete")
     require(not any((folder / name).exists() for name in REVIEW_ONLY), "Review artifacts survived the close")
     problems = plan.get("problems") or []
-    return {"closed": plan["id"], "specs": [name for name in plan["specs"] if name != PENDING.as_posix()],
+    return {**plan.get("details", {}), "closed": plan["id"],
+            "specs": [name for name in plan["specs"] if name != PENDING.as_posix()],
             "pending": PENDING.as_posix() in plan["specs"], "awaiting_commit": True, "problems": problems,
             "ok": not problems}
 
@@ -2326,10 +2343,16 @@ def close(args):
     require(not journal.exists(), "Resume the pending close first")
     require(args.id, "Supply a feature ID")
     plan = prepare_close(args)
-    inspect_close(plan)
-    if args.check:
-        return {"feature": args.id, "specs": [name for name in plan["specs"] if name != PENDING.as_posix()],
-                "pending": [key for key, _ in deferred_items(args.id)], "ready": True,
+    # Automatic inputs are only resolved for a current, accepted candidate. Never journal an
+    # incomplete plan if the inputs changed after --check. Explicit calls retain their apply contract.
+    ready = plan["ready"]
+    if ready:
+        inspect_close(plan)
+    if args.check or not ready:
+        return {**plan["details"], "feature": args.id,
+                "specs": [name for name in plan["specs"] if name != PENDING.as_posix()],
+                "pending": [key for key, _ in deferred_items(args.id)], "ready": ready,
+                **({"closed": None} if args.apply else {}),
                 "problems": plan["problems"], "ok": not plan["problems"]}
     journal.parent.mkdir(parents=True, exist_ok=True)
     # Publish a complete journal without replacing a concurrently prepared close.
@@ -3614,29 +3637,36 @@ def run_verification(args, steps=None):
 
 
 def verification_status(ident, actor, partial=False):
+    record, problems, _ = verification_details(ident, actor, partial)
+    return record, problems
+
+
+def verification_details(ident, actor, partial=False):
     """The actor's verification record and what makes it stale for the current candidate, as facts: the record
     (None when there is none) and the problems. A reuse the orchestrator recorded for the current inputs counts."""
     # The recorded environment_key carries the host the evidence was made with: the backend need not be up now.
     folder, inputs, _, commands, dumping, _ = verification_input(ident, actor, partial, live=False)
     text = read_text(verification_record_path(folder, actor))
     if not text:
-        return None, [f"No {actor} verification: verify-handoff {ident} --actor {actor} has not recorded one"]
+        return None, [f"No {actor} verification: verify-handoff {ident} --actor {actor} has not recorded one"], None
     record = json.loads(text)
     expected = {**inputs, "actor": actor, "passed": True, "gate": actor != "visual",
                 "results": {name: 0 for name, _ in commands}}
     if any(isinstance(command, list) and (record.get("gate_cases") or {}).get(name, {}).get("tests") != command
            for name, command in commands):
-        return record, ["Missing gate case evidence. Run verify-handoff again with the updated plan."]
+        return record, ["Missing gate case evidence. Run verify-handoff again with the updated plan."], None
     stale = [key for key, value in expected.items() if record.get(key) != value]
     recorded = record.get("dumps") or {}
     legacy = any(isinstance(item, str) for item in recorded.values())
     dumps = dump_hashes(dump_inventory(folder), legacy) if dumping else {}
     if dump_hashes(recorded, legacy) != dumps:
         stale.append("dumps")
-    if stale and any(reuse_covers(record, item, inputs, commands, dumps if dumping else None)
-                     for item in record.get("reused_for", [])):
-        return record, []
-    return record, [f"Missing or stale {actor} verification ({', '.join(stale)})"] if stale else []
+    if stale:
+        for item in reversed(record.get("reused_for", [])):
+            if reuse_covers(record, item, inputs, commands, dumps if dumping else None):
+                return record, [], item
+        return record, [f"Missing or stale {actor} verification ({', '.join(stale)})"], None
+    return record, [], None
 
 
 def reuse_covers(record, item, inputs, commands, dumps):
@@ -3779,24 +3809,71 @@ def evidence(args):
 
 
 def review_candidate(ident, entry):
-    """The candidate a final review shows (base, tree, contract revision, the verification records it rests on and
-    the validators' records), and what a final review usually expects and it lacks, as problems."""
+    candidate, problems, _ = review_details(ident, entry)
+    return candidate, problems
+
+
+def acceptance_problem(handoff, record):
+    """A later block or replacement verification must not inherit an older accept in the report."""
+    if handoff["outcome"] != "accept" or handoff.get("seal") != handoff_seal(handoff):
+        return "latest handoff has no sealed acceptance"
+    # An explicit reuse appends to the record. Check its accepted prefix without changing the file.
+    original = dict(record)
+    reuses = list(original.get("reused_for", []))
+    while digest(encoded(original)) != handoff.get("evidence_record"):
+        if not reuses:
+            return "verification differs from the accepted handoff"
+        reuses.pop()
+        if reuses:
+            original["reused_for"] = reuses
+        else:
+            original.pop("reused_for")
+    return None
+
+
+def review_details(ident, entry, explicit_close=False):
+    """Keep close diagnostics separate from the candidate hashed for final approval."""
     folder = feature_path(ident)
     problems = []
-    if entry["status"] != "implemented":
+    checks = {"implemented": entry["status"] == "implemented", "visual_accepted": None,
+              "evidence_current": True}
+    if not checks["implemented"]:
         problems.append(f"status is {entry['status']}, not implemented")
-    if verdict(folder / "validation.md") != "accept":
-        problems.append("validation.md has no functional accept")
-    actors = ["validator"]
+    actors = [("validator", "functional", "validation.md")]
     if visual_workflow(entry):
-        if verdict(folder / "visual-review.md") != "accept":
-            problems.append("visual-review.md has no visual accept")
-        actors.append("visual")
+        actors.append(("visual", "visual", "visual-review.md"))
     records = {}
-    for actor in actors:
-        record, stale = verification_status(ident, actor)
+    revisions = {"design": path_hash(safe_path(folder / "feature.md")), "accepted_delta": None,
+                 "recorded_delta": None}
+    latest = {item["role"]: item for item in read_ledger(ident)["handoffs"]}
+    verification_problems = []
+    reused = []
+    for actor, kind, report in actors:
+        accepted = verdict(safe_path(folder / report)) == "accept"
+        record, stale, reuse_entry = verification_details(ident, actor)
         records[actor] = digest(encoded(record)) if record else None
-        problems += stale
+        if not accepted:
+            verification_problems.append(f"{report} has no {kind} accept")
+        elif actor in latest and record:
+            issue = acceptance_problem(latest[actor], record)
+            if issue:
+                accepted = False
+                verification_problems.append(f"{actor}: {issue}")
+        checks[f"{kind}_accepted"] = accepted
+        if stale:
+            checks["evidence_current"] = False
+            verification_problems += stale
+        if reuse_entry:
+            reused.append(actor)
+        if actor == "validator" and record:
+            revisions["recorded_delta"] = record.get("revision")
+            if accepted and not stale:
+                # Read only the original record or the matching recorded reuse, never the live delta.
+                inputs = reuse_entry.get("inputs") if reuse_entry else None
+                revisions["accepted_delta"] = (inputs or record).get("revision")
+    # Explicit callers (including the board) supply their own acceptance and validation record.
+    if not explicit_close:
+        problems += verification_problems
     branch = os.environ.get("PROJECT_WORKFLOW_BASE")
     if not branch:
         branch = next((name for name in ("develop", "main", "master") if subprocess.run(
@@ -3805,9 +3882,12 @@ def review_candidate(ident, entry):
     open_findings = ledger_open(ident)
     if open_findings:
         problems.append(f"Open findings: {', '.join(open_findings)}")
-    return {"base": git("rev-parse", branch), "tree": code_tree(), "revision": review_delta(ident)[1],
-            "evidence": records, "validation": path_hash(folder / "validation.md"),
-            "visual_review": path_hash(folder / "visual-review.md")}, problems
+    checks["open_findings"] = len(open_findings)
+    revisions["current_delta"] = review_delta(ident)[1]
+    candidate = {"base": git("rev-parse", branch), "tree": code_tree(), "revision": revisions["current_delta"],
+                 "evidence": records, "validation": path_hash(folder / "validation.md"),
+                 "visual_review": path_hash(folder / "visual-review.md")}
+    return candidate, problems, {"checks": checks, "revisions": revisions, "reused": reused}
 
 
 def check_evidence(args):

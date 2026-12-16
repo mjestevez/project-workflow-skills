@@ -1501,6 +1501,124 @@ CASES
         (self.folder / "screens.json").write_text("{}")
         self.assertNotEqual(self.run_cli(*precheck)["fingerprint"], fingerprint)
 
+    def accept_for_close(self):
+        self.assertTrue(self.run_cli("verify-handoff", "example", "--actor", "validator")["passed"])
+        self.submit("validator", "accept", {"criteria": [{"id": "EX-001-run", "result": "exit 0"}], "report": "ok"})
+        self.approve_for_close()
+
+    def approve_for_close(self):
+        review = self.run_cli("policy", "example", "--review")
+        self.assertTrue(review["ok"], review)
+        self.run_cli("policy", "example", "--approve", review["token"], "--channel", "conversation")
+
+    def test_close_resolves_session_inputs_and_resumes(self):
+        self.handoff_ready()
+        self.accept_for_close()
+        design = self.run_cli("revision", "example")["revision"]
+        delta = self.run_cli("check-delta", "example")["revision"]
+        self.assertNotEqual(design, delta)
+        close = ("close", "example")
+        before = {p: p.read_bytes() for p in (self.root / "docs").rglob("*") if p.is_file()}
+        result = self.run_cli(*close, "--check")
+        self.assertTrue(result["ok"], result)
+        self.assertEqual(result["revisions"], {"design": design, "current_delta": delta,
+                                               "accepted_delta": delta, "recorded_delta": delta})
+        self.assertNotIn("token", json.dumps(result))
+        self.assertIsNone(result["checks"]["visual_accepted"])
+        self.assertTrue(result["checks"]["final_approval_current"])
+        self.assertIn("changed since independent acceptance", self.problems(*close, "--check",
+                                                                           "--approved-revision", design))
+        self.assertEqual(before, {p: p.read_bytes() for p in (self.root / "docs").rglob("*") if p.is_file()})
+        applied = self.run_cli(*close, "--apply")
+        self.assertEqual(applied["closed"], "example")
+        self.assertEqual(applied["checks"], result["checks"])
+        archived = self.folder.parent / "archive/example/validation.md"
+        self.assertEqual(archived.read_bytes(), before[self.folder / "validation.md"])
+        # Simulate interruption after the spec write, before the archive move and index update.
+        archived.parent.rename(self.folder)
+        index = self.folder.parent / "feature_list.json"
+        index.write_bytes(before[index])
+        self.assertEqual(self.run_cli("close", "--resume"), applied)
+        self.assertTrue(archived.exists())
+        self.assertEqual(self.index()[0]["status"], "done")
+        self.commit("Close")
+        self.assertEqual(self.run_cli("close", "--finish")["finished"], "example")
+
+    def test_close_requires_acceptance_of_replacement_verification(self):
+        self.handoff_ready()
+        self.accept_for_close()
+        self.assertTrue(self.run_cli("verify-handoff", "example", "--actor", "validator")["passed"])
+        check = self.run_cli("close", "example", "--check")
+        self.assertIsNone(check["revisions"]["accepted_delta"])
+        self.assertIn("differs from the accepted handoff", " ".join(check["problems"]))
+        self.submit("validator", "block", {"blocker": {"impediment": "missing tool", "owner": "host",
+                                                       "resume_when": "installed"}})
+        self.assertIn("no sealed acceptance", self.problems("close", "example", "--check"))
+
+    def test_close_cannot_infer_acceptance_from_the_live_delta(self):
+        self.handoff_ready()
+        close = ("close", "example")
+        missing = self.run_cli(*close, "--check")
+        self.assertFalse(missing["ready"])
+        self.assertIsNone(missing["revisions"]["accepted_delta"])
+        self.assertIn("No validator verification", " ".join(missing["problems"]))
+        self.assertFalse((self.folder / "workflow-policy.json").exists())
+        self.assertFalse((self.folder / "validation.md").exists())
+        self.assertIsNone(self.run_cli(*close, "--apply")["closed"])
+        self.assertTrue(self.run_cli("verify-handoff", "example", "--actor", "validator")["passed"])
+        self.submit("validator", "revise", {"findings": [{"id": "EX-VAL-01", "evidence": "failure"}]})
+        revised = self.run_cli(*close, "--check")
+        self.assertFalse(revised["checks"]["functional_accepted"])
+        self.assertEqual(revised["checks"]["open_findings"], 1)
+        self.assertIsNone(revised["revisions"]["accepted_delta"])
+        self.assertFalse((self.root / ".git/project-workflow/closing.json").exists())
+
+    def test_close_rechecks_candidate_and_visual_requirements_before_applying(self):
+        self.handoff_ready()
+        self.accept_for_close()
+        close = ("close", "example")
+        self.assertTrue(self.run_cli(*close, "--check")["ok"])
+        (self.root / "app.py").write_text("print('changed')\n")
+        changed = self.run_cli(*close, "--apply")
+        self.assertIsNone(changed["closed"])
+        self.assertFalse(changed["checks"]["final_approval_current"])
+        self.assertFalse(changed["checks"]["evidence_current"])
+        self.assertTrue(self.folder.exists())
+        self.assertFalse((self.root / "docs/specs/example.md").exists())
+        self.assertFalse((self.root / ".git/project-workflow/closing.json").exists())
+        entries = self.index()
+        entries[0]["visual"] = True
+        self.index(entries)
+        visual = self.run_cli(*close, "--check")
+        self.assertFalse(visual["checks"]["visual_accepted"])
+        self.assertIn("No visual verification", " ".join(visual["problems"]))
+
+    def test_close_spec_change_requires_current_evidence_and_final_review(self):
+        self.handoff_ready()
+        spec = self.root / "docs/specs/example.md"
+        spec.write_text("# Example\n\n- Prefix: `EX`\n\n## Requirements\n\n### EX-002 — Stop\n\nIt stops.\n\n"
+                        "## History\n\n| Date | Source | Change |\n|---|---|---|\n", encoding="utf-8")
+        (self.folder / "feature.md").write_text(DELTA.replace("New spec: ", "").replace(
+            "- Prefix: `EX`\n- Purpose: Example spec.\n\n", ""), encoding="utf-8")
+        self.accept_for_close()
+        close = ("close", "example", "--check")
+        previous = self.run_cli(*close)["revisions"]
+        spec.write_text(spec.read_text(encoding="utf-8").replace("It stops.", "It stops now."), encoding="utf-8")
+        changed = self.run_cli(*close)
+        self.assertFalse(changed["checks"]["delta_matches"])
+        self.assertFalse(changed["checks"]["final_approval_current"])
+        self.assertEqual(previous["design"], changed["revisions"]["design"])
+        self.assertEqual(previous["accepted_delta"], changed["revisions"]["recorded_delta"])
+        self.assertNotEqual(previous["accepted_delta"], changed["revisions"]["current_delta"])
+        self.assertIsNone(changed["revisions"]["accepted_delta"])
+        self.run_cli("reuse", "example", "--actor", "validator", "--reason", "EX-002 is independent of EX-001")
+        reused = self.run_cli(*close)
+        self.assertEqual(reused["reused"], ["validator"])
+        self.assertEqual(reused["revisions"]["accepted_delta"], changed["revisions"]["current_delta"])
+        self.assertFalse(reused["ok"])
+        self.approve_for_close()
+        self.assertTrue(self.run_cli(*close)["ok"])
+
     def test_an_adjustment_that_changes_no_requirement_checks_verifies_and_closes(self):
         self.handoff_ready()
         (self.folder / "feature.md").write_text(
@@ -1511,6 +1629,12 @@ CASES
         self.run_cli("revision", "example", "--confirm", self.run_cli("revision", "example")["revision"])
         self.assertTrue(self.run_cli("verify-handoff", "example", "--actor", "validator")["passed"])
         self.submit("validator", "accept", {"criteria": [], "report": "ok"})
+        self.approve_for_close()
+        self.assertTrue(self.run_cli("close", "example", "--check")["ok"])
+        fixed = self.folder / "defects.json"
+        fixed.write_text('{"fixed_defects": {}}', encoding="utf-8")
+        self.assertTrue(self.run_cli("close", "example", "--check", "--input", str(fixed))["ok"])
+        fixed.unlink()
         outside = tempfile.TemporaryDirectory()
         self.addCleanup(outside.cleanup)
         source = Path(outside.name) / "close.json"
@@ -1559,8 +1683,13 @@ CASES
         self.commit("Implementation")
         close = ("close", "example", "--approved-revision", revision, "--input", str(source))
         self.assertIn("final approval is not for the current candidate", self.problems(*close, "--check"))
+        # The board flag only replaces session approval with the board's explicit inputs.
+        implicit = self.run_cli("close", "example", "--apply", "--board-approved")
+        self.assertIsNone(implicit["closed"])
+        self.assertFalse(implicit["checks"]["final_approval_current"])
         checked = self.run_cli(*close, "--check", "--board-approved")
         self.assertEqual(checked["pending"], ["functional:EX-VAL-01", "manual:EX-001-deploy"])
+        self.assertIsNone(checked["checks"]["final_approval_current"])
         applied = self.run_cli(*close, "--apply", "--board-approved")
         self.assertEqual((applied["specs"], applied["pending"]), (["docs/specs/example.md"], True))
         pending = (self.root / "docs/PENDING.md").read_text(encoding="utf-8")

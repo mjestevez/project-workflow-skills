@@ -171,7 +171,7 @@ python3 /ruta/al/workflow.py --root /ruta/al/proyecto check-index --folders
 python3 /ruta/al/workflow.py --root /ruta/al/proyecto check-delta --next-id EXP
 ```
 
-El cierre usa la revisión devuelta por `check-delta`, el registro de aceptación del validador y la aprobación visual cuando corresponde. El orquestador gestiona Git en sesión y Workflow Board lo hace en el tablero. [Procedimiento de cierre](plugins/project-workflow/skills/feature-flow/references/closing.md)
+En sesión, tras la aprobación final, `close <id> --check` lee `validation.md` y obtiene la revisión aceptada de la evidencia del validador. El resultado distingue el diseño, la revisión original, la aceptación vigente y la revisión actual del delta y sus especificaciones. Si falta evidencia, `accepted_delta` queda en `null`. Con `ready` y `ok` en `true`, el orquestador ejecuta `close <id> --apply`. El comando comprueba de nuevo el candidato antes de archivar. Workflow Board conserva su propio mecanismo de aprobación y sus argumentos explícitos. [Procedimiento de cierre](plugins/project-workflow/skills/feature-flow/references/closing.md)
 
 El parser usa los encabezados estructurales en inglés de las plantillas, como `Delta`, `Added`, `Requirements` y `History`. La prosa conserva el idioma del proyecto. Si un repositorio existente tradujo esos encabezados, normalízalos antes de automatizar el cierre.
 

@@ -108,7 +108,7 @@ Do not redo a subagent's work unless it clearly failed or the user asks.
 
 ## Closing After Approval
 
-On the board return `wait: close` after implementation approval. The board applies and recovers the close and owns all delivery. In session use [closing.md](references/closing.md) with the validator's accepted revision and any required visual approval. The CLI prepares the changes, archives the feature and handles recovery. The orchestrator checks the closure artifacts and owns Git delivery.
+On the board return `wait: close` after implementation approval. The board applies and recovers the close and owns all delivery. In session follow [closing.md](references/closing.md). After final approval run `close <id> --check` without copying digests or reports. Only run `close <id> --apply` when `ready` and `ok` are true. The CLI prepares the changes, archives the feature and handles recovery. The orchestrator checks the closure artifacts and owns Git delivery.
 
 ## Final User Handoff
 
