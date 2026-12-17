@@ -40,3 +40,30 @@ Rules:
 - The array order is the preferred plan order: when several features are ready, take the first. No priority fields.
 - `path` is `docs/features/<id>` while open and `docs/features/archive/<id>` once `done`.
 - Closed features stay in the list: it is also the index of the product's history.
+
+## Related features
+
+An initiative uses one stable slug across at least two entries. Each declares `writes`, a nonempty array of exact repository-relative file paths using forward slashes. Include likely shared code, documentation and tests. Omit automatically managed feature records. Paths must be unique ignoring case, without wildcards, absolute roots or dot segments. Standalone entries may also declare writes.
+
+For example, the first entry could add these fields to the normal draft for `salud`.
+
+```json
+{"initiative":"registrar","writes":["web/Selector.tsx","DESIGN.md"]}
+```
+
+Exactly one member carries `initiative_plan` and directly depends on every other member. Preserve external prerequisites. For a two-member example, add these fields to `comida`.
+
+```json
+{
+  "initiative": "registrar",
+  "writes": ["web/Comida.tsx", "DESIGN.md"],
+  "depends_on": ["salud"],
+  "initiative_plan": {
+    "goal": "Registrar salud y comida desde el mismo selector",
+    "shared": ["Salud crea el selector y Comida reutiliza sus estados de carga y error"],
+    "checks": {"REG-ALL": "Ambas opciones guardan un registro y vuelven al mismo selector"}
+  }
+}
+```
+
+Each check maps a unique scenario ID to its exact expected result. The final member supplies the automated verification. Keep the plan and all memberships in the index through archival.

@@ -104,3 +104,7 @@ At `close --finish`, commit the closed entry and its artifacts. Preserve unrelat
 `stage-plan` lists the untracked files that belong to the feature (its folder, files in folders the repository already has, paths that `plan.md` or `progress.md` names) and the untracked folders and top-level files nothing in the feature accounts for, which stay out of the commit.
 
 See [suite evidence](coverage.md) for validator coverage rows.
+
+## Initiative coordination
+
+With declared writes, `check-index` adds `initiatives`, `overlaps` among open entries and advisory `batches` for the whole index, assuming successful completion of each wave. These estimates include external dependencies and do not enqueue work or account for capacity and pauses. `select` returns the selected member's `coordination`. Roles receive the plan and progress in `context`. The final member's full `verify-handoff` checks prerequisites and requires automated scenarios matching the shared checks. `check-evidence` reports `initiative`, `joint_checks` and any problems with current evidence or independent acceptance. Changes to the plan or integrated tree require a new verification.

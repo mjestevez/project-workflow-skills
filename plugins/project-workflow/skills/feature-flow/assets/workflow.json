@@ -36,6 +36,7 @@
     "ready": "Lista para empezar. El planner preparará el delta, el prototipista un prototipo si tiene cambios visibles y, después, el planner el plan."
   },
   "items": {
+    "coordination": true,
     "index": "docs/features/feature_list.json",
     "folder": "docs/features/{id}",
     "fields": {

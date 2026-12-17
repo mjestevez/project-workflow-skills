@@ -59,6 +59,10 @@ Run the installed [workflow.py](../feature-flow/scripts/workflow.py) from the ta
 - If another feature is already `in_progress` in this checkout, stop and report it: at most one feature is in progress per checkout. On the feature board each feature has its own worktree and branch, so features in other worktrees never block this one.
 - If the plan looks stale (the code it describes changed significantly), say so and recommend refreshing it with `feature-delta` before implementing.
 
+## Related features
+
+Follow the shared decisions and declared writes in context. Reuse integrated components. Report newly discovered shared files to the orchestrator before changing them so concurrent work can be coordinated. Leave index coordination fields to the proposal owner.
+
 ## Workflow
 
 ### 1. Confirm The Contract

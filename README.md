@@ -1,10 +1,12 @@
 # Project Workflow Skills
 
-**Project Workflow 1.2.0** reúne doce skills para Codex, Claude Code y OpenCode para descubrir un producto, preparar el repositorio y entregar features verificadas. Cada feature se especifica como un delta sobre las specs funcionales. Las specs se actualizan al cerrar la feature, cuando el comportamiento ya se ha implementado y validado. Consulta la versión del plugin en [el manifiesto](plugins/project-workflow/plugin.json).
+**Project Workflow 1.3.0** reúne doce skills para Codex, Claude Code y OpenCode para descubrir un producto, preparar el repositorio y entregar features verificadas. Cada feature se especifica como un delta sobre las specs funcionales. Las specs se actualizan al cerrar la feature, cuando el comportamiento ya se ha implementado y validado. Consulta la versión del plugin en [el manifiesto](plugins/project-workflow/plugin.json).
 
 El tablero web opcional [Workflow Board](https://github.com/mjestevez/project-workflow-board) se instala desde su propio marketplace. En modo servidor, el operador te guía para completar el brief, preparar el repositorio o migrarlo antes de abrir el tablero.
 
-Desde 1.1.0, `workflow-migrate` solo registra la versión 1.2.0. Los prototipos, volcados y aprobaciones existentes siguen siendo válidos.
+Para coordinar funcionalidades que comparten un recorrido, pide a `feature-propose` una **iniciativa**. Por ejemplo, «Planifica crecimiento, actividad, medicación, salud y comida como una iniciativa de Registrar. Acordemos un selector común y comprobemos las cinco opciones juntas». El [índice](plugins/project-workflow/skills/feature-propose/references/feature-templates.md#related-features) conserva el acuerdo. `check-index` muestra los archivos compartidos y propone tandas de ejecución. La última funcionalidad comprueba el recorrido completo una vez integradas las demás.
+
+Desde 1.1.0, `workflow-migrate` solo registra la versión 1.3.0. Los prototipos, volcados y aprobaciones existentes siguen siendo válidos.
 
 En 1.1.3, `close --finish` comprueba la entrada cerrada en Git y permite conservar borradores locales de otras features y capturas sin seguimiento. Las especificaciones y el archivo de la feature deben seguir coincidiendo con el cierre aprobado.
 

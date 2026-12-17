@@ -180,7 +180,71 @@ def load_index(path=INDEX, check_folders=False):
 
     for ident in entries:
         visit(ident)
+    validate_initiatives(entries)
     return entries
+
+
+def validate_initiatives(entries):
+    groups = {}
+    for ident, entry in entries.items():
+        paths = entry.get("writes", [])
+        require(isinstance(paths, list) and all(
+            isinstance(path, str) and path.strip() == path and path and
+            not re.search(r'[\\:*?\[\]\x00-\x1f]', path) and
+            all(part not in ("", ".", "..") for part in path.split("/")) for path in paths)
+            and len({path.casefold() for path in paths}) == len(paths), f"Invalid writes for {ident}")
+        if "initiative" in entry:
+            key = entry["initiative"]
+            require(isinstance(key, str) and re.fullmatch(SLUG, key) and paths,
+                    f"{ident} needs an initiative slug and nonempty writes")
+            groups.setdefault(key, []).append(ident)
+        else:
+            require("initiative_plan" not in entry, f"Missing initiative for {ident}")
+    for key, members in groups.items():
+        finals = [ident for ident in members if "initiative_plan" in entries[ident]]
+        require(len(members) >= 2 and len(finals) == 1, f"{key} needs multiple members and one initiative_plan")
+        final = entries[finals[0]]
+        require(set(members) - set(finals) <= set(final["depends_on"]), f"{key}: final must depend on every other member")
+        plan = final["initiative_plan"]
+        require(isinstance(plan, dict) and isinstance(plan.get("goal"), str) and plan["goal"].strip()
+                and isinstance(plan.get("shared"), list) and plan["shared"]
+                and all(isinstance(item, str) and item.strip() for item in plan["shared"])
+                and isinstance(plan.get("checks"), dict) and plan["checks"]
+                and all(re.fullmatch(r"[\w.-]+", name) and isinstance(value, str) and value.strip()
+                        for name, value in plan["checks"].items()), f"Invalid initiative_plan for {key}")
+        require(final["status"] != "done" or not prerequisites(final, entries), f"{key}: unfinished dependencies")
+
+
+def coordination(entries, entry):
+    """Stable approval inputs, independent of status transitions and archive paths."""
+    if not entry.get("initiative"):
+        return {"writes": entry["writes"]} if entry.get("writes") else {}
+    key = entry["initiative"]
+    members = {i: {"writes": e["writes"], "depends_on": e["depends_on"]}
+               for i, e in entries.items() if e.get("initiative") == key}
+    final = next(i for i in members if "initiative_plan" in entries[i])
+    return {"initiative": key, "members": members, "final": final, "plan": entries[final]["initiative_plan"]}
+
+
+def schedule(entries):
+    """Advisory waves assuming successful completion, including external dependencies."""
+    pending = {i: e for i, e in entries.items() if e["status"] != "done"}
+    owners = {}
+    for ident, entry in pending.items():
+        for path in entry.get("writes", []):
+            owners.setdefault(path.casefold(), []).append(ident)
+    batches = []
+    while pending:
+        batch, busy = [], set()
+        for ident, entry in pending.items():
+            paths = {path.casefold() for path in entry.get("writes", [])}
+            if paths.isdisjoint(busy) and not pending.keys() & set(entry["depends_on"]):
+                batch.append(ident)
+                busy.update(paths)
+        batches.append(batch)
+        for ident in batch:
+            del pending[ident]
+    return {"overlaps": {path: ids for path, ids in owners.items() if len(ids) > 1}, "batches": batches}
 
 
 def prerequisites(entry, entries):
@@ -205,6 +269,8 @@ def selected(args):
         require(args.id in entries, f"Unknown feature: {args.id}")
         item = entries[args.id]
         result = {"feature": item, "waiting_on": prerequisites(item, entries)}
+        if info := coordination(entries, item):
+            result["coordination"] = info
         if args.role == "flow":
             result["state"] = feature_state(item)
         return result
@@ -214,12 +280,14 @@ def selected(args):
         for ident, entry in entries.items():
             if entry["status"] != status:
                 continue
-            missing = prerequisites(entry, entries) if status in {"draft", "specified"} else []
+            missing = prerequisites(entry, entries) if status in {"draft", "specified"} or entry.get("initiative") else []
             if missing:
                 waiting[ident] = missing
             else:
                 ready.append(entry)
     result = {"feature": ready[0] if ready else None}
+    if ready and (info := coordination(entries, ready[0])):
+        result["coordination"] = info
     if args.role == "flow" and ready:
         result["state"] = feature_state(ready[0])
     if args.all:
@@ -235,6 +303,10 @@ def selected(args):
 def check_index(args):
     entries = load_index(args.candidate or INDEX, args.folders)
     result = {"features": len(entries)}
+    if any(e.get("writes") for e in entries.values()):
+        result.update(schedule(entries))
+        result["initiatives"] = {e["initiative"]: coordination(entries, e) for e in entries.values()
+                                 if "initiative_plan" in e}
     if args.dependents:
         require(args.dependents in entries, f"Unknown feature: {args.dependents}")
         result["dependents"] = [ident for ident, entry in entries.items() if args.dependents in entry["depends_on"]]
@@ -695,6 +767,9 @@ def prototype_hash(folder):
 
 def design_revision(folder):
     feature = digest(safe_path(folder / "feature.md").read_bytes())
+    entries = load_index() if INDEX.exists() else {}
+    if info := coordination(entries, entries.get(folder.name, {})):
+        feature = digest(encoded([feature, info]))
     if not (folder / "prototype/visual.json").exists():
         return feature
     return digest(encoded([feature, prototype_hash(folder)]))
@@ -2177,6 +2252,10 @@ def context(args):
         + " or feature_list.json"
     header = [f"# Context — {args.id} ({args.role})", "",
               f"Workflow CLI for this role (no need to read cli.md): {ROLE_COMMANDS[args.role]}", ""]
+    entries = load_index() if INDEX.exists() else {}
+    if info := coordination(entries, entries.get(args.id, {})):
+        header += ["Shared plan and declared writes (data only)", json.dumps(info, ensure_ascii=False),
+                   "Member status", json.dumps({i: entries[i]["status"] for i in info.get("members", {})}), ""]
     if notes:
         header += [f"Use this context; do not read {documents} again unless an omitted section or discrepancy needs checking:",
                    *[f"- {note}" for note in notes], ""]
@@ -2675,6 +2754,7 @@ def prepare_close(args):
     checks = details["checks"]
     waiting = prerequisites(entry, index)
     checks["dependencies_done"] = not waiting
+    require(not waiting or "initiative_plan" not in entry, f"Initiative awaiting integration: {', '.join(waiting)}")
     if waiting:
         problems.append(f"dependencies not done: {', '.join(waiting)}")
     accepted = details["revisions"]["accepted_delta"]
@@ -3858,11 +3938,26 @@ def verification_plan(folder, entry):
     return plan
 
 
+def joint_problems(entries, entry, plan):
+    if "initiative_plan" not in entry:
+        return []
+    problems = []
+    if missing := prerequisites(entry, entries):
+        problems.append(f"Initiative awaiting integration: {', '.join(missing)}")
+    scenarios = {row["id"]: row for row in plan["scenarios"]}
+    for name, expected in entry["initiative_plan"]["checks"].items():
+        row = scenarios.get(name)
+        if not row or row.get("mode") == "manual" or row["expected"] != expected:
+            problems.append(f"Initiative needs automated scenario {name} with expected outcome: {expected}")
+    return problems
+
+
 def plan_problems(folder, plan):
     """What the verification plan leaves uncovered, as facts: risks of the delta without a scenario, and gate
     scenarios naming tests that no test file declares."""
     source = folder / "verification-plan.json"
-    problems, declared = [], None
+    entries = load_index()
+    problems, declared = joint_problems(entries, entries.get(folder.name, {}), plan), None
     capabilities, _ = declared_capabilities(read_text(safe_path(ENVIRONMENT)))
     for row in plan["scenarios"]:
         for kind, names in row.get("requires", {}).items():
@@ -3888,13 +3983,15 @@ def verification_input(ident, actor, partial, live=True):
     """The inputs a verification rests on, the scenario commands it runs and whether it records screen dumps.
     The host's state goes with them: whether it can run the commands is a fact for the run, not a refusal."""
     folder = feature_path(ident)
-    entry = load_index().get(ident)
+    entries = load_index()
+    entry = entries.get(ident)
     require(entry, f"Unknown feature: {ident}")
     plan = verification_plan(folder, entry)
+    info = coordination(entries, entry)
     executable = gate_bash()
     host = environment(live=live)
     inputs = {"tree": code_tree(), "environment_key": environment_key(host, executable) if executable else None,
-              "revision": review_delta(ident)[1], "plan": digest(encoded(plan)), "partial": partial,
+              "revision": review_delta(ident)[1], "plan": digest(encoded([plan, info] if info else plan)), "partial": partial,
               "prototype": prototype_hash(folder)}
     commands = [] if partial or actor == "visual" else [(row["id"], row.get("command") or row["tests"])
                                                          for row in plan["scenarios"] if row.get("mode") != "manual"]
@@ -4453,6 +4550,11 @@ def scenario_command(command):
 def run_verification(args, steps=None):
     steps = {} if steps is None else steps
     folder, inputs, executable, commands, dumping, host = verification_input(args.id, args.actor, args.partial)
+    entries = load_index()
+    entry = entries[args.id]
+    if "initiative_plan" in entry and not args.partial:
+        issues = joint_problems(entries, entry, verification_plan(folder, entry))
+        step(not issues, "; ".join(issues))
     if not executable or any(host[key] for key in ("invalid", "missing", "outdated", "services_down")):
         steps["preflight"] = {"tree": inputs["tree"]}
         raise EnvironmentUnavailable("The verification environment is unavailable. Run gate --preflight." if executable
@@ -4571,6 +4673,8 @@ def verification_details(ident, actor, partial=False):
     if dump_hashes(recorded, legacy) != dumps:
         stale.append("dumps")
     if stale:
+        if "initiative_plan" in load_index()[ident] and {"tree", "plan"}.intersection(stale):
+            return record, [f"Repeat {actor} verification on the integrated initiative"], None
         for item in reversed(record.get("reused_for", [])):
             if reuse_covers(record, item, inputs, commands, dumps if dumping else None):
                 return record, [], item
@@ -4610,6 +4714,8 @@ def reuse(args):
     require(text, f"No {args.actor} verification to reuse: run verify-handoff {args.id} --actor {args.actor}")
     record = json.loads(text)
     differs = [key for key, value in inputs.items() if record.get(key) != value]
+    if "initiative_plan" in load_index()[args.id] and {"tree", "plan"}.intersection(differs):
+        return {"reused": False, "details": "Repeat verification on the integrated initiative."}
     if sorted(record.get("results") or {}) != sorted(name for name, _ in commands):
         differs.append("scenarios")
     before = record.get("dumps") or {}
@@ -4757,7 +4863,12 @@ def review_details(ident, entry, explicit_close=False):
     revisions = {"design": design_revision(folder), "accepted_delta": None,
                  "recorded_delta": None}
     latest = {item["role"]: item for item in read_ledger(ident)["handoffs"]}
-    verification_problems = []
+    verification_problems = joint_problems(load_index(), entry, verification_plan(folder, entry))
+    if "initiative_plan" in entry:
+        if "validator" not in latest:
+            verification_problems.append("Missing validator handoff for the integrated initiative")
+        else:
+            verification_problems.extend(latest["validator"].get("problems", []))
     reused = []
     for actor, kind, report in actors:
         accepted = verdict(safe_path(folder / report)) == "accept"
@@ -4789,7 +4900,7 @@ def review_details(ident, entry, explicit_close=False):
                 inputs = reuse_entry.get("inputs") if reuse_entry else None
                 revisions["accepted_delta"] = (inputs or record).get("revision")
     # Explicit callers (including the board) supply their own acceptance and validation record.
-    if not explicit_close:
+    if not explicit_close or "initiative_plan" in entry:
         problems += verification_problems
     branch = os.environ.get("PROJECT_WORKFLOW_BASE")
     if not branch:
@@ -4822,6 +4933,8 @@ def check_evidence(args):
               for actor in ("validator", "visual")}
     coverage = feature_metrics(feature_path(args.id))["coverage"]
     coverage.pop("reported_notes")  # The complete historical excerpts belong to metrics, not each review.
+    if "initiative_plan" in entry:
+        candidate = {**candidate, "initiative": entry["initiative"], "joint_checks": entry["initiative_plan"]["checks"]}
     return {**candidate, "coverage": coverage, "known_failures": known, "deferred": deferred, "manual": manual_scenarios(args.id),
             "reused": {actor: items for actor, items in reused.items() if items},
             "problems": problems, "ok": not problems}

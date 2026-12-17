@@ -818,7 +818,7 @@ class WorkflowTest(unittest.TestCase):
         (self.root / ".project-workflow.json").write_text('{"version":"1.1.0"}', encoding="utf-8")
         self.commit("Existing visual project")
         result = self.run_cli("migrate", "--apply")
-        self.assertEqual(result["pending"], ["1.1.1", "1.1.2", "1.1.3", "1.2.0"])
+        self.assertEqual(result["pending"], ["1.1.1", "1.1.2", "1.1.3", "1.2.0", "1.3.0"])
         self.assertEqual(result["applied"], [])
         self.assertNotIn("archive", result)
         self.run_cli("migrate", "--record")
@@ -1644,6 +1644,67 @@ CASES
         result = self.run_cli(*verify)
         self.assertEqual(result["results"], {"EX-001-run": 0, "EX-001-gate": 0})
         self.assertTrue(self.run_cli(*verify)["gates"]["standard"]["cached"])
+
+    def test_registrar_schedule_and_shared_plan(self):
+        names = ["crecimiento", "actividad", "medicacion", "salud", "comida"]
+        items = [dict(self.index()[0], id=i, initiative="registrar", path=f"docs/features/{i}",
+                      writes=[i + ".ts"]) for i in names]
+        for item in items[:2]:
+            item["writes"].append("web/e2e/screen-dump.ts")
+        items[-1].update(depends_on=names[:-1], initiative_plan=dict(
+            goal="Registrar", shared=["Selector común"], checks={"REG-ALL": "Cinco opciones"}))
+        self.index(items)
+        report = self.run_cli("check-index")
+        self.assertEqual(report["overlaps"], {"web/e2e/screen-dump.ts": names[:2]})
+        self.assertEqual(report["batches"], [[names[0], *names[2:4]], [names[1]], [names[-1]]])
+        self.assertEqual(report["initiatives"]["registrar"]["final"], "comida")
+        selected = self.run_cli("select", "flow", "comida")
+        self.assertEqual(selected["waiting_on"], names[:-1])
+        self.assertEqual(selected["coordination"], report["initiatives"]["registrar"])
+        for field, value in (("writes", ["../unsafe"]), ("initiative_plan", {}), ("depends_on", [])):
+            self.index([*items[:-1], dict(items[-1], **{field: value})])
+            self.run_cli("check-index", fails=True)
+
+    def test_joint_validation_needs_current_automated_evidence(self):
+        self.handoff_ready()
+        final = dict(self.index()[0], initiative="registrar", writes=["main.ts"], depends_on=["salud"],
+                     initiative_plan=dict(goal="Registrar", shared=["Selector"], checks={"EX-001-run": "exit 0"}))
+        member = dict(final, id="salud", path="docs/features/salud", status="draft", depends_on=[])
+        del member["initiative_plan"]
+        self.index([member, final])
+        verify = ("verify-handoff", "example", "--actor", "validator")
+        self.assertFalse(self.run_cli(*verify)["passed"])
+        member.update(status="done", path="docs/features/archive/salud")
+        self.index([member, final])
+        scenario_file = self.folder / "verification-plan.json"
+        scenario = json.loads(scenario_file.read_bytes())["scenarios"][0]
+        for extra in ({"mode": "manual"}, {"command": "exit 1"}):
+            scenario_file.write_text(json.dumps({"scenarios": [{**scenario, **extra}]}))
+            self.assertFalse(self.run_cli(*verify)["passed"])
+        selector = self.root / "main.ts"
+        selector.write_text("salud comida")
+        scenario["command"] = 'test "$(cat main.ts)" = "salud comida"'
+        scenario_file.write_text(json.dumps({"scenarios": [scenario]}))
+        self.accept_for_close()
+        self.assertTrue(self.run_cli("check-evidence", "example")["ok"])
+        selector.write_text("comida")
+        self.assertFalse(self.run_cli("reuse", "example", "--actor", "validator", "--reason", "new tree")["reused"])
+        self.assertFalse(self.run_cli(*verify)["passed"])
+        selector.write_text("salud comida")
+        self.assertTrue(self.run_cli(*verify)["passed"])
+        revision = self.run_cli("revision", "example")["revision"]
+        final["initiative_plan"]["checks"]["EX-001-run"] = "changed"
+        self.index([member, final])
+        self.assertNotEqual(self.run_cli("revision", "example")["revision"], revision)
+        self.assertFalse(self.run_cli("reuse", "example", "--actor", "validator", "--reason", "changed plan")["reused"])
+        self.assertFalse(self.run_cli("check-evidence", "example")["ok"])
+        self.assertFalse(self.run_cli(*verify)["passed"])
+        final["initiative_plan"]["checks"]["EX-001-run"] = "exit 0"
+        self.index([member, final])
+        self.accept_for_close()
+        self.run_cli("close", "example", "--apply")
+        self.assertEqual(self.run_cli("check-index")["batches"], [])
+        self.assertEqual(self.index()[-1]["status"], "done")
 
     def handoff_ready(self):
         """A non-visual implemented feature with one passing scenario; returns the verify-handoff call."""

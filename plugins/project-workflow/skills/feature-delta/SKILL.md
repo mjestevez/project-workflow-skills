@@ -69,6 +69,10 @@ All paths are relative to the repository root.
 
 If `docs/features/feature_list.json` is missing, stop and tell the user to run `harness-starter` first. If a spec in the feature's `areas` has status `baseline in progress`, warn that the delta may miss existing behavior and suggest finishing that area with `spec-baseline` first.
 
+## Related features
+
+Read `coordination` from selection. Apply the shared decisions to the delta and prototype brief. Reconcile planned files with declared writes and report any new overlap before implementation. On the final member include every shared check in the acceptance criteria and verification plan with its exact ID and expected text. Use a command or gate tests exercising the integrated journey.
+
 ## Workflow
 
 The work has two parts: the delta (steps 1 to 4b) and the plan (steps 5 to 8). Do both in order when the user runs this skill directly. When the task asks for only one part, as `feature-flow` and the feature board do, do that part and stop:

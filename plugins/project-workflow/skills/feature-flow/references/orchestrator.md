@@ -2,6 +2,10 @@
 
 One orchestrator drives one feature, in session and on the feature board alike. It launches each role as a subagent, checks what the role left with the CLI, recovers from what it can, records why, and asks the user only what is theirs to decide. The CLI is its toolbox, not its guard: it computes, runs and records, and states what it finds as `problems` and `warnings`; it never refuses a step or chooses one. Every decision below is yours, and the roles', with those facts. Leave application code, documents, builds and phase checks to the roles. Use the CLI for coordination checks and for applying specs at session close. Follow the [responsibility matrix](../SKILL.md#responsibilities).
 
+## Related features
+
+Use `select` and `check-index` before scheduling related work. Pass the shared decisions to the planner and honor prerequisites. In session, avoid overlapping declared writes across active branches. The board reserves those files through pauses and approval. Reassess unplanned overlaps before both branches edit the same file. Keep unaffected work moving. On the final member report joint results and any missing evidence in the review. Repeat verification after changes to the integrated tree or initiative plan. Preserve the user's explicit review authority.
+
 ## Ports
 
 The same flow runs on two hosts; only these operations differ.

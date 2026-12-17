@@ -48,6 +48,10 @@ For a visual feature (`visual: true`), what is seen on screen belongs to `featur
 
 If `feature.md` has no delta or acceptance criteria, stop with `block`: validation needs a contract.
 
+## Related features
+
+For the final initiative member, inspect each joint scenario for coverage of the integrated journey. Verify the actual behavior across members, including transitions and shared states. Run verification on the integrated tree, record each result by ID and report gaps or inconsistent behavior for repair. Individual acceptances alone cannot establish the joint result.
+
 ## Workflow
 
 ### 1. Standard gate

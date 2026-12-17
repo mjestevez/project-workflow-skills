@@ -90,6 +90,12 @@ Recommend a split when:
 
 Each part must be a feature on its own, with dependencies between parts when one needs another. Technical bootstrap is a feature only when the repo has no runnable app yet; split it if broad.
 
+### Related features
+
+When several drafts share a user journey, identify the shared entry point, components, data rules and cross-feature risks before confirming the slices. Offer one initiative using [the index format](references/feature-templates.md#related-features). Keep unrelated outcomes independent. Assign each common decision to an owner, make consumers depend on the foundation where needed and choose one existing slice to finish with automated checks of the whole journey. Include shared decisions and the final checks in the affected scopes. Inspect actual source, test helpers, screen dumps, design and environment files for likely writes. Avoid adding dependencies solely for file contention.
+
+Show the proposed members, owners, dependencies, shared files, execution batches and joint expectations together. Validate the full candidate with `check-index --candidate` before confirmation. In a read-only board interview return the drafts for the board to check. Register the confirmed group together.
+
 ### 4. Propose And Confirm
 
 Present a table, in the proposed list order:
