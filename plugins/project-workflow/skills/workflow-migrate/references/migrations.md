@@ -10,6 +10,14 @@ Fields:
 - `Steps`: what the agent adapts, at project level (main checkout) and per open feature (in the worktree that holds it).
 - `Ask`: what needs the user, or `none`. A step that would change a feature's delta, acceptance criteria or approved prototype always goes back to the planner instead.
 
+## 1.2.0
+
+- Released: 2026-12-17
+- Changes: New prototypes declare approval scope and shared references. Existing prototypes and approvals keep their previous meaning. Reopen the board after updating both plugins.
+- Automatic: none
+- Steps: none
+- Ask: none
+
 ## 1.1.3
 
 - Released: 2026-12-17

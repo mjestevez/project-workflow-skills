@@ -54,6 +54,8 @@ Run `verify-handoff <id> --actor visual` once, in the foreground (do not start a
 
 Render selected frames of the approved local HTML in isolation, offline. Compare matching synthetic data, viewport, theme, text scale and content region, excluding unrelated chrome. Keep renders temporary. Budget eight images total per round, each once, including references. Start with up to three pairs covering distinct compositions, primary actions and meaningful state changes. Reserve remaining views for stress contrast or a suspect difference. Use measurements and notes for the rest. Never load a gallery, previous captures or the whole HTML into context.
 
+For prototypes with `visual.json`, inspect a default-size triple (original project screen, approved frame and implementation) for each reference. Sample at least two distinct screens when present. Reuse a shared reference once within the eight-image budget. Include the highest-risk secondary step or error where possible. Check equivalent controls, focus, errors and actions across screens and shared components at narrow widths. In wireframe mode judge styling against the kit or reference, never placeholder styling. In visual mode compare against the approved finish. On recheck carry forward only unchanged observations with current evidence.
+
 ### 3. Check
 
 Check all states from dumps and use the sample for image judgments:
@@ -91,6 +93,8 @@ This section is the only rule for what you hand off; the workflow CLI checks it 
 
 1. Use the supplied `handoff brief` for this feature, role and candidate. Run `handoff brief <id> --role visual` only if absent, uncertain or outdated (including a changed findings ledger). Independently check the evidence.
 2. The verification is the `verify-handoff <id> --actor visual` you ran after this round's dump (Measure): do not run it again unless the dumps changed since.
+For a prototype with `visual.json`, include `samples` in the acceptance JSON, one `{"id":"screen/state","evidence":"observed result against source and approved frame"}` per sampled default capture. Cover every reference. When multiple screens exist include `consistency`, a written comparison of shared patterns and differences across the sampled screens. Report missing evidence or conflicting patterns before accepting.
+
 3. Run `handoff submit <id> --role visual --outcome <accept|polish|block> --input <file>` with JSON: on `accept`, `verified` with one `{id, evidence}` for every open finding of the brief; on `polish`, `findings` with one `{id, evidence}` per blocking finding; on `block`, `blocker {impediment, owner, resume_when}`; on `accept` and `polish`, `report` with the record described in `details` above.
 4. It records the handoff and prints its `problems` (an open finding without a `verified` entry stays open, stale evidence). Fix what is yours and submit again in the same turn; explain in the report any problem you leave on purpose.
 5. Return its `handoff_id` in the result. `submit` writes `visual-review.md` from the data.

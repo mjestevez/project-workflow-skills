@@ -613,16 +613,11 @@
       "avatar": "designer",
       "node": "prototipo",
       "deny_read": [
-        "*.png",
-        "*.jpg",
-        "*.jpeg",
-        "*.webp",
-        "*.gif",
-        "*.heic"
+        "*/feature_list.json"
       ],
       "max_read_lines": 250,
       "profile": "visual",
-      "report": "outcome: done or blocked. summary: Spanish Markdown in a `### Prototipo` section: screens, states and sizes shown, design decisions and what is approximate. subject: empty. details: the question when blocked, otherwise empty."
+      "report": "outcome: done or blocked. summary: Spanish Markdown in a `### Prototipo` section: approval mode, project references, screens, states and sizes shown, design decisions and what is approximate. subject: empty. details: the question when blocked, otherwise empty."
     }
   },
   "review": [

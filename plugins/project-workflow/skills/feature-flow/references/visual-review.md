@@ -2,13 +2,32 @@
 
 A feature is visual when its index entry has `visual: true`, agreed in `feature-propose`. A visual feature gets a prototype before implementation and a visual validation after it.
 
+## Approval modes and project references
+
+For every new prototype write `prototype/visual.json` beside the HTML. Use these modes:
+
+- `project` by default in an existing app. The user approves structure and finish against actual project screens, with the named kit variants, colors, type, icons, spacing and interaction states. Capture one or two relevant existing screens at the default viewport with synthetic data or reuse current project captures. Use approved project tooling only. Record the screen, state, theme, viewport and revision in `source`. Keep PNGs under `prototype/assets/`. Never use private data or a render of the prototype as a reference.
+- `visual` for a new design or when a real reference is unavailable. The rendered prototype sets structure and finish. Explain a missing reference before approval. A specifically required reference cannot be silently dropped.
+- `wireframe` only for an explicitly structural review. Approval covers flow, hierarchy and copy. Derive finish from the kit and named project references. Do not copy placeholder colors or claim approval of appearance.
+
+Example for a family of registration forms:
+
+```json
+{"mode":"project","references":[
+  {"source":"Pañal · inicio · claro · 390 × 844 · e32d95e","image":"assets/diaper.png",
+   "frames":["actividad/inicio","salud/selector"],"criteria":"Selector de categoría, título y acción principal"}
+]}
+```
+
+Each frame belongs to exactly one reference in project mode. Other modes can omit references. Use stable PNG names with letters, digits, underscores or hyphens. Explain the scope in the HTML notes and approval message. Keep the existing prototype and approval intact for legacy work without this file. Changes to the mode, HTML or references require a new design review.
+
 ## Before implementation: prototype with the proposal
 
 The planner (`feature-delta`) writes the delta and client summary first. The prototyper (`feature-prototyper`) then builds an interactive HTML prototype of only the screens and states the feature adds or changes, with the app's own assets, in `docs/features/<id>/prototype/` (`prototype.html` with a frame per screen and state, a `data-id` on every fixed element and its notes on what is fixed and what is indicative; no images besides its `assets/`), from the agreed scope and that delta, and the planner writes the plan last, pointing to the prototype. Run `check-visual <id> --stage design` before asking.
 
 - Present the client summary, the plan's decisions and the prototype together: the prototype as its page for the user to open and move through (the board's Prototipo tab, or the file path to open in a browser), never as rendered images, with its notes on what is approximate. Offer “Confirmar y continuar” and “Revisar cambios”, with free-text feedback, following [confirmation.md](../../feature-delta/references/confirmation.md).
 - Send feedback through the same order, planner (delta), prototyper and planner (plan), each updating only what the feedback changes; present everything again when all three are back.
-- Record the pending review before asking and the approved revision afterwards in `progress.md`. Approval covers composition and visual intent. Preserve essential decisions and allowed adaptations in the plan after close.
+- Record the pending review before asking and the approved revision afterwards in `progress.md`. Approval follows the declared mode. Include the reference paths and what remains indicative. Preserve essential decisions and allowed adaptations in the plan after close.
 
 ## After implementation: two validators
 

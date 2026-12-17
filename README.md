@@ -1,10 +1,10 @@
 # Project Workflow Skills
 
-**Project Workflow 1.1.3** reúne doce skills para Codex, Claude Code y OpenCode para descubrir un producto, preparar el repositorio y entregar features verificadas. Cada feature se especifica como un delta sobre las specs funcionales. Las specs se actualizan al cerrar la feature, cuando el comportamiento ya se ha implementado y validado. Consulta la versión del plugin en [el manifiesto](plugins/project-workflow/plugin.json).
+**Project Workflow 1.2.0** reúne doce skills para Codex, Claude Code y OpenCode para descubrir un producto, preparar el repositorio y entregar features verificadas. Cada feature se especifica como un delta sobre las specs funcionales. Las specs se actualizan al cerrar la feature, cuando el comportamiento ya se ha implementado y validado. Consulta la versión del plugin en [el manifiesto](plugins/project-workflow/plugin.json).
 
 El tablero web opcional [Workflow Board](https://github.com/mjestevez/project-workflow-board) se instala desde su propio marketplace. En modo servidor, el operador te guía para completar el brief, preparar el repositorio o migrarlo antes de abrir el tablero.
 
-Desde 1.1.0, `workflow-migrate` solo registra la versión 1.1.3. Los prototipos, volcados y aprobaciones existentes siguen siendo válidos.
+Desde 1.1.0, `workflow-migrate` solo registra la versión 1.2.0. Los prototipos, volcados y aprobaciones existentes siguen siendo válidos.
 
 En 1.1.3, `close --finish` comprueba la entrada cerrada en Git y permite conservar borradores locales de otras features y capturas sin seguimiento. Las especificaciones y el archivo de la feature deben seguir coincidiendo con el cierre aprobado.
 
@@ -87,9 +87,17 @@ Para ejecutar `feature-flow` necesitas subagentes habilitados.
 
 ## Fidelidad visual
 
-La aprobación del prototipo incluye la composición, la jerarquía, los grupos, los iconos y las señales de categoría, estado y acción. El plan recoge las decisiones esenciales y las adaptaciones permitidas. Se pueden ajustar tonos y dimensiones al tema, la accesibilidad y el espacio disponible.
+Cada prototipo nuevo declara en [`prototype/visual.json`](plugins/project-workflow/skills/feature-flow/references/visual-review.md#approval-modes-and-project-references) el alcance de la aprobación.
 
-Quien implementa compara hasta dos pares de vistas. La revisión independiente mide todos los estados y usa hasta ocho imágenes por ronda, incluidas las referencias. El informe separa resultados técnicos, fidelidad de la muestra, adaptaciones y límites. Perder una decisión aprobada exige corregirla. El usuario decide el acabado final.
+| Modalidad | Qué se aprueba |
+| --- | --- |
+| Diseño del proyecto (`project`) | Recorrido y acabado basados en pantallas reales del proyecto. Es la opción preferente en aplicaciones existentes. |
+| Prototipo visual (`visual`) | Recorrido y apariencia del diseño presentado. |
+| Esquema (`wireframe`) | Estructura, navegación y textos. El acabado se guía por los componentes del proyecto. |
+
+En modo proyecto se asigna a cada estado una referencia real con datos sintéticos. El cambio del HTML, la modalidad o las referencias invalida la aprobación de diseño. El plan conserva los criterios y las adaptaciones permitidas después de archivar. Los prototipos anteriores siguen siendo válidos.
+
+La revisión independiente mide todos los estados y usa hasta ocho imágenes por ronda. Compara la implementación con el prototipo y las referencias. Si hay varias pantallas, documenta al menos dos y comprueba la coherencia de los controles, las acciones y los errores entre ellas. El informe separa mediciones, observaciones y límites de la muestra. Workflow Board 1.3.0 presenta el prototipo y las capturas en pestañas independientes y permite enlazar una aplicación de prueba por commit.
 
 Para rasgos medibles, el [volcado de pantalla](plugins/project-workflow/skills/feature-flow/references/visual-review.md#screen-dumps) puede comprobar atributos opcionales como `data-fidelity="accent:feeding"`. La regresión de Bebuna usa datos sintéticos. Se ejecuta con `python3 scripts/test-workflow.py WorkflowTest.test_bebuna_reminder_fidelity`.
 

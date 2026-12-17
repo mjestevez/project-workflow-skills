@@ -21,7 +21,7 @@ On the board use its decision and approval mechanisms exclusively. When delegate
 
 Resolve project files from the target repository and references from the installed skill. Resolve ../<skill>/ from the packaged sibling skills. Pass absolute project and skill paths when delegating. Clarify an ambiguous target before writing. In generated project instructions, refer to installed skills by name or resolved path.
 
-After the delta and before the plan, design only the changed screens and states for user approval. The rendered prototype sets the default for composition, hierarchy, grouping, category identity, icons, status signals and action prominence. Preserve intent across sizes and themes.
+After the delta and before the plan, design only the changed screens and states for user approval. Declare the approval mode and follow its scope for composition, hierarchy, grouping, category identity, icons, status signals and action prominence. Preserve intent across sizes and themes.
 
 Use one interactive HTML page. The implementer and visual validator receive its outline and render selected frames locally.
 
@@ -32,7 +32,7 @@ All paths are relative to the repository root.
 - Write only `docs/features/<id>/prototype/`. Do not edit application code, `docs/specs/`, `feature.md`, `plan.md`, `progress.md` or `feature_list.json`.
 - Show the agreed scope; do not add behavior. If the scope leaves a visible decision open that changes what the user approves (which screen, what happens on error), return `blocked` with the question in Spanish.
 - Follow the [visual inventory](../feature-flow/references/visual-inventory.md) in `DESIGN.md`. Name the reused components and variants in the prototype notes. Mark gaps as proposals and explain why existing options fall short. Leave the inventory unchanged. If it is missing or does not cover what the feature needs, say so in the summary and follow the closest existing screens.
-- Do not render, capture or open images of the prototype, and do not run the app: work from the code. Clean up your temporary processes when you finish.
+- Never capture the prototype as a reference. Use existing synthetic captures or the prepared local project capture tooling for the original screens. Keep temporary output outside the checkout. Clean up your temporary processes when you finish.
 
 ## Inputs To Read First
 
@@ -52,7 +52,7 @@ Aim for three screens and do not pass six. A feature that needs more is usually 
 
 ### 2. Reuse What The App Has
 
-Build from what the app has: its real tokens, colors, fonts, components, icons, images and copy, so the prototype looks like the same app and the implementer can reuse what it shows. Read the existing screens' code; do not capture them.
+Build from what the app has: its real tokens, colors, fonts, components, icons, images and copy, so the prototype looks like the same app and the implementer can reuse what it shows. Write `prototype/visual.json` following [approval modes and references](../feature-flow/references/visual-review.md#approval-modes-and-project-references). Prefer project mode. Inspect the chosen original screens and their code. State the mode, sources, approval scope and any missing evidence in the summary and HTML notes.
 
 When the app has no assets for what the feature needs, create the basic ones (an illustration, an icon, a cover) in `prototype/assets/`, sized for the screen, so the implementer can ship or refine them. Say in the notes which ones are final and which are placeholders. Assets are the only image files in `prototype/`.
 
@@ -70,7 +70,7 @@ Write `prototype/prototype.html`: one self-contained page with no external reque
     State essential visual relationships once per composition, by id. For a few invariants measurable by the project's dump command across all sizes and themes, optionally add `data-fidelity="accent:feeding group:joined"` on the fixed element. Use unique space-separated `key:value` pairs (lowercase slugs), never pixels or raw colors. Leave other checks to visual comparison.
   - **Indicative**: what the implementer finishes following `DESIGN.md` and the existing components: exact spacing and sizes, the sizes not drawn, interactions and motion.
 
-Draw it with care: it is small, not rough, and whatever it shows the implementer may take as is.
+For a wireframe label placeholder styling explicitly. For visual and project modes render the intended finish.
 
 Run `check-visual <id> --stage design`, fix its `problems` (no frames or ids, states that differ from the delta's `## Visual states`) and look at its warnings and the inventory it returns.
 

@@ -665,6 +665,57 @@ class WorkflowTest(unittest.TestCase):
         (self.folder / "prototype").mkdir(exist_ok=True)
         (self.folder / "prototype/prototype.html").write_text(PROTOTYPE, encoding="utf-8")
 
+    def test_registrar_visual_contract_and_cross_screen_acceptance(self):
+        self.handoff_ready()
+        self.index([dict(self.index()[0], visual=True)])
+        self.prototype()
+        root = self.folder / "prototype"
+        page = root / "prototype.html"
+        page.write_text(PROTOTYPE.replace('data-state="lleno" data-screen="inicio"', 'data-screen="salud" data-state="lleno"'))
+        contract = root / "visual.json"
+        def design(mode, refs):
+            contract.write_text(json.dumps(dict(mode=mode, references=refs)))
+            return self.run_cli("check-visual", "example", "--stage", "design")
+        for mode in ("wireframe", "visual"):
+            self.assertEqual(design(mode, [])["design"]["mode"], mode)
+        self.assertIn("mode", design("unknown", [])["problems"][0])
+        self.assertIn("Missing project", design("project", [])["problems"][0])
+        ref = dict(source="Pañal", criteria="Selector de categoría y acción principal",
+                   image="../other.png", frames=["inicio/vacio", "salud/lleno"])
+        self.assertIn("assets", design("project", [ref])["problems"][0])
+        ref["image"] = "assets/diaper.png"
+        self.assertIn("Missing", design("project", [ref])["problems"][0])
+        image = root / ref["image"]
+        image.parent.mkdir()
+        image.write_bytes(b"\x89PNG\r\n\x1a\nA")
+        self.assertIn("Duplicate", design("project", [ref, ref])["problems"][0])
+        self.assertEqual(design("project", [ref])["problems"], [])
+        revision = self.run_cli("revision", "example")["revision"]
+        self.run_cli("revision", "example", "--confirm", revision)
+        self.assertTrue(self.run_cli("revision", "example")["confirmed"])
+        shots = self.folder / "screenshots"
+        shots.mkdir()
+        for key in ref["frames"]:
+            screen, state = key.split("/")
+            for size in ("default", "stress"):
+                name = shots / f"{screen}-{size}"
+                ids = ["inicio.titulo"] + (["inicio.lista"] if screen == "salud" else [])
+                dump = dict(screen=screen, state=state, size=size, viewport=dict(width=390, height=844),
+                            elements=[dict(id=k, frame=[16, 60 + i * 60, 358, 48]) for i,k in enumerate(ids)])
+                name.with_suffix(".json").write_text(json.dumps(dump))
+                name.with_suffix(".png").write_bytes(image.read_bytes())
+        self.assertTrue(self.run_cli("verify-handoff", "example", "--actor", "visual")["passed"])
+        samples = [dict(id=key, evidence="Mismo selector que Pañal y acción visible") for key in ref["frames"]]
+        self.assertIn("two distinct", str(self.submit("visual", "accept", dict(samples=samples[:1]))["problems"]))
+        self.assertIn("consistency", str(self.submit("visual", "accept", dict(samples=samples))["problems"]))
+        self.assertIn("consistency", str(self.run_cli("check-evidence", "example")["problems"]))
+        accepted = dict(samples=samples, consistency="Ambas altas mantienen el selector y el foco en el primer error")
+        self.assertEqual(self.submit("visual", "accept", accepted)["problems"], [])
+        self.assertNotIn("consistency", str(self.run_cli("check-evidence", "example")["problems"]))
+        self.assertIn("salud/lleno", (self.folder / "visual-review.md").read_text())
+        image.write_bytes(image.read_bytes() + b"B")
+        self.assertFalse(self.run_cli("revision", "example")["confirmed"])
+
     def test_bebuna_reminder_fidelity(self):
         # Synthetic observations from the two surfaces in the Bebuna incident.
         kinds = "feeding sleep diaper activity medication custom extraction".split()
@@ -754,7 +805,7 @@ class WorkflowTest(unittest.TestCase):
         capture = self.folder / "screenshots/list.png"
         capture.parent.mkdir()
         capture.write_bytes(b"png")
-        for role in ("implementer", "visual", "validator"):
+        for role in ("implementer", "visual", "prototyper", "validator"):
             reader = guard(manifest, "sample", self.root, role)
             self.assertIsNotNone(reader.decide("read", {"path": str(self.folder.parent / "feature_list.json")}))
             blocked = reader.decide("view_image", {"path": str(capture)})
@@ -767,7 +818,7 @@ class WorkflowTest(unittest.TestCase):
         (self.root / ".project-workflow.json").write_text('{"version":"1.1.0"}', encoding="utf-8")
         self.commit("Existing visual project")
         result = self.run_cli("migrate", "--apply")
-        self.assertEqual(result["pending"], ["1.1.1", "1.1.2", "1.1.3"])
+        self.assertEqual(result["pending"], ["1.1.1", "1.1.2", "1.1.3", "1.2.0"])
         self.assertEqual(result["applied"], [])
         self.assertNotIn("archive", result)
         self.run_cli("migrate", "--record")
@@ -882,6 +933,7 @@ class WorkflowTest(unittest.TestCase):
         (self.folder / "prototype/prototype.html").unlink()
         self.prototype()
         result = self.run_cli("check-role", "example", "--role", "prototyper")
+        self.assertIn("visual.json", str(result["problems"]))
         self.assertEqual((result["frames"], result["ids"]), (["inicio/vacio", "inicio/lleno"], 2))
         self.assertNotIn("warnings", self.run_cli("check-visual", "example", "--stage", "design"))
         # Rendered images, too many screens, a heavy page and inlined data all make the prototype costly to read.

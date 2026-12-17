@@ -651,6 +651,55 @@ def images(folder):
         if folder.is_dir() else []
 
 
+def visual_contract(folder, frames=None):
+    """Legacy prototypes keep their original approval and evidence digests."""
+    root = folder / "prototype"
+    text = read_text(safe_path(root / "visual.json"))
+    if text is None:
+        return None
+    data = json.loads(text)
+    require(isinstance(data, dict) and data.get("mode") in ("project", "visual", "wireframe"),
+            "visual.json: mode must be project, visual or wireframe")
+    refs = data.get("references", [])
+    require(isinstance(refs, list) and len(refs) <= 2, "visual.json: use up to two shared references")
+    covered = set()
+    for ref in refs:
+        require(isinstance(ref, dict) and all(isinstance(ref.get(key), str) and ref[key].strip()
+                for key in ("source", "image", "criteria")), "Each reference needs source, image and criteria")
+        require(re.fullmatch(r"assets/[a-zA-Z0-9_-]+\.png", ref["image"]), "Expected assets/<name>.png")
+        path = safe_path(root / ref["image"])
+        require(path.is_file() and path.read_bytes().startswith(b"\x89PNG\r\n\x1a\n"), f"Missing or invalid PNG: {path}")
+        keys = ref.get("frames")
+        require(isinstance(keys, list) and keys and all(isinstance(key, str) for key in keys),
+                "Each reference needs a non-empty frames list")
+        require(len(set(keys)) == len(keys) and not covered.intersection(keys), "Duplicate reference for a frame")
+        covered.update(keys)
+    if frames is None:
+        frames = prototype_inventory(folder)[0]
+    require(covered <= set(frames), f"Unknown reference frames: {sorted(covered - set(frames))}")
+    if data["mode"] == "project":
+        require(covered == set(frames), f"Missing project references: {sorted(set(frames) - covered)}")
+    return {"mode": data["mode"], "references": refs}
+
+
+def prototype_hash(folder):
+    page = path_hash(safe_path(folder / "prototype/prototype.html"))
+    contract = visual_contract(folder)
+    if not contract:
+        return page
+    assets = safe_path(folder / "prototype/assets")
+    files = {path.relative_to(assets).as_posix(): path_hash(safe_path(path))
+             for path in sorted(assets.rglob("*")) if path.is_file()}
+    return digest(encoded([page, contract, files]))
+
+
+def design_revision(folder):
+    feature = digest(safe_path(folder / "feature.md").read_bytes())
+    if not (folder / "prototype/visual.json").exists():
+        return feature
+    return digest(encoded([feature, prototype_hash(folder)]))
+
+
 def check_prototype(folder):
     """The frames and element ids of an interactive prototype, and what makes it costly to read."""
     page = folder / "prototype/prototype.html"
@@ -659,6 +708,7 @@ def check_prototype(folder):
     text = read_text(page)
     try:
         frames, copies, fidelity = prototype_inventory(folder)
+        contract = visual_contract(folder, frames)
     except ValueError as error:
         return {"visual": True, "frames": [], "ids": 0, "inventory": {}, "problems": [str(error)]}
     ids = {ident for frame in frames.values() for ident in frame}
@@ -688,6 +738,8 @@ def check_prototype(folder):
                                    **({"fidelity": fidelity[key][ident]} if ident in fidelity[key] else {}),
                                    **({"text": copies[key][ident]} if ident in copies.get(key, {}) else {})}
                                   for ident in frame] for key, frame in frames.items()}}
+    if contract:
+        result["design"] = contract
     if warnings:
         result["warnings"] = warnings
     return result
@@ -873,7 +925,7 @@ def check_visual(args):
         complete = bool(dumps) and len(dumps) == len(inventory) and all(row["png"] for row in inventory.values())
         inputs = {"tree": code_tree(), "files": inventory, "states": visual_states(folder),
                   "screens": path_hash(folder / "screens.json"), "plan": path_hash(folder / "verification-plan.json"),
-                  "prototype": path_hash(folder / "prototype/prototype.html")}
+                  "prototype": prototype_hash(folder)}
         return {"visual": True, "dumps": len(dumps), "findings": findings,
                 "fingerprint": digest(encoded(inputs)) if complete and not findings else None}
     result = {"visual": True, "verdict": verdict(folder / "visual-review.md"), "screenshots": shots, "dumps": dumps,
@@ -1102,6 +1154,8 @@ def checked_role(args):
         found = attempt(lambda: check_visual(argparse.Namespace(id=args.id, stage="design")))
         if found:
             problems.extend(found.pop("problems", []))
+            if found.get("frames") and not found.get("design") and changed(folder / "prototype/prototype.html"):
+                problems.append("New or revised prototypes need an approval mode in prototype/visual.json")
             result.update(found)
     elif args.role == "implementer":
         check(status in ROLE_STATUS["implementer"], f"status is {status}, expected in_progress, implemented or blocked")
@@ -1380,10 +1434,50 @@ def render_report(role, outcome, data):
                               ("findings", "Finding", "evidence")):
         for item in data.get(key) or []:
             lines.append(f"- {label}: {item['id']} | {' '.join(str(item[value]).split())}")
+    if role == "visual" and data.get("samples"):
+        lines.extend(["", "## Comparación visual", ""])
+        for sample in data["samples"]:
+            lines.append(f"- {sample.get('id')} · {' '.join(str(sample.get('evidence')).split())}")
+        if isinstance(data.get("consistency"), str):
+            lines.extend(["", "Coherencia entre pantallas — " + " ".join(data["consistency"].split())])
     if role == "validator" and data.get("coverage"):
         lines.extend(["", "## Cobertura por suite", "", *coverage_lines(data["coverage"])])
     body = VERDICT.sub("", re.sub(r"(?m)^- (?:Criterion|Verified|Finding): .*$\n?", "", data.get("report") or "")).strip()
     return "\n".join(lines).rstrip() + ("\n\n" + body if body else "") + "\n"
+
+
+def visual_samples(folder, data, problems):
+    """Require a real default capture per sampled frame and coverage across related screens."""
+    contract = visual_contract(folder)
+    if not contract:
+        return []
+    samples = entries(data, "samples", "evidence", problems)
+    if any(not isinstance(item.get("evidence"), str) for item in samples):
+        problems.append("Each visual sample needs a written observation")
+    frames = prototype_inventory(folder)[0]
+    observed = {str(item.get("id")) for item in samples}
+    captures = set()
+    for path in (folder / "screenshots").glob("*.json"):
+        try:
+            dump = json.loads(safe_path(path).read_bytes())
+        except ValueError:
+            continue  # check_dumps reports malformed files.
+        if isinstance(dump, dict) and dump.get("size") == "default" and safe_path(path.with_suffix(".png")).is_file():
+            captures.add(f"{dump.get('screen')}/{dump.get('state')}")
+    missing = observed - (captures & set(frames))
+    if missing:
+        problems.append(f"Samples without matching default capture and prototype: {sorted(missing)}")
+    screens = lambda keys: {key.split("/")[0] for key in keys}
+    if len(screens(observed)) < min(2, len(screens(frames))):
+        problems.append("Sample two distinct screens when available, otherwise one")
+    if len(screens(frames)) > 1:
+        comparison = data.get("consistency")
+        if not isinstance(comparison, str) or not comparison.strip():
+            problems.append("Describe cross-screen consistency in consistency")
+    for ref in contract["references"]:
+        if not observed.intersection(ref["frames"]):
+            problems.append(f"Missing comparison with {ref['source']}")
+    return samples
 
 
 def handoff_submit(args):
@@ -1431,6 +1525,12 @@ def handoff_submit(args):
             handoff["coverage"] = data["coverage"] = coverage_rows(data["coverage"])
             if outcome == "accept" and any(row["regressions"] for row in data["coverage"]):
                 problems.append("coverage reports new failures on the candidate")
+        if args.role == "visual" and outcome == "accept":
+            handoff["samples"] = data["samples"] = visual_samples(folder, data, problems)
+            if handoff["samples"]:
+                handoff["consistency"] = data.get("consistency")
+        else:
+            data.pop("samples", None)
         report = REPORT.get(args.role)
         if report and outcome in ("accept", "revise", "polish"):
             atomic_write(safe_path(folder / report), render_report(args.role, outcome, data).encode())
@@ -2066,6 +2166,10 @@ def context(args):
     outline = prototype_digest(folder) if args.role in ("implementer", "visual") else None
     if outline:
         blocks.append((folder / "prototype/prototype.html (outline)", outline))
+    if args.role in ("planner", "implementer", "visual"):
+        contract = read_text(safe_path(folder / "prototype/visual.json"))
+        if contract:
+            blocks.append((folder / "prototype/visual.json", contract))
     if args.role in MAP_ROLES:
         blocks.append((Path("code map"), code_map(folder, read_text(safe_path(folder / "plan.md")), args.phase)))
     served = [path.name for path, _ in blocks if path.name in ROLE_RECORDS.get(args.role, ())]
@@ -2081,7 +2185,7 @@ def context(args):
 
 def revision(args):
     folder = feature_path(args.id)
-    current = digest(safe_path(folder / "feature.md").read_bytes())
+    current = design_revision(folder)
     progress = safe_path(folder / "progress.md")
     log = read_text(progress) or ""
     mode = os.environ.get("PROJECT_WORKFLOW_AUTO_CONFIRM")
@@ -3791,7 +3895,7 @@ def verification_input(ident, actor, partial, live=True):
     host = environment(live=live)
     inputs = {"tree": code_tree(), "environment_key": environment_key(host, executable) if executable else None,
               "revision": review_delta(ident)[1], "plan": digest(encoded(plan)), "partial": partial,
-              "prototype": path_hash(folder / "prototype/prototype.html")}
+              "prototype": prototype_hash(folder)}
     commands = [] if partial or actor == "visual" else [(row["id"], row.get("command") or row["tests"])
                                                          for row in plan["scenarios"] if row.get("mode") != "manual"]
     # Only the visual validator records the independent assessment of the measured screens.
@@ -4650,7 +4754,7 @@ def review_details(ident, entry, explicit_close=False):
     if visual_workflow(entry):
         actors.append(("visual", "visual", "visual-review.md"))
     records = {}
-    revisions = {"design": path_hash(safe_path(folder / "feature.md")), "accepted_delta": None,
+    revisions = {"design": design_revision(folder), "accepted_delta": None,
                  "recorded_delta": None}
     latest = {item["role"]: item for item in read_ledger(ident)["handoffs"]}
     verification_problems = []
@@ -4666,6 +4770,12 @@ def review_details(ident, entry, explicit_close=False):
             if issue:
                 accepted = False
                 verification_problems.append(f"{actor}: {issue}")
+        if accepted and actor == "visual" and (folder / "prototype/visual.json").exists():
+            issues = []
+            visual_samples(folder, latest.get(actor, {}), issues)
+            if issues:
+                accepted = False
+                verification_problems.extend(issues)
         checks[f"{kind}_accepted"] = accepted
         if stale:
             checks["evidence_current"] = False
