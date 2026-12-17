@@ -2342,7 +2342,13 @@ def metric_lines(data, archive=False):
         line = f"Verificaciones — {attempts_summary['count']} · Reintentos sobre el mismo candidato — {attempts_summary['same_candidate_retries']}"
         if attempts_summary["environment_retries"] is not None:
             line += f" · Por entorno — {attempts_summary['environment_retries']}"
+        if repeats := attempts_summary["repeated_passes"]:
+            line += f" · Verificaciones repetidas tras pasar — {repeats['count']} ({repeats['seconds']:.1f} s)"
         lines.append(line)
+        if failures := attempts_summary["failures_by_kind"]:
+            labels = {"environment": "entorno", "check": "comprobación", "unknown": "sin clasificar"}
+            lines.append("Fallos — " + " · ".join(f"{label} {failures[key]}" for key, label in labels.items()
+                                                 if key in failures))
     timing = data["timing"]
     if timing and timing["phase_seconds"]:
         totals = {}
@@ -2635,7 +2641,7 @@ def close_documents(plan):
     return {"validation.md": plan["validation"], **updates}
 
 
-def inspect_close(plan):
+def inspect_close(plan, finishing=False):
     source = feature_path(plan["id"])
     destination = feature_path(plan["id"], True)
     require(source.exists() != destination.exists(), "Expected the feature in exactly one archive location")
@@ -2651,6 +2657,11 @@ def inspect_close(plan):
     pending = {}
     for name, (old, value) in [*plan["specs"].items(), (INDEX.as_posix(), plan["index"])]:
         path = safe_path(name)
+        if finishing and path == INDEX:
+            # Other entries may still be local drafts. Never rewrite them on finalization.
+            expected_entry = next(item for item in json.loads(value) if item["id"] == plan["id"])
+            require(load_index(path).get(plan["id"]) == expected_entry, "Closing index entry changed")
+            continue
         current = path_hash(path)
         updated = digest(value.encode())
         require(current in (old, updated), f"Unexpected changes during close: {path}")
@@ -2705,12 +2716,19 @@ def close(args):
         require(args.id is None or args.id == plan["id"], f"Pending close is for {plan['id']}")
         if args.resume:
             return apply_close(plan)
-        _, moved, pending = inspect_close(plan)
-        paths = [INDEX.as_posix(), *plan["specs"], str(feature_path(plan["id"])), str(feature_path(plan["id"], True))]
+        folder, moved, pending = inspect_close(plan, finishing=True)
         # The journal is the only way to resume an uncommitted close: it stays until the close is in a commit.
         if not (moved and not pending and git("rev-parse", "HEAD") != plan["head"]):
             return {"finished": None, "pending": plan["id"], "problems": ["The close has not been committed"]}
-        if git("status", "--porcelain", "--", *paths):
+        committed = json.loads(git("show", f"HEAD:{INDEX.as_posix()}")) if git("ls-tree", "HEAD", "--", str(INDEX)) else []
+        entries = [item for item in committed if item["id"] == plan["id"]]
+        expected = [item for item in json.loads(plan["index"][1]) if item["id"] == plan["id"]]
+        paths = [*plan["specs"], str(feature_path(plan["id"])), str(folder)]
+        # Ignore only untracked review material. A staged change or a committed capture is still a problem.
+        review = [str(folder / name) for name in REVIEW_ONLY]
+        if (entries != expected or git("status", "--porcelain", "-uno", "--", *paths)
+                or git("ls-tree", "-r", "--name-only", "HEAD", "--", *review)
+                or git("ls-files", "--others", "--", *paths, *(f":(exclude){path}/**" for path in review))):
             return {"finished": None, "pending": plan["id"], "problems": ["Closing artifacts are not committed"]}
         journal.unlink()
         return {"finished": plan["id"]}
@@ -3160,7 +3178,10 @@ def code_tree():
     """The worktree as a Git tree without the feature folders: what the standard gate judges."""
     with tempfile.TemporaryDirectory() as temporary:
         env = {**os.environ, "GIT_INDEX_FILE": str(Path(temporary) / "index")}
-        for args in (["read-tree", "HEAD"], ["add", "--all"], ["rm", "-r", "-q", "--cached", "--ignore-unmatch", str(FEATURES)]):
+        # Do not stage changing captures or journals even transiently. Remove tracked features
+        # from the private HEAD index first, then collect only application inputs.
+        for args in (["read-tree", "HEAD"], ["rm", "-r", "-q", "--cached", "--ignore-unmatch", str(FEATURES)],
+                     ["add", "--all", "--", ".", f":(exclude){FEATURES.as_posix()}"]):
             subprocess.run(["git", *args], capture_output=True, check=True, env=env, creationflags=BACKGROUND_FLAGS)
         return subprocess.run(["git", "write-tree"], capture_output=True, check=True, env=env,
                               creationflags=BACKGROUND_FLAGS).stdout.decode().strip()
@@ -3299,10 +3320,14 @@ def environment_key(host, bash):
     return digest(encoded([sys.platform, bash_env, content, executable_identity(bash), tools]))
 
 
+PORT_CONFLICT = re.compile(r"\bEADDRINUSE\b|\baddress already in use\b|\bport \d+ is already in use\b|"
+                           r"https?://(?:127\.0\.0\.1|localhost):\d+ is already used", re.I)
+
+
 def gate_outcome(code, output):
     if code is None:
         return "timeout"
-    if code in ENVIRONMENT_EXITS or ENVIRONMENT_OUTPUT.search(output):
+    if code in ENVIRONMENT_EXITS or ENVIRONMENT_OUTPUT.search(output) or (code and PORT_CONFLICT.search(output)):
         return "environment"
     return "pass" if code == 0 else "fail"
 
@@ -3679,7 +3704,7 @@ def gate(args):
                 compare_baseline(result, output, commit, args.timeout, key)
     if outcome == "environment":
         # The host failed, not the code: report it without recording it for this tree.
-        result["details"] = "The host could not run the gate (missing tool or PATH); fix the host and " \
+        result["details"] = "The host could not run the gate (missing tool, PATH or busy port); fix the host and " \
                             "run it again.\n" + result["details"]
         return {**result, "cached": False}
     if outcome == "timeout":
@@ -3863,7 +3888,7 @@ def attempts_in(folder, since=None):
             outcome = item.get("outcome")
             row.update(outcome=outcome if outcome in OUTCOMES else "interrupted",
                        ended=item.get("ended"), error=item.get("error"))
-            for key in ("cause", "steps", "failure_kind"):
+            for key in ("cause", "steps", "failure_kind", "signature", "fresh"):
                 if item.get(key):
                     row[key] = item[key]
     rows = sorted(merged.values(), key=lambda row: row.get("started") or 0)
@@ -3871,6 +3896,9 @@ def attempts_in(folder, since=None):
     # known failures changes with it, and the baseline cannot be trusted to explain it.
     by_tree = {}
     for row in rows:
+        # Older clients tagged Playwright's busy-port diagnostic as a product check.
+        if row["outcome"] == "failed" and PORT_CONFLICT.search(str(row.get("cause") or "")):
+            row["failure_kind"] = "environment"
         gate_run = (row.get("steps") or {}).get("gate") or {}
         if gate_run.get("tree") and gate_run.get("outcome") in ("pass", "fail", "baseline"):
             by_tree.setdefault(gate_run["tree"], []).append((row, set(gate_run.get("failures") or [])))
@@ -3916,6 +3944,8 @@ def attempt_metrics(rows):
     if not rows:
         return None
     outcomes, duration, previous = {}, {}, {}
+    failures = {}
+    repeats = forced = repeat_seconds = measured = 0
     retries = infrastructure = 0
     for row in rows:
         outcome = row["outcome"]
@@ -3928,12 +3958,28 @@ def attempt_metrics(rows):
         tree = row.get("tree") or next((s["tree"] for s in steps.values() if isinstance(s, dict) and s.get("tree")), None)
         key = (actor, bool(row.get("partial")))
         last = previous.get(key)
+        if outcome == "failed":
+            kind = row.get("failure_kind")
+            if kind not in ("environment", "check"):
+                kind = "unknown"
+            failures[kind] = failures.get(kind, 0) + 1
+        signature = row.get("signature")
+        if actor and outcome == "passed" and signature:
+            measured += 1
+            if last and last[1] == "passed" and last[3] == signature:
+                repeats += 1
+                forced += int(bool(row.get("fresh")))
+                if start is not None and end is not None and end >= start:
+                    repeat_seconds += end - start
         if actor and tree and last and last[0] == tree and last[1] == "failed":
             retries += 1
             if last[2] == "environment":
                 infrastructure += 1
-        previous[key] = (tree, outcome, row.get("failure_kind"))
+        previous[key] = (tree, outcome, row.get("failure_kind"), signature)
     return {"count": len(rows), "outcomes": outcomes, "verification_seconds": duration or None,
+            "failures_by_kind": failures, "repeated_passes": {
+                "count": repeats, "forced": forced, "seconds": repeat_seconds, "measured": measured
+            } if measured else None,
             "same_candidate_retries": retries, "environment_retries": infrastructure if any(
                 row.get("failure_kind") for row in rows) else None}
 
@@ -4245,7 +4291,9 @@ def verify_attempt(args):
     previous = signal.signal(signal.SIGTERM, raise_exit)
     try:
         result = run_verification(args, steps)
-        finished.update(outcome="passed", tree=result["tree"])
+        signature = digest(encoded([result[k] for k in ("tree", "revision", "plan", "environment_key",
+                                                         "prototype", "partial", "dumps", "known_failures")]))
+        finished.update(outcome="passed", tree=result["tree"], signature=signature, fresh=bool(args.fresh))
         return result
     except StepFailed as error:
         # A step that did not pass is the attempt's result: the role reads the cause and decides what to do.
@@ -4255,6 +4303,7 @@ def verify_attempt(args):
         finished.update(outcome="failed", error=type(error).__name__, cause=cause,
                         failure_kind="environment" if environment_error else "check")
         return {"actor": args.actor, "passed": False, "cause": str(error), "steps": steps,
+                "failure_kind": finished["failure_kind"],
                 "attempt": attempt["attempt"]}
     except (KeyboardInterrupt, SystemExit) as error:
         finished.update(outcome="cancelled", error=type(error).__name__)
@@ -4285,6 +4334,16 @@ def gate_step(result):
 def step(condition, message):
     if not condition:
         raise StepFailed(message)
+
+
+def scenario_command(command):
+    """Honor the board lease in older plans with a simple leading PLAYWRIGHT_PORT assignment."""
+    port = os.environ.get("WORKFLOW_TEST_PORT", "")
+    if not re.fullmatch(r"[0-9]{1,5}", port) or not 0 < int(port) <= 65535:
+        return command
+    # Only a plain numeric assignment in the initial environment prefix. Leave quoted data and scripts intact.
+    return re.sub(r"^([ \t]*(?:[A-Za-z_][A-Za-z_0-9]*=[\w./:+-]*[ \t]+)*?PLAYWRIGHT_PORT=)[0-9]+(?=[ \t])",
+                  lambda match: match[1] + port, command, count=1)
 
 
 def run_verification(args, steps=None):
@@ -4325,8 +4384,11 @@ def run_verification(args, steps=None):
             proof[name] = {"environment": environment_name, "tests": command}
             results[name] = 0
             return
-        code, output = run_commands([[executable, "-c", command]], args.timeout)
+        code, output = run_commands([[executable, "-c", scenario_command(command)]], args.timeout)
         step(code is not None, f"{name} did not finish within {args.timeout} s: rerun with a longer --timeout")
+        if code and gate_outcome(code, output) == "environment":
+            reason = "port in use" if PORT_CONFLICT.search(output) else "command unavailable"
+            raise EnvironmentUnavailable(f"{name}: {reason} (exit {code})\n" + "\n".join(output.splitlines()[-GATE_TAIL:]))
         step(code == 0, f"{name} exited with {code}\n" + "\n".join(output.splitlines()[-GATE_TAIL:]))
         results[name] = code
 

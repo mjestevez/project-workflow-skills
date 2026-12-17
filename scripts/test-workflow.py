@@ -339,6 +339,8 @@ class WorkflowTest(unittest.TestCase):
         first = self.run_cli("gate", "example")
         self.assertTrue(first["passed"], first)
         (self.folder / "progress.md").write_text("# Updated\n")
+        (self.folder / "screenshots").mkdir()
+        (self.folder / "screenshots/new.png").write_bytes(b"new")
         cached = self.run_cli("gate", "example", "--status")
         self.assertEqual((cached["tree"], cached["cached"]), (first["tree"], True))
         (self.root / "app.txt").write_text("changed")
@@ -765,7 +767,7 @@ class WorkflowTest(unittest.TestCase):
         (self.root / ".project-workflow.json").write_text('{"version":"1.1.0"}', encoding="utf-8")
         self.commit("Existing visual project")
         result = self.run_cli("migrate", "--apply")
-        self.assertEqual(result["pending"], ["1.1.1", "1.1.2"])
+        self.assertEqual(result["pending"], ["1.1.1", "1.1.2", "1.1.3"])
         self.assertEqual(result["applied"], [])
         self.assertNotIn("archive", result)
         self.run_cli("migrate", "--record")
@@ -1623,6 +1625,52 @@ CASES
     def ledger(self):
         return json.loads((self.folder / "handoff-ledger.json").read_text(encoding="utf-8"))
 
+    def test_board_port_overrides_only_leading_scenario_assignments(self):
+        self.handoff_ready()
+        path = self.folder / "verification-plan.json"
+        plan = json.loads(path.read_text())
+        plan["scenarios"][0]["command"] = (
+            """CI=1 PLAYWRIGHT_PORT=5323 TZ=Europe/Madrid bash -c 'test "$PLAYWRIGHT_PORT" = "$EXPECTED"' """
+            """&& test "PLAYWRIGHT_PORT=5323" = "PLAYWRIGHT_PORT=5323" """)
+        path.write_text(json.dumps(plan))
+        for port in ("", "54123"):
+            env = dict(os.environ, WORKFLOW_TEST_PORT=port, EXPECTED=port or "5323")
+            self.assertTrue(self.run_cli("verify-handoff", "example", "--actor", "validator", env=env)["passed"])
+        self.assertEqual(json.loads(path.read_text()), plan)
+
+    def test_busy_port_and_repeated_successes(self):
+        self.handoff_ready()
+        cmd = ("verify-handoff", "example", "--actor", "validator")
+        path = self.folder / "verification-plan.json"
+        plan = json.loads(path.read_text())
+        for command, kind in [("echo 'Port 5323 is already in use'; exit 1", "environment"),
+                              ("echo 'wrong total'; exit 1", "check")]:
+            plan["scenarios"][0]["command"] = command
+            path.write_text(json.dumps(plan))
+            self.assertEqual(self.run_cli(*cmd)["failure_kind"], kind)
+        for command, flags in [("true", []), ("true", ["--fresh"]), ("echo ok", [])]:
+            plan["scenarios"][0]["command"] = command
+            path.write_text(json.dumps(plan))
+            self.assertTrue(self.run_cli(*cmd, *flags)["passed"])
+        self.assertTrue(self.run_cli("verify-handoff", "example", "--actor", "implementer")["passed"])
+        metrics = self.run_cli("metrics", "example")["attempts"]
+        self.assertEqual(metrics["failures_by_kind"], {"environment": 1, "check": 1})
+        repeated = metrics["repeated_passes"]
+        self.assertEqual((repeated["count"], repeated["forced"], repeated["measured"]), (1, 1, 4))
+        self.assertGreater(repeated["seconds"], 0)
+
+    def test_archived_port_conflicts_are_recognized_without_changing_evidence(self):
+        path = self.folder / "verification-attempts.jsonl"
+        events = [dict(attempt=str(i), event="finished", outcome="failed", failure_kind="check", cause=message)
+                  for i, message in enumerate(["Error: http://127.0.0.1:5323 is already used, make sure that nothing",
+                                               "Expected 5323, got 5324"])]
+        original = "".join(json.dumps(item) + "\n" for item in events)
+        path.write_text(original)
+        metrics = self.run_cli("metrics", "example")["attempts"]
+        self.assertEqual(metrics["failures_by_kind"], {"environment": 1, "check": 1})
+        self.assertIsNone(metrics["repeated_passes"])
+        self.assertEqual(path.read_text(), original)
+
     def test_metrics_distinguish_missing_prerequisites_from_repairs(self):
         self.handoff_ready()
         cmd = ("verify-handoff", "example", "--actor", "validator")
@@ -2015,6 +2063,28 @@ CASES
             self.assertIn(marker, text)
             self.assertIn(marker, str(info["summary"]))
 
+    def test_close_checks_only_its_entry_and_preserves_local_review_files(self):
+        self.handoff_ready()
+        self.accept_for_close()
+        self.run_cli("close", "example", "--apply")
+        closed = self.index()
+        self.index([dict(closed[0], title="Wrong title")])
+        self.commit("Incomplete close")
+        self.index(closed)
+        self.assertIsNone(self.run_cli("close", "--finish")["finished"])
+        self.commit("Commit exact entry")
+        shots = self.folder.parent / "archive/example/screenshots"
+        shots.mkdir()
+        (shots / "extra.png").write_bytes(b"local")
+        self.index([*closed, dict(closed[0], id="other", path="docs/features/other", status="draft", closed=None)])
+        local = self.index()
+        subprocess.run(["git", "add", str(shots)], cwd=self.root, check=True)
+        self.assertIsNone(self.run_cli("close", "--finish")["finished"])
+        subprocess.run(["git", "restore", "--staged", str(shots)], cwd=self.root, check=True)
+        self.assertEqual(self.run_cli("close", "--finish")["finished"], "example")
+        self.assertEqual(self.index(), local)
+        self.assertEqual((shots / "extra.png").read_bytes(), b"local")
+
     def test_old_journal_finishes_before_archive_migration(self):
         self.handoff_ready()
         self.accept_for_close()
@@ -2333,9 +2403,10 @@ def run(args, steps):
         steps["gate"] = {"tree": "t", "outcome": "fail", "seconds": 4, "failures": ["a.T.test_x"]}
         raise ValueError("boom")
     time.sleep(float(mode))
-    return {"tree": "t"}
+    return dict(tree="t", revision="r", plan="p", environment_key="host", prototype=None,
+                partial=False, dumps={}, known_failures=[])
 wf.run_verification = run
-wf.verify_handoff(types.SimpleNamespace(id="example", actor="implementer", partial=False))
+wf.verify_handoff(types.SimpleNamespace(id="example", actor="implementer", partial=False, fresh=False))
 """
 
 
