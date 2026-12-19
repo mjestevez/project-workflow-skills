@@ -785,6 +785,13 @@ class WorkflowTest(unittest.TestCase):
         page.write_text(page.read_text().replace("accent:feeding", "accent:feeding accent:sleep"))
         self.assertIn("duplicate data-fidelity", check("design")["problems"][0])
 
+    def test_board_close_declares_exactly_the_discarded_review_folders(self):
+        import runpy
+        manifest = json.loads((CLI.parent.parent / "assets/workflow.json").read_text(encoding="utf-8"))
+        folders = manifest["close"]["review_only"]
+        self.assertCountEqual(folders, ["screenshots", "prototype"])
+        self.assertEqual(set(folders), runpy.run_path(str(CLI))["REVIEW_ONLY"])
+
     def test_contract_10_visual_read_permissions(self):
         manifest = json.loads((CLI.parent.parent / "assets/workflow.json").read_text(encoding="utf-8"))
         self.assertEqual(manifest["contract"], 10)

@@ -284,6 +284,7 @@
     ],
     "status": "done",
     "removes": "{folder}",
+    "review_only": ["prototype", "screenshots"],
     "finish": [
       "close-finish"
     ],
