@@ -2362,6 +2362,7 @@ CASES
         plan = json.loads((self.folder / "verification-plan.json").read_text(encoding="utf-8"))
         plan["scenarios"].append({"id": "EX-001-deploy", "mode": "manual", "entry": "deployed app", "data": "none",
                                   "expected": "the banner shows", "environment": "staging"})
+        plan["scenarios"].append({**plan["scenarios"][-1], "id": "EX-001-device", "environment": "device"})
         (self.folder / "verification-plan.json").write_text(json.dumps(plan), encoding="utf-8")
         self.submit("validator", "revise", {"findings": [{"id": "EX-VAL-01", "evidence": "copy unclear"}]})
         # A deferral without the user's approval is recorded as given, and the problem says what it lacks.
@@ -2381,7 +2382,7 @@ CASES
         self.assertTrue(self.run_cli("verify-handoff", "example", "--actor", "validator")["passed"])
         self.submit("validator", "accept", {"criteria": [{"id": "EX-001-run", "result": "exit 0"}], "report": "ok"})
         evidence = self.run_cli("check-evidence", "example")
-        self.assertEqual(evidence["manual"], ["EX-001-deploy"])
+        self.assertEqual(evidence["manual"], ["EX-001-deploy", "EX-001-device"])
         self.assertEqual([item["key"] for item in evidence["deferred"]],
                          ["functional:EX-VAL-01", "manual:EX-001-deploy"])
         self.assertEqual(self.run_cli("brief", "example")["findings"]["open"], [])
@@ -2400,17 +2401,20 @@ CASES
         self.assertIsNone(implicit["closed"])
         self.assertFalse(implicit["checks"]["final_approval_current"])
         checked = self.run_cli(*close, "--check", "--board-approved")
-        self.assertEqual(checked["pending"], ["functional:EX-VAL-01", "manual:EX-001-deploy"])
+        self.assertEqual(checked["pending"], ["functional:EX-VAL-01", "manual:EX-001-deploy", "manual:EX-001-device"])
         self.assertIsNone(checked["checks"]["final_approval_current"])
         applied = self.run_cli(*close, "--apply", "--board-approved")
         self.assertEqual((applied["specs"], applied["pending"]), (["docs/specs/example.md"], True))
         summary = (self.folder.parent / "archive/example/feature.md").read_text(encoding="utf-8")
         self.assertIn("manual:EX-001-deploy", summary)
         self.assertIn("functional:EX-VAL-01", summary)
-        self.assertIn("1 de 2", summary)
+        self.assertIn("1 de 3", summary)
         pending = (self.root / "docs/PENDING.md").read_text(encoding="utf-8")
         self.assertIn("`example` functional:EX-VAL-01: copy review with marketing (approved: user on the board, "
                       "2026-12-09)", pending)
+        self.assertEqual(pending.count("manual:EX-001-device:"), 1)
+        self.assertIn("device — deployed app (none) → the banner shows", pending)
+        self.assertIn("staging — deployed app (none) → the banner shows", pending)
         self.assertIn("`example` manual:EX-001-deploy: only checkable on staging", pending)
         self.assertEqual(self.run_cli("close", "--resume")["closed"], "example")
         self.assertEqual(pending, (self.root / "docs/PENDING.md").read_text(encoding="utf-8"))
@@ -2471,6 +2475,18 @@ CASES
         self.assertEqual((brief["state"]["delta"], brief["state"]["plan"]), (False, False))
         self.assertNotIn("next", brief)
         self.assertFalse((self.folder / "workflow-policy.json").exists())
+
+    def test_stage_plan_root_files(self):
+        names = ["Dockerfile", ".dockerignore", ".gitignore", ".env.example", "Justfile"]
+        (self.folder / "plan.md").write_text("## Expected File Changes\n" + "".join(f"- `./{n}`\n" for n in names)
+                                            + "## Notes\n`.env`\n")
+        for name in names + [".env", "forgotten.py", "debug.log"]:
+            (self.root / name).write_text("x\n")
+        result = self.run_cli("stage-plan", "example")
+        self.assertEqual(sorted(names), result["writes"])
+        self.assertTrue(set(names) <= set(result["stage"]))
+        self.assertEqual(result["suspect"], ["forgotten.py"])
+        self.assertIn(".env", result["unrelated"])
 
     def test_stage_plan_leaves_unrelated_untracked_folders_out(self):
         (self.root / "src").mkdir()

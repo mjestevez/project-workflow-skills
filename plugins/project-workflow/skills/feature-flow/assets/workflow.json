@@ -116,6 +116,12 @@
         "gate",
         "{id}"
       ],
+      "gate-diagnose": [
+        "gate",
+        "{id}",
+        "--preflight",
+        "--diagnose"
+      ],
       "gate-preflight": [
         "gate",
         "{id}",

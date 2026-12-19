@@ -143,6 +143,8 @@ Every role reads the plan, so keep it short: about 120 lines. Point to files and
 
 - `[path]` — create/modify; [reason]
 
+List each write as a separate exact repository-relative path in backticks, including root files and dotfiles. Keep inspected dependencies in Files Inspected. The board reserves these paths before implementation.
+
 If paths are provisional because the app is not bootstrapped yet, say so.
 
 ## Visual Design Impact

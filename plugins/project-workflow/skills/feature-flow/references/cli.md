@@ -28,7 +28,7 @@ The CLI is a set of tools: it computes, runs and records, and returns facts. It 
 | `gate` | `[id] [--status] [--fresh] [--preflight [--diagnose]] [--static] [--timeout SECONDS] [--baseline [COMMIT]]` | validator and implementer for phase gates, orchestrator for coordination checks. orchestrator on either host for diagnosis, session owner for active preflight |
 | `decide` | `<id> --kind KIND --trigger TEXT --choice TEXT [--evidence TEXT] [--approval TEXT]` | orchestrator: records a decision in `decisions.jsonl` |
 | `brief` | `<id>` | orchestrator and board: resume context (the feature's `state`, findings, repair counts, decisions, attempts, `unexplained_failures`: failed attempts after the last decision, known failures, manual scenarios, setup) |
-| `stage-plan` | `<id>` | board: the untracked files to commit and the unrelated folders left out |
+| `stage-plan` | `<id>` | board: the untracked files to commit, exclusions, suspicious omissions and planned writes |
 | `integration-ensure` | — | board, before each role: starts each `## Integration` item within its `start_timeout` and probes `health`; reports `ready` or the cause (`slow_start`, `start_failed`, `health_failed`) with time, exit and log tail |
 | `integration-stop` | — | board (`WORKFLOW_BOARD_ENV_OWNER=1`; without it the stop still runs and `warnings` says so), from a worktree it removes: runs the `stop:` command of each `## Integration` item |
 | `check-index` | `[--candidate FILE] [--folders] [--dependents ID]` | feature-propose |
@@ -77,6 +77,8 @@ In `verification-plan.json` each new automated scenario declares `requires`, an 
 - `unknown` covers unverified health or version, ambiguous or absent declarations and legacy scenarios without `requires`. These produce warnings for affected automated scenarios. Manual scenarios remain informational and still require human verification or approved deferral.
 
 `passed` means no known automated scenario blocker. `ready` is null without a plan and otherwise indicates whether every automated scenario's declared dependencies are available. Neither field proves a test passed. The active preflight returns the same mapping under `diagnosis`, using actual host checks. Its top-level `passed` also covers project-wide requirements.
+
+Closing records manual scenarios in `docs/PENDING.md` together with the environment, inputs and expected result, even without a deferral. Missing approval stays explicit. Check off the entry after manual verification.
 
 `gate --preflight` may start every applicable declared service and integration backend. It reports starts under `environment.services_started`. It also runs, in the gate's Bash with its environment (`BASH_ENV` included), `git rev-parse`, this Python and a read of this script, and lists what fails in `probe`: fix those before the first long gate.
 

@@ -1734,6 +1734,17 @@ def handoff_defer(args):
     return {"deferred": args.item, "pending_doc": PENDING.as_posix(), "problems": problems, "ok": not problems}
 
 
+def pending_items(ident):
+    items = dict(deferred_items(ident))
+    for row in verification_plan(feature_path(ident), load_index().get(ident))["scenarios"]:
+        if row.get("mode") == "manual":
+            key = "manual:" + row["id"]
+            items.setdefault(key, {"deferred": {"reason": "Manual verification pending", "approval": ""}})
+            items[key]["condition"] = " ".join(
+                f"{row['environment']} — {row['entry']} ({row['data']}) → {row['expected']}".split())
+    return list(items.items())
+
+
 def deferred_items(ident):
     return [(key, item) for key, item in read_ledger(ident)["findings"].items() if item["state"] == "deferred"]
 
@@ -2801,12 +2812,12 @@ def prepare_close(args):
         after = render_spec(name, before, prefix, purpose, changes, args.id, defects, today)
         merged[name] = [initial_hash, after]
     require(not (fixed.keys() - reviewed.keys()), "Fixed defects refer to a spec outside the delta")
-    deferred = deferred_items(args.id)
+    deferred = pending_items(args.id)
     if deferred:
         pending = safe_path(PENDING)
         text = read_text(pending) or "# Pending\n\nVerifications and findings deferred when their feature closed.\n"
         lines = [f"- [ ] {today} `{args.id}` {key}: {item['deferred']['reason'] or 'no reason given'} "
-                 f"(approved: {item['deferred']['approval'] or 'no approval recorded'})" for key, item in deferred]
+                 f"(approved: {item['deferred']['approval'] or 'no approval recorded'})" + (" — " + item["condition"] if "condition" in item else "") for key, item in deferred]
         merged[PENDING.as_posix()] = [path_hash(pending), text.rstrip("\n") + "\n" + "\n".join(lines) + "\n"]
     entry.update({"status": "done", "closed": today, "path": destination.as_posix()})
     updates = archive_updates(source, entry, record)
@@ -2927,7 +2938,7 @@ def close(args):
     if args.check or not ready:
         return {**plan["details"], "feature": args.id,
                 "specs": [name for name in plan["specs"] if name != PENDING.as_posix()],
-                "pending": [key for key, _ in deferred_items(args.id)], "ready": ready,
+                "pending": [key for key, _ in pending_items(args.id)], "ready": ready,
                 **({"closed": None} if args.apply else {}),
                 "problems": plan["problems"], "ok": not plan["problems"]}
     journal.parent.mkdir(parents=True, exist_ok=True)
@@ -4380,19 +4391,32 @@ def decide(args):
     return result
 
 
+def planned_writes(plan):
+    section = re.search(r"(?ims)^## (?:Expected File Changes|Cambios previstos en archivos) *$(.*?)(?=^## |\Z)", plan)
+    return sorted({name.removeprefix("./") for name in re.findall(r"`([^`\n]+)`", section[1] if section else "")
+                   if not Path(name).is_absolute() and ".." not in Path(name).parts and not re.search(r"[{}*<>]", name)})
+
+
 def stage_plan(args):
     """What to commit: the feature's untracked files, apart from untracked folders and top-level files nothing in
     the feature accounts for (caches, reports, a tool's output). Tracked changes are always the feature's."""
     folder = feature_path(args.id)
-    tracked = git("ls-files").splitlines()
-    untracked = [name for name in git("ls-files", "--others", "--exclude-standard").splitlines() if name]
+    tracked = git("ls-files", "-z").split("\0")
+    untracked = [name for name in git("ls-files", "-z", "--others", "--exclude-standard").split("\0") if name]
     directories = {parent.as_posix() for name in tracked for parent in Path(name).parents if parent.as_posix() != "."}
-    text = "\n".join(read_text(safe_path(path)) or "" for path in (folder / "plan.md", folder / "progress.md"))
-    anchors = {token.strip("./") for token in re.findall(r"`([^`\s]+)`", text) if "/" in token or "." in token}
-    stage, unrelated = [], set()
+    plan = read_text(safe_path(folder / "plan.md")) or ""
+    text = plan + "\n" + (read_text(safe_path(folder / "progress.md")) or "")
+    writes = planned_writes(plan)
+    anchors = {token.removeprefix("./").rstrip("/") for token in re.findall(r"`([^`\n]+)`", text)
+               if not Path(token).is_absolute() and ".." not in Path(token).parts
+               and ("/" in token or "." in token or token in writes or token in {"Dockerfile", "Makefile", "Procfile", "Containerfile"})}
+    stage, unrelated, suspect = [], set(), []
     for name in untracked:
         path = Path(name)
-        if name.startswith(folder.as_posix() + "/") or name == INDEX.as_posix() or name in anchors:
+        if path.name == ".env" or (path.name.startswith(".env.") and path.name not in {".env.example", ".env.sample", ".env.template"}):
+            unrelated.add(name)
+            continue
+        if name.startswith(folder.as_posix() + "/") or name == INDEX.as_posix() or name in anchors or name in writes:
             stage.append(name)
             continue
         parents = [parent.as_posix() for parent in reversed(path.parents) if parent.as_posix() != "."]
@@ -4406,7 +4430,12 @@ def stage_plan(args):
             stage.append(name)
         else:
             unrelated.add(root + ("/" if root != name else ""))
-    return {"stage": stage, "unrelated": sorted(unrelated),
+            if (path.name in {"Dockerfile", "Containerfile", "Makefile", "Procfile", ".env.example", ".gitignore",
+                              ".dockerignore", "compose.yaml", "compose.yml", "docker-compose.yml", "init.sh"}
+                    or path.suffix in {".py", ".js", ".ts", ".tsx", ".go", ".java", ".rs", ".sql", ".sh"}
+                    or name in text):
+                suspect.append(name)
+    return {"stage": stage, "unrelated": sorted(unrelated), "suspect": suspect, "writes": writes,
             "tracked_changes": bool(git("status", "--porcelain", "--untracked-files=no"))}
 
 
