@@ -75,6 +75,8 @@ For a repair, match the assigned findings by category and ID in the supplied `ha
 
 If the contract is too vague to implement, stop with a concise blocker and recommend revising it with `feature-delta`.
 
+Keep scenario commands and screen dump filters in the feature verification plan. Extend the project's capture runner through feature-local data or a module imported by the feature test. Do not append per-feature recipes to root documentation or hard-code feature branches in a shared helper. Only edit shared infrastructure for reusable behavior. Recheck a failing prerequisite in the current worktree before reporting a blocker, including an actual browser launch for browser failures.
+
 Use the tools, fixes and paths from `ENVIRONMENT.md` and the host context. Report missing optional checks as `not run (missing <tool>)`. For required tools or services follow [Responsibilities](#responsibilities). When you find and solve a new environment problem (line endings, a path, a flag), record the problem and its fix under Known Issues in `ENVIRONMENT.md`, not in `progress.md`, and prefer fixing it in the repository (for example `.gitattributes`) over working around it.
 
 ### 2. Set Feature State

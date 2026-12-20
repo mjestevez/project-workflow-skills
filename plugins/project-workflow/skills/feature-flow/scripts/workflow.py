@@ -3155,13 +3155,35 @@ def integration_environment(item):
     return env, home, project, prefix, ident
 
 
+def integration_adapter(env):
+    """Optional operator-owned adapter, scoped to one Compose project family."""
+    adapter = os.environ.get("WORKFLOW_INTEGRATION_ADAPTER")
+    prefix = os.environ.get("WORKFLOW_INTEGRATION_PREFIX")
+    if adapter and prefix and re.fullmatch(re.escape(prefix) + "[0-9a-f]{24}", env["WORKFLOW_INTEGRATION_PROJECT"]):
+        require(Path(adapter).is_absolute(), "Integration adapter must be an absolute path")
+        return [sys.executable, "-I", adapter]
+    return []
+
+
+def integration_probe(item, env):
+    if not service_running(item["check"], env):
+        return False
+    adapter = integration_adapter(env)
+    if not adapter:
+        return True
+    try:
+        return subprocess.run([*adapter, "identity"], env=env, capture_output=True, timeout=30).returncode == 0
+    except (OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def integration_healthy(item, env, failures=None):
     """Healthy unless `health` fails `health_failures` times in a row, `health_interval` seconds apart: one failed
     probe while a container restarts is not a down backend."""
     for attempt in range(failures or item["health_failures"]):
         if attempt:
             time.sleep(item["health_interval"])
-        if service_running(item["check"], env):
+        if integration_probe(item, env):
             return True
     return False
 
@@ -3186,6 +3208,11 @@ def kill_group(process):
 
 
 def start_integration(item):
+    with resource_slot("backend", item["start_timeout"]):
+        return prepare_integration(item)
+
+
+def prepare_integration(item):
     """Bring one `## Integration` item to ready within its `start_timeout`.
 
     `start` runs in its own process group under one total deadline while `health` is probed until it passes. At the
@@ -3208,6 +3235,9 @@ def start_integration(item):
         integration_record(home, state="absent")
         return {**failed, "cause": "health_failed", "log_tail": log_tail(log)}
     command = command_arguments(item["start"])
+    adapter = integration_adapter(env)
+    if adapter:
+        command = [*adapter, "start", *command]
     with open(log, "ab") as output:
         output.write(f"\n--- start {time.strftime('%Y-%m-%dT%H:%M:%S')} ---\n".encode())
         output.flush()
@@ -3223,7 +3253,7 @@ def start_integration(item):
     deadline = began + item["start_timeout"]
     while True:
         code = process.poll()
-        if service_running(item["check"], env):
+        if (not adapter or code == 0) and integration_probe(item, env):
             now = time.time()
             integration_record(home, state="ready", since=now)
             return {**base, "state": "ready", "started": True, "elapsed": round(now - began, 1), "since": now,
@@ -3420,6 +3450,38 @@ def shared_devices():
 
 # The run locks this process holds, with their depth: a gate inside verify-handoff takes them again.
 HELD_LOCKS = {}
+
+
+@contextlib.contextmanager
+def resource_slot(name, wait):
+    """Bound heavy runs across worktrees and projects even with per-turn TMPDIRs."""
+    root = os.environ.get("WORKFLOW_RESOURCE_DIR")
+    if not root or (fcntl is None and msvcrt is None):
+        yield
+        return
+    limit = int(os.environ.get("WORKFLOW_" + name.upper() + "_LIMIT", "1"))
+    require(1 <= limit <= 64, "Invalid resource limit")
+    folder = Path(root)
+    folder.mkdir(parents=True, exist_ok=True)
+    deadline = time.monotonic() + wait
+    while True:
+        for index in range(limit):
+            path = folder / f"{name}-{index}.lock"
+            if path in HELD_LOCKS:
+                yield
+                return
+            with path.open("a+") as handle:
+                if lock_file(handle, block=False):
+                    HELD_LOCKS[path] = [handle, 1]
+                    try:
+                        yield
+                    finally:
+                        HELD_LOCKS.pop(path)
+                        unlock_file(handle)
+                    return
+        if time.monotonic() >= deadline:
+            raise ValueError(f"Timed out waiting for {name} capacity")
+        time.sleep(0.25)
 
 
 def run_locks():
@@ -3871,7 +3933,11 @@ def gate(args):
     if args.status:
         return {"tree": tree, "passed": False, "outcome": "not-run", "cached": False,
                 "details": "The standard gate has no successful result for this tree and environment."}
-    with exclusive_run("gate", args.timeout) as waited:
+    with contextlib.ExitStack() as stack:
+        waited = stack.enter_context(exclusive_run("gate", args.timeout))
+        if not args.static:
+            stack.enter_context(resource_slot("backend", args.timeout))
+            stack.enter_context(resource_slot("browser", args.timeout))
         if waited and not args.fresh and recorded():
             # Another run of the same tree finished while this one waited: take its result.
             return {**recorded(), "cached": True, "lock_wait": waited}
@@ -4507,7 +4573,11 @@ class EnvironmentUnavailable(StepFailed):
 
 def verify_handoff(args):
     with exclusive_run(f"verify-handoff {args.id} --actor {args.actor}", getattr(args, "timeout", 1800)) as waited:
-        result = verify_attempt(args)
+        with contextlib.ExitStack() as stack:
+            if args.actor != "visual":
+                stack.enter_context(resource_slot("backend", getattr(args, "timeout", 1800)))
+            stack.enter_context(resource_slot("browser", getattr(args, "timeout", 1800)))
+            result = verify_attempt(args)
         return {**result, "lock_wait": waited} if waited else result
 
 

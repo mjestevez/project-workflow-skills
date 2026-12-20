@@ -588,6 +588,23 @@ class WorkflowTest(unittest.TestCase):
             time.sleep(0.1)
         self.fail(f"process {pid} survived the start deadline")
 
+    def test_ready_service_with_stale_identity_rebuilds_once(self):
+        self.fake_backend(" — project: `test-{worktree}` — health_failures: 1 — health_interval: 1 — start_timeout: 5")
+        adapter = self.root / "adapter.py"
+        adapter.write_text("import sys, pathlib, os\n"
+                           "root = pathlib.Path(os.environ['WORKFLOW_INTEGRATION_STATE'])\n"
+                           "if sys.argv[1] == 'identity': sys.exit(not (root/'current').exists())\n"
+                           "assert sys.argv[2:] == ['bash','fake-integration.sh','start']\n"
+                           "(root/'up').touch()\n(root/'current').touch()\n")
+        env = dict(os.environ, WORKFLOW_INTEGRATION_ADAPTER=str(adapter), WORKFLOW_INTEGRATION_PREFIX="test-",
+                   WORKFLOW_RESOURCE_DIR=str(self.root / "slots"))
+        first = self.run_cli("integration-ensure", env=env)["items"][0]
+        self.assertEqual(first["state"], "ready")
+        self.assertFalse(self.run_cli("integration-ensure", env=env)["items"][0]["started"])
+        (Path(first["home"]) / "current").unlink()
+        self.assertTrue(self.run_cli("integration-ensure", env=env)["items"][0]["started"])
+        self.assertTrue((self.root / "slots/backend-0.lock").exists())
+
     def test_integration_ensure_waits_for_a_slow_start_within_its_deadline(self):
         # A 75 s start with a 180 s deadline ends ready (the old 60 s synchronous limit killed it).
         self.fake_backend(" — start_timeout: 180 — health_interval: 2")
@@ -2547,6 +2564,24 @@ wf.verify_handoff(types.SimpleNamespace(id="example", actor="implementer", parti
 
 
 class EnvironmentKeyTest(unittest.TestCase):
+    def test_resource_capacity_crosses_checkout_and_temp_boundaries(self):
+        with tempfile.TemporaryDirectory() as folder:
+            env = dict(os.environ, WORKFLOW_RESOURCE_DIR=folder, WORKFLOW_BROWSER_LIMIT="1")
+            probe = ("import sys; sys.path.insert(0,sys.argv[1]); import workflow as wf\n"
+                     "with wf.resource_slot('browser', 0):\n"
+                     "    with wf.resource_slot('browser', 0): print('ready', flush=True)\n")
+            command = [sys.executable, "-B", "-c", probe, str(CLI.parent)]
+            with subprocess.Popen([*command[:3], probe + "    input()\n", command[-1]], env=env,
+                                  stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as holder:
+                try:
+                    self.assertEqual(holder.stdout.readline().strip(), "ready")
+                    blocked = subprocess.run(command, env=env, cwd=folder, capture_output=True, text=True)
+                    self.assertIn("Timed out waiting for browser capacity", blocked.stderr)
+                    subprocess.run(command, env=dict(env, WORKFLOW_BROWSER_LIMIT="2"), check=True, capture_output=True)
+                finally:
+                    holder.communicate("\n", timeout=5)
+            subprocess.run(command, env=env, check=True, capture_output=True)
+
     def test_key_ignores_the_login_shell(self):
         # An agent's shell sets SHELL and the board's service does not: both must compute the same key.
         import importlib.util

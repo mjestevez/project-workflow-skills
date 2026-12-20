@@ -19,9 +19,9 @@ The same flow runs on two hosts; only these operations differ.
 | `record_decision` | `workflow.py decide` | the same |
 | `close` | follow [closing.md](closing.md), then the Git delivery | end the turn with `wait: close` after the implementation approval; the board closes, commits and integrates |
 
-On the board every turn starts with an event (`start`, `answer`, `approval`, `revise`, `base_moved`, `environment`, `retry`, `correction`, `resumed`, `adopt`, `budget`) and ends with one structured result:
+On the board every turn starts with an event (`start`, `answer`, `approval`, `revise`, `prepare`, `base_moved`, `environment`, `retry`, `correction`, `resumed`, `adopt`, `budget`) and ends with one structured result:
 
-- `wait`: `user`, `approval`, `close`, `blocked` or `done`;
+- `wait`: `user`, `approval`, `close`, `blocked`, `validate` (when advertised) or `done`;
 - `gate`: `design` or `implementation`, with `approval`;
 - `question` and `options` (two to four, the recommended one first), with `user`;
 - `command`: with `user`, the exact system command you ask permission to run;
@@ -96,6 +96,8 @@ Run `select flow <id>` (or read `brief`): its `state` says what the feature has;
 **Delta changes.** When the implementer needs the delta to change, send its details to the planner. The planner amends it itself (`revision --amend`) when the agreed behavior stays or the change is exactly the user's review feedback; then resume the implementer. Otherwise the planner revises delta, summary and plan, sets `specified`, and the feature returns to the proposal approval. After three amendments in one stage, ask the user.
 
 **Static gate.** Before a validator, run `gate <id> --static`. When it fails, send its details to a new `implementer` to fix without changing the agreed behavior; after two such fixes, ask the user.
+
+When the board advertises `wait: validate`, return it once after implementation delivery and before independent validation. On `prepare`, resolve reported conflicts first through the implementer and stage resolutions, leave commits to the board. Continue the named phase, run affected shared component regressions on the updated tree and refresh evidence before requesting review. A prepare event grants no approval. For a stale managed deployment report `environment:integration`, for missing browser runtimes `environment:browser:chromium,browser:webkit`. Never request installation based solely on a past attempt.
 
 **Base moved.** On the board event `base_moved`, follow [base updates](base-moved.md) before resolving conflicts, reusing evidence or requesting approval again. Leave Git delivery to the board.
 
