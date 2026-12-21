@@ -802,6 +802,13 @@ class WorkflowTest(unittest.TestCase):
         page.write_text(page.read_text().replace("accent:feeding", "accent:feeding accent:sleep"))
         self.assertIn("duplicate data-fidelity", check("design")["problems"][0])
 
+    def test_board_prototype_available_in_every_stage(self):
+        manifest = json.loads((CLI.parent.parent / "assets/workflow.json").read_text(encoding="utf-8"))
+        prototype = next(item for item in manifest["artifacts"] if item["id"] == "prototype")
+        stages = {stage for node in manifest["nodes"] for stage in node.get("stages", [])}
+        self.assertIn("new", prototype["stages"])
+        self.assertEqual(set(prototype["stages"]), stages)
+
     def test_board_close_declares_exactly_the_discarded_review_folders(self):
         import runpy
         manifest = json.loads((CLI.parent.parent / "assets/workflow.json").read_text(encoding="utf-8"))

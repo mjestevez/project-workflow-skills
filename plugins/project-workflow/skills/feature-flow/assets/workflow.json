@@ -705,8 +705,11 @@
       "id": "prototype",
       "label": "Prototipo",
       "stages": [
+        "new",
         "design",
-        "implementation"
+        "implementation",
+        "integration",
+        "done"
       ],
       "files": [
         "{folder}/prototype/prototype.html"
